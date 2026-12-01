@@ -78,29 +78,91 @@ export function ProjectAssistantPanel({
   const [runs, setRuns] = useState<ProjectAssistantRun[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [cancellingRunId, setCancellingRunId] = useState<string | null>(null);
   const [applyingRunId, setApplyingRunId] = useState<string | null>(null);
   const [checkedByRun, setCheckedByRun] = useState<Record<string, Record<string, boolean>>>({});
   const [error, setError] = useState('');
+  const panelRef = useRef<HTMLElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);
+  const loadSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
+
+  const projectId = project?.id ?? null;
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+
+  const effectiveAgentId = useMemo(
+    () => (selectedAgentId && onlineAgents.some(a => a.id === selectedAgentId) ? selectedAgentId : defaultAgentId),
+    [selectedAgentId, onlineAgents, defaultAgentId],
+  );
 
   useEffect(() => {
-    if (!selectedAgentId && defaultAgentId) setSelectedAgentId(defaultAgentId);
-  }, [selectedAgentId, defaultAgentId]);
+    if (selectedAgentId !== effectiveAgentId) {
+      setSelectedAgentId(effectiveAgentId);
+    }
+  }, [selectedAgentId, effectiveAgentId]);
 
-  // Reset thread when switching projects
+  // Reset thread and agent selection when switching projects
   useEffect(() => {
+    loadAbortRef.current?.abort();
+    loadAbortRef.current = null;
+    loadSeqRef.current += 1;
+    setSelectedAgentId('');
     setThreadId(null);
     setRuns([]);
     setCheckedByRun({});
     setError('');
-  }, [project?.id]);
+    setCancellingRunId(null);
+  }, [projectId]);
+
+  // Abort in-flight fetches and clear stale error banners when closing the panel
+  useEffect(() => {
+    if (open) return;
+    loadAbortRef.current?.abort();
+    loadAbortRef.current = null;
+    loadSeqRef.current += 1;
+    setError('');
+  }, [open]);
+
+  useEffect(() => () => loadAbortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const activeEl = document.activeElement;
+      const panelEl = panelRef.current;
+      if (
+        activeEl instanceof HTMLElement &&
+        panelEl &&
+        !panelEl.contains(activeEl) &&
+        (activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.tagName === 'SELECT' ||
+          activeEl.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   const loadRuns = useCallback(async () => {
-    if (!project || !open) return;
+    if (!projectId || !open) return;
+    const seq = ++loadSeqRef.current;
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const { signal } = controller;
     try {
-      const qs = new URLSearchParams({ projectId: project.id, kind: 'assistant_chat', limit: '30' });
+      const qs = new URLSearchParams({ projectId, kind: 'assistant_chat', limit: '30' });
       if (threadId) qs.set('threadId', threadId);
-      const res = await api<{ runs: ProjectAssistantRun[] }>(`/assistant/runs?${qs.toString()}`);
+      const res = await api<{ runs: ProjectAssistantRun[] }>(`/assistant/runs?${qs.toString()}`, { signal });
+      if (signal.aborted || seq !== loadSeqRef.current) return;
       if (!threadId) {
         if (res.runs.length > 0) {
           const latestThread = res.runs[0]!.threadId;
@@ -114,9 +176,14 @@ export function ProjectAssistantPanel({
         setRuns(res.runs);
       }
     } catch {
+      if (signal.aborted || seq !== loadSeqRef.current) return;
       // Keep existing state on transient error
+    } finally {
+      if (loadAbortRef.current === controller) {
+        loadAbortRef.current = null;
+      }
     }
-  }, [project, open, threadId]);
+  }, [projectId, open, threadId]);
 
   useEffect(() => {
     void loadRuns();
@@ -151,23 +218,25 @@ export function ProjectAssistantPanel({
   if (!open) return null;
 
   async function sendPrompt(promptText: string, preset?: AssistantPreset) {
-    if (!project) return;
-    const agentId = selectedAgentId || defaultAgentId;
+    if (!project || sending || activeRun) return;
+    const agentId = effectiveAgentId;
     if (!agentId) {
       setError('当前没有在线的本机 CLI Agent，请先确认 Agent 在线。');
       return;
     }
-    if (!promptText.trim()) return;
+    const trimmed = promptText.trim();
+    if (!trimmed) return;
+    const targetProjectId = project.id;
     setError('');
     setSending(true);
     try {
       const created = await api<ProjectAssistantRun>('/assistant/runs', {
         method: 'POST',
         body: JSON.stringify({
-          projectId: project.id,
+          projectId: targetProjectId,
           agentId,
           kind: 'assistant_chat',
-          prompt: promptText.trim(),
+          prompt: trimmed,
           ...(threadId ? { threadId } : {}),
           ...(preset ? { preset } : {}),
           options: {
@@ -177,10 +246,15 @@ export function ProjectAssistantPanel({
           },
         }),
       });
+      if (projectIdRef.current !== targetProjectId) return;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
+      loadSeqRef.current += 1;
       if (!threadId) setThreadId(created.threadId);
       setInput('');
-      setRuns(prev => [...prev, created]);
+      setRuns(prev => (prev.some(r => r.id === created.id) ? prev : [...prev, created]));
     } catch (err) {
+      if (projectIdRef.current !== targetProjectId) return;
       setError(err instanceof Error ? err.message : '发送失败');
     } finally {
       setSending(false);
@@ -188,11 +262,16 @@ export function ProjectAssistantPanel({
   }
 
   async function cancelRun(runId: string) {
+    if (cancellingRunId === runId) return;
+    setCancellingRunId(runId);
+    setError('');
     try {
       await api(`/assistant/runs/${runId}/cancel`, { method: 'POST', body: JSON.stringify({}) });
       await loadRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : '取消失败');
+    } finally {
+      setCancellingRunId(prev => (prev === runId ? null : prev));
     }
   }
 
@@ -230,14 +309,18 @@ export function ProjectAssistantPanel({
   }
 
   function startNewThread() {
+    loadAbortRef.current?.abort();
+    loadAbortRef.current = null;
+    loadSeqRef.current += 1;
     setThreadId(crypto.randomUUID());
     setRuns([]);
     setCheckedByRun({});
     setError('');
+    setCancellingRunId(null);
   }
 
   return (
-    <aside className="assistant-panel" aria-label="项目助手">
+    <aside ref={panelRef} className="assistant-panel" aria-label="项目助手">
       <div className="assistant-head">
         <div className="assistant-head-left">
           <Sparkles size={15} className="assistant-sparkle" />
@@ -247,7 +330,7 @@ export function ProjectAssistantPanel({
           {onlineAgents.length > 0 ? (
             <Select
               aria-label="选择项目助手 Agent"
-              value={selectedAgentId || defaultAgentId}
+              value={effectiveAgentId}
               onChange={setSelectedAgentId}
               className="meta-select"
               options={onlineAgents.map(a => ({
@@ -270,7 +353,13 @@ export function ProjectAssistantPanel({
           >
             <RotateCcw size={14} />
           </button>
-          <button type="button" className="icon-btn" title="收起助手 (⌘K)" aria-label="收起助手" onClick={onClose}>
+          <button
+            type="button"
+            className="icon-btn"
+            title="收起助手 (⌘K / Esc)"
+            aria-label="收起助手"
+            onClick={onClose}
+          >
             <X size={15} />
           </button>
         </div>
@@ -352,8 +441,13 @@ export function ProjectAssistantPanel({
                         <div className="msg-running">
                           <span className="pulse-dot" />
                           <span className="msg-running-text">{liveStatus}</span>
-                          <button type="button" className="btn ghost xs" onClick={() => void cancelRun(run.id)}>
-                            <Square size={11} /> 停止
+                          <button
+                            type="button"
+                            className="btn ghost xs"
+                            disabled={cancellingRunId === run.id}
+                            onClick={() => void cancelRun(run.id)}
+                          >
+                            <Square size={11} /> {cancellingRunId === run.id ? '停止中…' : '停止'}
                           </button>
                         </div>
                       </>
@@ -452,7 +546,13 @@ export function ProjectAssistantPanel({
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => {
-              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !sending && !activeRun) {
+              if (
+                (e.metaKey || e.ctrlKey) &&
+                e.key === 'Enter' &&
+                !e.nativeEvent.isComposing &&
+                !sending &&
+                !activeRun
+              ) {
                 e.preventDefault();
                 void sendPrompt(input);
               }

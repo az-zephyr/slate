@@ -1,6 +1,6 @@
 import { type AgentInfo, type DriverType, driverLabels, type Project } from '@slate/contracts';
 import { Bot, KeyRound, Pause, Play, Plus, Star, Trash2, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { api } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Select } from './Select';
@@ -30,6 +30,32 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
   const [pending, setPending] = useState(false);
   const [newlyCreated, setNewlyCreated] = useState<{ name: string; driver: DriverType } | null>(null);
   const [removingAgent, setRemovingAgent] = useState<AgentInfo | null>(null);
+
+  useEffect(() => {
+    if (open) return;
+    setCreating(false);
+    setName('');
+    setError('');
+    setNewlyCreated(null);
+    setRemovingAgent(null);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (removingAgent) return;
+      e.preventDefault();
+      if (creating) {
+        setCreating(false);
+        setError('');
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, creating, removingAgent, onClose]);
 
   if (!open) return null;
 
@@ -138,7 +164,12 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
   }
 
   return (
-    <div className="drawer-overlay" onClick={onClose}>
+    <div
+      className="drawer-overlay"
+      onClick={() => {
+        if (!removingAgent) onClose();
+      }}
+    >
       <aside
         className="drawer-panel narrow"
         role="dialog"
@@ -157,14 +188,17 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
               type="button"
               className="btn ghost xs has-tooltip"
               data-tooltip="手动注册新的本机 CLI"
-              onClick={() => setCreating(v => !v)}
+              onClick={() => {
+                setCreating(v => !v);
+                setError('');
+              }}
             >
               <Plus size={14} /> 注册
             </button>
             <button
               type="button"
               className="icon-btn has-tooltip tooltip-right"
-              data-tooltip="关闭"
+              data-tooltip="关闭 (Esc)"
               onClick={onClose}
               aria-label="关闭"
             >
@@ -207,7 +241,14 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                 </label>
               </div>
               <div className="form-actions">
-                <button type="button" className="btn ghost xs" onClick={() => setCreating(false)}>
+                <button
+                  type="button"
+                  className="btn ghost xs"
+                  onClick={() => {
+                    setCreating(false);
+                    setError('');
+                  }}
+                >
                   取消
                 </button>
                 <button type="submit" className="btn primary xs" disabled={pending}>
