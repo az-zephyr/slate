@@ -14,8 +14,11 @@ export interface DriverRunOptions {
   signal: AbortSignal;
   recordFile: string;
   sessionId?: string;
+  streamPartial?: boolean;
+  skipPermissions?: boolean;
   onSessionStarted: (sessionId: string) => Promise<void>;
   onActivity?: (text: string) => void;
+  onDelta?: (text: string) => void;
 }
 
 export interface DriverRunResult {

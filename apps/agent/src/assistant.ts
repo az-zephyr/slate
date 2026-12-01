@@ -14,7 +14,7 @@ import type {
 } from '@slate/contracts';
 import type { BoardApi } from './api.js';
 import type { CliDriver } from './drivers/index.js';
-import { local } from './local.js';
+import { local, resolveUserPath } from './local.js';
 
 const VALID_PRIORITIES = new Set<Priority>(['high', 'medium', 'low']);
 const VALID_AGENT_STATUSES = new Set<AgentAllowedStatus>(['todo', 'doing', 'review']);
@@ -47,14 +47,14 @@ export function buildAssistantPrompt(
     `你是 Slate 看板的项目级助手「${agentName}」（驱动：${driver}）。`,
     '【严格约束】本轮为只读分析与草稿建议模式：',
     '1. 绝对不要修改任何本地文件，不要运行 git 写操作，也不要调用 `slate` CLI 写入看板。',
-    '2. 你的最终回复必须只包含一个用 ```json ... ``` 包裹的合法 JSON 对象（使用简体中文，简洁克制）。',
+    '2. 输出分为两段（使用简体中文，简洁克制）：先直接输出给人阅读的中文正文（不要加额外标题前缀），最后紧跟一个 ```slate-json ... ``` 代码块放结构化数据。',
     `项目信息：${JSON.stringify({ id: project.id, name: project.name, description: project.description, hasRootPath: Boolean(project.rootPath) })}`,
     `在线与已注册 Agent：${JSON.stringify(compactAgents)}`,
     run.options.includeExistingCards
       ? `当前项目看板卡片（共 ${compactCards.length} 张）：${JSON.stringify(compactCards)}`
       : '（用户选择本轮不参考现有卡片）',
-    run.options.readWorkspace && project.rootPath
-      ? `你可以只读查看当前工作目录（${project.rootPath}）中的关键代码结构，但严禁写入或修改任何文件。`
+    run.options.readWorkspace && project.rootPath?.trim()
+      ? `你可以只读查看当前工作目录（${resolveUserPath(project.rootPath)}）中的关键代码结构，但严禁写入或修改任何文件。`
       : '本轮不需要扫描代码仓库，直接基于项目与卡片信息完成整理。',
   ];
 
@@ -79,11 +79,10 @@ export function buildAssistantPrompt(
       fieldSplitRule,
       '若发现与现有某张卡片高度相似，在该草稿填写 `duplicateOfCardId`（必须是上面列表中的真实卡片 id）和简短 `duplicateReason`。',
       '若用户意图极其模糊（例如只有两三个字如"优化一下"），可以填写 `clarifyQuestion`（最多 1 个简短追问），但仍必须给出 1 份可编辑草稿。',
-      '请严格按以下 JSON 结构输出：',
-      '```json',
+      '请先用 1~2 句简洁中文说明你的整理思路（该段文字会实时展示给用户），然后在末尾严格附带如下 ```slate-json 代码块：',
+      '```slate-json',
       JSON.stringify(
         {
-          reply: '一句简短总结',
           clarifyQuestion: '(可选，仅输入明显模糊时填写)',
           splitSuggestion: '(可选，仅检测到多件完全无关事项时填写)',
           drafts: [
@@ -111,15 +110,13 @@ export function buildAssistantPrompt(
   return [
     ...common,
     '请基于当前项目卡片回答用户问题：',
-    '- `reply`：用精炼、直白的中文给出分析结论（不要废话）。',
-    '- `cardRefs`：列出回复中重点提到的卡片（`cardId` 必须严格来自上面的卡片列表）。',
-    '- `proposals`：如果涉及建卡、调整优先级/状态/标签或归档旧卡，把每项建议放进 `proposals` 供人勾选确认后再落库；纯只读问答时 `proposals` 返回空数组 `[]`。',
+    '- 先直接用精炼、直白的中文写出分析结论（不要废话，该段文字会实时流式展示给用户）。',
+    '- 然后在回复末尾附一个 ```slate-json 代码块，包含 `cardRefs`（重点提到的真实卡片 ID）与 `proposals`（需要改卡/建卡/归档时的待确认提案，纯只读问答时返回 `[]`）。',
     fieldSplitRule,
-    '请严格按以下 JSON 结构输出：',
-    '```json',
+    '末尾结构化块示例：',
+    '```slate-json',
     JSON.stringify(
       {
-        reply: '你的简洁分析结论',
         cardRefs: [{ cardId: '真实卡片UUID', title: '卡片标题', status: 'doing', note: '简短标注' }],
         proposals: [
           {
@@ -164,11 +161,42 @@ export function buildAssistantPrompt(
   ].join('\n\n');
 }
 
+const FENCE_START_RE = /```(?:slate-json|json)\b/i;
+
+export function extractVisibleStreamState(raw: string): {
+  text: string;
+  stage: 'streaming' | 'structuring';
+} {
+  const trimmedStart = raw.trimStart();
+  if (!trimmedStart) return { text: '', stage: 'streaming' };
+  if (trimmedStart.startsWith('{') || FENCE_START_RE.test(trimmedStart.slice(0, 16))) {
+    return { text: '', stage: 'structuring' };
+  }
+
+  const fenceMatch = FENCE_START_RE.exec(raw);
+  if (fenceMatch) {
+    return {
+      text: raw.slice(0, fenceMatch.index).trimEnd(),
+      stage: 'structuring',
+    };
+  }
+
+  // Avoid flashing partial fence prefixes like "```", "```s", "```slate-j" while streaming
+  const safe = raw.replace(
+    /(?:\r?\n)?`{1,3}(?:s(?:l(?:a(?:t(?:e(?:-j(?:s(?:o(?:n)?)?)?)?)?)?)?)?|j(?:s(?:o(?:n)?)?)?)?$/i,
+    '',
+  );
+  return {
+    text: safe.trimEnd(),
+    stage: 'streaming',
+  };
+}
+
 function extractJsonObject(raw: string): Record<string, unknown> | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  const fenced = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
+  const fenced = [...trimmed.matchAll(/```(?:slate-json|json)?\s*([\s\S]*?)```/gi)];
   for (let i = fenced.length - 1; i >= 0; i--) {
     const candidate = fenced[i]?.[1]?.trim();
     if (!candidate) continue;
@@ -313,7 +341,9 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
     return { reply: cleanReply, cardRefs: [], drafts: [], proposals: [] };
   }
 
-  const reply = typeof parsed.reply === 'string' ? parsed.reply.trim().slice(0, 50000) : '';
+  const jsonReply = typeof parsed.reply === 'string' ? parsed.reply.trim().slice(0, 50000) : '';
+  const proseBeforeFence = extractVisibleStreamState(rawText).text.trim().slice(0, 50000);
+  const reply = jsonReply || proseBeforeFence;
   const clarifyQuestion =
     typeof parsed.clarifyQuestion === 'string' && parsed.clarifyQuestion.trim()
       ? parsed.clarifyQuestion.trim().slice(0, 1000)
@@ -443,7 +473,8 @@ export class AssistantRunner {
   private stopped = false;
 
   constructor(
-    private readonly api: Pick<BoardApi, 'claimAssistantRun' | 'reportAssistantRunProgress'>,
+    private readonly api: Pick<BoardApi, 'claimAssistantRun' | 'reportAssistantRunProgress'> &
+      Partial<Pick<BoardApi, 'streamAssistantRun'>>,
     private readonly driver: CliDriver,
     private readonly options: {
       agentId: string;
@@ -510,8 +541,8 @@ export class AssistantRunner {
     const emptyBinDir = path.join(local, 'assistant-empty-bin');
     await mkdir(emptyBinDir, { recursive: true, mode: 0o700 });
 
-    const workDir =
-      run.options.readWorkspace && project.rootPath && existsSync(project.rootPath) ? project.rootPath : fallbackDir;
+    const resolvedRoot = project.rootPath?.trim() ? resolveUserPath(project.rootPath) : '';
+    const workDir = run.options.readWorkspace && resolvedRoot && existsSync(resolvedRoot) ? resolvedRoot : fallbackDir;
 
     const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type);
     const recordFile = path.join(this.options.recordsDir, `assistant-${run.id}.json`);
@@ -529,6 +560,49 @@ export class AssistantRunner {
         .catch(() => {});
     };
 
+    let lastStreamPush = 0;
+    let lastStreamPayload = '';
+    let lastStreamStage: 'streaming' | 'structuring' | null = null;
+    let streamTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingStream: { text: string; stage: 'streaming' | 'structuring'; activityText?: string } | null = null;
+
+    const flushStream = () => {
+      streamTimer = undefined;
+      if (!pendingStream || !this.api.streamAssistantRun || signal.aborted) return;
+      const next = pendingStream;
+      pendingStream = null;
+      const key = `${next.stage}:${next.text}`;
+      if (key === lastStreamPayload) return;
+      lastStreamPayload = key;
+      lastStreamPush = Date.now();
+      void this.api.streamAssistantRun(run.id, next).catch(() => {});
+    };
+
+    const pushDelta = (rawAccumulated: string) => {
+      if (!this.api.streamAssistantRun || signal.aborted) return;
+      const visible = extractVisibleStreamState(rawAccumulated);
+      const activityText =
+        visible.stage === 'structuring'
+          ? run.kind === 'card_draft'
+            ? '正在组装可编辑草稿与任务清单…'
+            : '正在整理卡片引用与待确认提案…'
+          : undefined;
+      pendingStream = {
+        text: visible.text,
+        stage: visible.stage,
+        ...(activityText ? { activityText } : {}),
+      };
+      const stageChanged = visible.stage !== lastStreamStage;
+      lastStreamStage = visible.stage;
+      const elapsed = Date.now() - lastStreamPush;
+      if (stageChanged || elapsed >= 120) {
+        if (streamTimer) clearTimeout(streamTimer);
+        flushStream();
+      } else if (!streamTimer) {
+        streamTimer = setTimeout(flushStream, 120 - elapsed);
+      }
+    };
+
     const runOnce = (sessionId?: string) =>
       this.driver.run({
         prompt,
@@ -537,15 +611,22 @@ export class AssistantRunner {
         signal,
         recordFile,
         sessionId,
+        streamPartial: true,
         onSessionStarted: async sid => {
           await this.api.reportAssistantRunProgress(run.id, { status: 'running', sessionId: sid }).catch(() => {});
         },
         onActivity: pushActivity,
+        onDelta: pushDelta,
       });
 
-    let res = await runOnce(run.sessionId ?? undefined);
-    if (run.sessionId && res.resumeUnavailable && !signal.aborted) {
-      res = await runOnce(undefined);
+    let res: Awaited<ReturnType<typeof runOnce>>;
+    try {
+      res = await runOnce(run.sessionId ?? undefined);
+      if (run.sessionId && res.resumeUnavailable && !signal.aborted) {
+        res = await runOnce(undefined);
+      }
+    } finally {
+      if (streamTimer) clearTimeout(streamTimer);
     }
 
     if (res.authFailure) this.options.onAuthChanged?.();

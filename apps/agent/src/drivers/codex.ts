@@ -167,6 +167,7 @@ export function createCodexDriver(): CliDriver {
         const child = spawn(bin, args, { cwd: options.workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
         let buf = '';
         let stderr = '';
+        let streamedText = '';
         let sawTurn = false;
         let closed = false;
         let spawnFailed = false;
@@ -198,12 +199,23 @@ export function createCodexDriver(): CliDriver {
             }
             if (type === 'turn.completed') result.completed = true;
             if (type === 'turn.failed' || type === 'error') result.completed = false;
-            if (type === 'item.started' || type === 'item.completed') {
+            if (type.endsWith('.delta') && typeof ev.delta === 'string') {
+              streamedText += ev.delta;
+              if (streamedText.trim()) {
+                result.finalOutput = streamedText;
+                options.onDelta?.(streamedText);
+              }
+            }
+            if (type === 'item.started' || type === 'item.updated' || type === 'item.completed') {
               const item = ev.item as Record<string, unknown> | undefined;
               if (item?.type === 'command_execution' && typeof item.command === 'string') {
                 options.onActivity?.(`执行命令：${item.command.slice(0, 80)}`);
               } else if (item?.type === 'agent_message' && typeof item.text === 'string') {
-                if (item.text.trim()) result.finalOutput = item.text;
+                if (item.text.trim()) {
+                  streamedText = item.text;
+                  result.finalOutput = item.text;
+                  options.onDelta?.(item.text);
+                }
                 options.onActivity?.(item.text.replace(/\s+/g, ' ').slice(0, 120));
               }
             }

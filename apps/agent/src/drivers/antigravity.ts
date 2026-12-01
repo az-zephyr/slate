@@ -12,14 +12,198 @@ import {
   type DriverRunResult,
   detectAuthFailure,
   findExecutable,
+  stripAnsi,
 } from './types.js';
 
-export function agyArgs(sessionId?: string) {
-  const args = ['-p', '--output-format', 'stream-json', '--mode', 'auto'];
+export function agyArgs(prompt: string, sessionId?: string, options?: { skipPermissions?: boolean }) {
+  const args = ['--output-format', 'stream-json'];
+  const skipPermissions =
+    options?.skipPermissions ??
+    (process.env.AGY_SKIP_PERMISSIONS === '1' || process.env.AGY_SKIP_PERMISSIONS === 'true');
+  if (skipPermissions) {
+    args.push('--dangerously-skip-permissions');
+  } else if (process.env.AGY_MODE) {
+    args.push('--mode', process.env.AGY_MODE);
+  }
   if (process.env.AGY_MODEL) args.push('--model', process.env.AGY_MODEL);
   if (process.env.AGY_EFFORT) args.push('--effort', process.env.AGY_EFFORT);
   if (sessionId) args.push('--resume', sessionIdSchema.parse(sessionId));
+  args.push(`-p=${prompt}`);
   return args;
+}
+
+export interface AgyRecentEvent {
+  event: string;
+  stepType?: string;
+  state?: string;
+  status?: string;
+}
+
+export interface AgyStreamState {
+  sessionId: string | null;
+  completed: boolean;
+  sawResultEvent?: boolean;
+  finalOutput?: string;
+  errorMessage?: string;
+  activeStepIndex?: number;
+  activeStepText?: string;
+  recentEvents?: AgyRecentEvent[];
+}
+
+function recordRecentEvent(state: AgyStreamState, entry: AgyRecentEvent) {
+  const list = state.recentEvents ?? [];
+  list.push(entry);
+  if (list.length > 12) list.splice(0, list.length - 12);
+  state.recentEvents = list;
+}
+
+export function extractAgyStderrSummary(stderr: string): string | undefined {
+  const lines = stripAnsi(stderr)
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean)
+    .filter(l => !/^warning:/i.test(l));
+  if (lines.length === 0) return undefined;
+  const errorLine = lines.find(l => /^(error|failed|flag needs)/i.test(l)) ?? lines[0];
+  return errorLine?.slice(0, 300);
+}
+
+export function applyAgyStreamLine(
+  line: string,
+  state: AgyStreamState,
+  callbacks?: {
+    onSessionId?: (sid: string) => void;
+    onActivity?: (text: string) => void;
+    onDelta?: (text: string) => void;
+  },
+) {
+  let ev: Record<string, unknown>;
+  try {
+    ev = JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    return;
+  }
+
+  const stepUpdate =
+    ev.step_update && typeof ev.step_update === 'object' ? (ev.step_update as Record<string, unknown>) : undefined;
+  const resultObj = ev.result && typeof ev.result === 'object' ? (ev.result as Record<string, unknown>) : undefined;
+
+  const sid =
+    (typeof ev.conversation_id === 'string' && ev.conversation_id) ||
+    (typeof ev.session_id === 'string' && ev.session_id) ||
+    (typeof ev.conversationId === 'string' && ev.conversationId) ||
+    (typeof stepUpdate?.conversation_id === 'string' && stepUpdate.conversation_id) ||
+    (typeof resultObj?.conversation_id === 'string' && resultObj.conversation_id) ||
+    undefined;
+  if (sid && !state.sessionId) {
+    state.sessionId = sid;
+    callbacks?.onSessionId?.(sid);
+  }
+
+  // Current agy CLI stream-json schema: { event: "init" | "step_update" | "result" | "error", ... }
+  if (ev.event === 'init') {
+    const initObj = ev.init && typeof ev.init === 'object' ? (ev.init as Record<string, unknown>) : undefined;
+    recordRecentEvent(state, {
+      event: 'init',
+      ...(typeof initObj?.permission_mode === 'string' ? { state: initObj.permission_mode } : {}),
+    });
+    return;
+  }
+
+  if (ev.event === 'step_update' && stepUpdate) {
+    const stepType = typeof stepUpdate.step_type === 'string' ? stepUpdate.step_type : '';
+    const stepState = typeof stepUpdate.state === 'string' ? stepUpdate.state : undefined;
+    const stepIndex = typeof stepUpdate.step_index === 'number' ? stepUpdate.step_index : undefined;
+    if (stepType && stepType !== 'agent_response') {
+      recordRecentEvent(state, { event: 'step_update', stepType, ...(stepState ? { state: stepState } : {}) });
+    } else if (stepType === 'agent_response' && stepState === 'DONE') {
+      recordRecentEvent(state, { event: 'step_update', stepType, state: stepState });
+    }
+    if (stepType === 'agent_response' && typeof stepUpdate.text_delta === 'string') {
+      if (stepIndex !== undefined && stepIndex !== state.activeStepIndex) {
+        state.activeStepIndex = stepIndex;
+        state.activeStepText = '';
+      }
+      state.activeStepText = (state.activeStepText ?? '') + stepUpdate.text_delta;
+      if (state.activeStepText.trim()) {
+        state.finalOutput = state.activeStepText;
+        callbacks?.onDelta?.(state.activeStepText);
+        callbacks?.onActivity?.(state.activeStepText.replace(/\s+/g, ' ').slice(0, 120));
+      }
+    } else if (
+      stepType &&
+      stepType !== 'user_input' &&
+      stepType !== 'system_message' &&
+      stepType !== 'agent_response'
+    ) {
+      const toolName =
+        (typeof stepUpdate.tool_name === 'string' && stepUpdate.tool_name) ||
+        (typeof stepUpdate.name === 'string' && stepUpdate.name) ||
+        stepType;
+      callbacks?.onActivity?.(`调用工具：${toolName}`);
+    }
+    return;
+  }
+
+  if (ev.event === 'result' && resultObj) {
+    state.sawResultEvent = true;
+    const status = typeof resultObj.status === 'string' ? resultObj.status.toUpperCase() : '';
+    recordRecentEvent(state, { event: 'result', ...(status ? { status } : {}) });
+    state.completed = status === 'SUCCESS' || (status === '' && resultObj.is_error !== true);
+    if (typeof resultObj.response === 'string' && resultObj.response.trim()) {
+      state.finalOutput = resultObj.response;
+    }
+    if (!state.completed) {
+      const errText =
+        (typeof resultObj.error === 'string' && resultObj.error.trim()) ||
+        (typeof resultObj.message === 'string' && resultObj.message.trim()) ||
+        (typeof resultObj.response === 'string' && resultObj.response.trim()) ||
+        undefined;
+      if (errText) state.errorMessage = errText.slice(0, 300);
+    }
+    return;
+  }
+
+  if (ev.event === 'error' || ev.type === 'error') {
+    state.sawResultEvent = true;
+    state.completed = false;
+    recordRecentEvent(state, { event: 'error' });
+    const errText =
+      (typeof ev.error === 'string' && ev.error.trim()) ||
+      (typeof ev.message === 'string' && ev.message.trim()) ||
+      undefined;
+    if (errText) state.errorMessage = errText.slice(0, 300);
+    return;
+  }
+
+  // Fallback compatibility for legacy / alternative stream-json shapes
+  if (ev.type === 'result' || ev.type === 'turn.completed' || ev.type === 'done') {
+    state.sawResultEvent = true;
+    state.completed = ev.is_error !== true;
+    recordRecentEvent(state, { event: String(ev.type) });
+    if (typeof ev.result === 'string' && ev.result.trim()) {
+      state.finalOutput = ev.result;
+    }
+  }
+  if (typeof ev.text === 'string' && ev.text.trim()) {
+    state.finalOutput = ev.text;
+    callbacks?.onDelta?.(ev.text);
+    callbacks?.onActivity?.(ev.text.replace(/\s+/g, ' ').slice(0, 120));
+  } else if (ev.type === 'assistant') {
+    const msg = ev.message as { content?: Array<{ type?: string; text?: string }> } | undefined;
+    const texts = msg?.content
+      ?.filter(c => c.type === 'text' && typeof c.text === 'string')
+      .map(c => c.text!)
+      .join('\n')
+      .trim();
+    if (texts) {
+      state.finalOutput = texts;
+      callbacks?.onDelta?.(texts);
+      callbacks?.onActivity?.(texts.replace(/\s+/g, ' ').slice(0, 120));
+    }
+  } else if (ev.type === 'tool_use' && typeof ev.name === 'string') {
+    callbacks?.onActivity?.(`调用工具：${ev.name}`);
+  }
 }
 
 export function createAntigravityDriver(): CliDriver {
@@ -81,12 +265,15 @@ export function createAntigravityDriver(): CliDriver {
         return result;
       }
 
-      const args = agyArgs(options.sessionId);
+      const args = agyArgs(options.prompt, options.sessionId, { skipPermissions: options.skipPermissions });
+      const recordedArgs = args.map(a => (a.startsWith('-p=') ? `-p=<prompt:${options.prompt.length} chars>` : a));
       const env = baseEnv(options.binDir, ['AGY_ACCOUNT']);
       const startedAt = new Date().toISOString();
       let sessionSave: Promise<void> | undefined;
+      let stderrTail = '';
+      let recentEvents: AgyRecentEvent[] = [];
 
-      await atomicJson(options.recordFile, { ...result, args, startedAt });
+      await atomicJson(options.recordFile, { ...result, args: recordedArgs, startedAt });
       if (options.signal.aborted) {
         result.aborted = true;
         return result;
@@ -96,9 +283,11 @@ export function createAntigravityDriver(): CliDriver {
         const child = spawn(bin, args, { cwd: options.workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
         let buf = '';
         let stderr = '';
+        let stdoutTail = '';
         let closed = false;
         let spawnFailed = false;
         let killTimer: NodeJS.Timeout | undefined;
+        const streamState: AgyStreamState = { sessionId: null, completed: false, sawResultEvent: false };
 
         const stop = () => {
           if (closed || result.aborted) return;
@@ -115,44 +304,19 @@ export function createAntigravityDriver(): CliDriver {
         };
 
         const handleLine = (line: string) => {
-          try {
-            const ev = JSON.parse(line) as Record<string, unknown>;
-            const sid =
-              (typeof ev.session_id === 'string' && ev.session_id) ||
-              (typeof ev.conversation_id === 'string' && ev.conversation_id) ||
-              (typeof ev.conversationId === 'string' && ev.conversationId) ||
-              undefined;
-            if (sid && !result.sessionId) {
+          stdoutTail = `${stdoutTail}\n${line}`.slice(-8192);
+          applyAgyStreamLine(line, streamState, {
+            onSessionId: sid => {
               result.sessionId = sid;
               sessionSave = options.onSessionStarted(sid);
               void sessionSave.catch(stop);
-            }
-            if (ev.type === 'result' || ev.type === 'turn.completed' || ev.type === 'done') {
-              result.completed = ev.is_error !== true;
-              if (typeof ev.result === 'string' && ev.result.trim()) {
-                result.finalOutput = ev.result;
-              }
-            }
-            if (typeof ev.text === 'string' && ev.text.trim()) {
-              result.finalOutput = ev.text;
-              options.onActivity?.(ev.text.replace(/\s+/g, ' ').slice(0, 120));
-            } else if (ev.type === 'assistant') {
-              const msg = ev.message as { content?: Array<{ type?: string; text?: string }> } | undefined;
-              const texts = msg?.content
-                ?.filter(c => c.type === 'text' && typeof c.text === 'string')
-                .map(c => c.text!)
-                .join('\n')
-                .trim();
-              if (texts) {
-                result.finalOutput = texts;
-                options.onActivity?.(texts.replace(/\s+/g, ' ').slice(0, 120));
-              }
-            } else if (ev.type === 'tool_use' && typeof ev.name === 'string') {
-              options.onActivity?.(`调用工具：${ev.name}`);
-            }
-          } catch {
-            /* ignore non-json */
-          }
+            },
+            onActivity: options.onActivity,
+            onDelta: options.onDelta,
+          });
+          result.completed = streamState.completed;
+          if (streamState.finalOutput !== undefined) result.finalOutput = streamState.finalOutput;
+          if (streamState.errorMessage !== undefined) result.errorMessage = streamState.errorMessage;
         };
 
         options.signal.addEventListener('abort', stop, { once: true });
@@ -175,21 +339,30 @@ export function createAntigravityDriver(): CliDriver {
           closed = true;
           result.outerExit = spawnFailed ? -1 : code;
           result.signal = sig;
-          const authErr = detectAuthFailure(stderr, 'Antigravity', '请在本机重新登录 Antigravity');
+          stderrTail = stripAnsi(stderr).trim().slice(-2000);
+          recentEvents = streamState.recentEvents ?? [];
+          const combinedErr = `${stderr}\n${stdoutTail}\n${result.errorMessage ?? ''}`;
+          const authErr = detectAuthFailure(combinedErr, 'Antigravity', '请在本机重新登录 Antigravity');
           if (authErr) {
             result.authFailure = authErr;
             result.completed = false;
             result.errorMessage = authErr.loginMessage;
             runtimeAuthFailure = { failure: authErr, detectedAtMs: Date.now() };
           } else {
-            if (!result.completed && code === 0 && !result.aborted) result.completed = true;
             if (result.completed && code === 0) runtimeAuthFailure = null;
+            if (!result.aborted && (code !== 0 || !result.completed) && !result.errorMessage) {
+              result.errorMessage =
+                extractAgyStderrSummary(stderr) ??
+                (code === 0 && !streamState.sawResultEvent
+                  ? 'Antigravity CLI 未返回完成事件即退出（可能被权限审批或内部异常中断）'
+                  : undefined);
+            }
           }
           if (
             options.sessionId &&
             !result.completed &&
             !result.authFailure &&
-            /conversation|resume|not found/i.test(stderr)
+            /conversation|resume|not found/i.test(`${stderr}\n${result.errorMessage ?? ''}`)
           ) {
             result.resumeUnavailable = true;
           }
@@ -199,13 +372,20 @@ export function createAntigravityDriver(): CliDriver {
         });
         if (options.signal.aborted) stop();
         child.stdin.on('error', () => {});
-        child.stdin.end(options.prompt);
+        child.stdin.end();
       });
 
       try {
         await sessionSave;
       } finally {
-        await atomicJson(options.recordFile, { ...result, args, startedAt, finishedAt: new Date().toISOString() });
+        await atomicJson(options.recordFile, {
+          ...result,
+          args: recordedArgs,
+          ...(recentEvents.length > 0 ? { recentEvents } : {}),
+          ...(stderrTail && (!result.completed || result.outerExit !== 0) ? { stderrTail } : {}),
+          startedAt,
+          finishedAt: new Date().toISOString(),
+        });
       }
       return result;
     },

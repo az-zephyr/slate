@@ -5,6 +5,7 @@ import type {
   AgentPresenceAck,
   AgentPresenceReport,
   AssistantRunProgressInput,
+  AssistantRunStreamInput,
   CardDetail,
   CardEvent,
   ClaimedAssistantRunPayload,
@@ -106,6 +107,13 @@ export class BoardApi {
 
   reportAssistantRunProgress(runId: string, body: AssistantRunProgressInput) {
     return this.request<ProjectAssistantRun>(`/agents/assistant-runs/${runId}/progress`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  streamAssistantRun(runId: string, body: AssistantRunStreamInput) {
+    return this.request<{ ok: true }>(`/agents/assistant-runs/${runId}/stream`, {
       method: 'POST',
       body: JSON.stringify(body),
     });

@@ -15,8 +15,9 @@ import {
   stripAnsi,
 } from './types.js';
 
-export function claudeArgs(sessionId?: string) {
+export function claudeArgs(sessionId?: string, opts?: { streamPartial?: boolean }) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits'];
+  if (opts?.streamPartial) args.push('--include-partial-messages');
   if (process.env.CLAUDE_MODEL) args.push('--model', process.env.CLAUDE_MODEL);
   if (sessionId) args.push('--resume', sessionIdSchema.parse(sessionId));
   return args;
@@ -156,7 +157,7 @@ export function createClaudeCodeDriver(): CliDriver {
         return result;
       }
 
-      const args = claudeArgs(options.sessionId);
+      const args = claudeArgs(options.sessionId, { streamPartial: options.streamPartial });
       const env = baseEnv(options.binDir, ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']);
       const startedAt = new Date().toISOString();
       let sessionSave: Promise<void> | undefined;
@@ -172,6 +173,7 @@ export function createClaudeCodeDriver(): CliDriver {
         let buf = '';
         let stdoutTail = '';
         let stderr = '';
+        let streamedText = '';
         let closed = false;
         let spawnFailed = false;
         let killTimer: NodeJS.Timeout | undefined;
@@ -200,10 +202,25 @@ export function createClaudeCodeDriver(): CliDriver {
               sessionSave = options.onSessionStarted(sid);
               void sessionSave.catch(stop);
             }
+            if (ev.type === 'stream_event') {
+              const inner = ev.event as { type?: string; delta?: { type?: string; text?: string } } | undefined;
+              if (
+                inner?.type === 'content_block_delta' &&
+                inner.delta?.type === 'text_delta' &&
+                typeof inner.delta.text === 'string'
+              ) {
+                streamedText += inner.delta.text;
+                if (streamedText.trim()) {
+                  result.finalOutput = streamedText;
+                  options.onDelta?.(streamedText);
+                }
+              }
+            }
             if (ev.type === 'result') {
               result.completed = ev.is_error !== true;
               if (typeof ev.result === 'string' && ev.result.trim()) {
                 result.finalOutput = ev.result;
+                options.onDelta?.(ev.result);
               }
               if (ev.is_error === true && typeof ev.result === 'string') {
                 const authErr = detectAuthFailure(ev.result, 'Claude Code', '请在本机终端运行 claude 后执行 /login');
@@ -219,7 +236,11 @@ export function createClaudeCodeDriver(): CliDriver {
                 .map(c => c.text!)
                 .join('\n')
                 .trim();
-              if (texts) result.finalOutput = texts;
+              if (texts) {
+                streamedText = texts;
+                result.finalOutput = texts;
+                options.onDelta?.(texts);
+              }
               const first = msg?.content?.find(c => c.type === 'text' || c.type === 'tool_use');
               if (first?.type === 'tool_use' && first.name) options.onActivity?.(`调用工具：${first.name}`);
               else if (first?.type === 'text' && first.text)

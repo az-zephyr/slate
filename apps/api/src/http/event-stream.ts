@@ -23,6 +23,10 @@ export class BoardEventStreams {
       } else if (notification.type === 'board_updated') {
         if (scope.projectId && notification.projectId && scope.projectId !== notification.projectId) continue;
         this.write(response, 'board_updated', notification);
+      } else if (notification.type === 'assistant_delta') {
+        if (scope.agentId) continue;
+        if (scope.projectId && scope.projectId !== notification.projectId) continue;
+        this.write(response, 'assistant_delta', notification);
       } else if (notification.type === 'command') {
         if (scope.agentId && scope.agentId !== notification.agentId) continue;
         this.write(response, 'command', notification);

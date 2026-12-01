@@ -292,6 +292,16 @@ describe('V2 Collaborative Kanban API', () => {
     expect(claimed.run.status).toBe('running');
     expect(claimed.cards).toHaveLength(1);
 
+    // Agent pushes incremental streaming delta before completion
+    const streamRes = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/assistant-runs/${run1.id}/stream`,
+      headers: codexHeader,
+      payload: { text: '发现 1 张可归档卡片', stage: 'streaming' },
+    });
+    expect(streamRes.statusCode).toBe(200);
+    expect(streamRes.json()).toEqual({ ok: true });
+
     const progressRes = await app.inject({
       method: 'POST',
       url: `/v1/agents/assistant-runs/${run1.id}/progress`,

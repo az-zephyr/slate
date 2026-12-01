@@ -1303,6 +1303,7 @@ export async function clearProcessing(
     await client.query(
       `UPDATE card_participants
        SET state = CASE WHEN state = 'paused' THEN 'paused' ELSE 'idle' END,
+           activity_text = CASE WHEN state = 'paused' THEN activity_text ELSE '' END,
            processing_event_id = NULL,
            processing_until = NULL,
            updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')

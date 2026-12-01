@@ -8,6 +8,7 @@ import {
   assistantRunCreateSchema,
   assistantRunKindSchema,
   assistantRunProgressSchema,
+  assistantRunStreamSchema,
   cardCreateSchema,
   cardDecisionCreateSchema,
   cardDecisionResolveSchema,
@@ -42,6 +43,7 @@ import {
   getAssistantRun,
   listAssistantRuns,
   reportAssistantRunProgress,
+  streamAssistantRunDelta,
 } from '../domain/assistant.js';
 import {
   addCardOutput,
@@ -462,5 +464,11 @@ export function registerRoutes(
     const { agent } = requireAgent(request);
     const data = assistantRunProgressSchema.parse(request.body);
     return reportAssistantRunProgress(pool, agent, idParam(request), data, streams.publish);
+  });
+
+  app.post('/v1/agents/assistant-runs/:id/stream', async request => {
+    const { agent } = requireAgent(request);
+    const data = assistantRunStreamSchema.parse(request.body);
+    return streamAssistantRunDelta(pool, agent, idParam(request), data, streams.publish);
   });
 }

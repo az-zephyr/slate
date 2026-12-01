@@ -1,4 +1,4 @@
-import type { CardEventType } from '@slate/contracts';
+import type { AssistantRunKind, CardEventType } from '@slate/contracts';
 import type { Client } from '../db/pool.js';
 
 export type BoardNotification =
@@ -16,6 +16,16 @@ export type BoardNotification =
       projectId?: string;
       cardId?: string;
       reason: string;
+    }
+  | {
+      type: 'assistant_delta';
+      projectId: string;
+      runId: string;
+      threadId: string;
+      kind: AssistantRunKind;
+      text: string;
+      stage: 'streaming' | 'structuring';
+      activityText?: string;
     }
   | {
       type: 'command';

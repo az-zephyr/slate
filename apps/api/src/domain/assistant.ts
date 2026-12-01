@@ -10,6 +10,7 @@ import type {
   AssistantRunProgressInput,
   AssistantRunResult,
   AssistantRunStatus,
+  AssistantRunStreamInput,
   ClaimedAssistantRunPayload,
   DriverType,
   Project,
@@ -270,6 +271,51 @@ export async function claimNextAssistantRun(
   return { run, project, cards, agents };
 }
 
+const activeRunMeta = new Map<
+  string,
+  { projectId: string; threadId: string; kind: AssistantRunKind; agentId: string }
+>();
+
+export async function streamAssistantRunDelta(
+  pool: Pool,
+  agent: AgentIdentity,
+  runId: string,
+  input: AssistantRunStreamInput,
+  publish?: PublishNotification,
+): Promise<{ ok: true }> {
+  let meta = activeRunMeta.get(runId);
+  if (!meta) {
+    const row = (
+      await pool.query<{
+        project_id: string;
+        thread_id: string;
+        kind: AssistantRunKind;
+        agent_id: string;
+        status: AssistantRunStatus;
+      }>('SELECT project_id, thread_id, kind, agent_id, status FROM project_assistant_runs WHERE id = $1', [runId])
+    ).rows[0];
+    if (!row) throw new HttpError(404, '助手任务不存在');
+    if (row.agent_id !== agent.id) throw new HttpError(403, '无权推送其他 Agent 的流式输出');
+    if (row.status !== 'running' && row.status !== 'queued') return { ok: true as const };
+    meta = { projectId: row.project_id, threadId: row.thread_id, kind: row.kind, agentId: row.agent_id };
+    activeRunMeta.set(runId, meta);
+  } else if (meta.agentId !== agent.id) {
+    throw new HttpError(403, '无权推送其他 Agent 的流式输出');
+  }
+
+  publish?.({
+    type: 'assistant_delta',
+    projectId: meta.projectId,
+    runId,
+    threadId: meta.threadId,
+    kind: meta.kind,
+    text: input.text,
+    stage: input.stage,
+    ...(input.activityText ? { activityText: input.activityText } : {}),
+  });
+  return { ok: true as const };
+}
+
 export async function reportAssistantRunProgress(
   pool: Pool,
   agent: AgentIdentity,
@@ -308,6 +354,7 @@ export async function reportAssistantRunProgress(
       projectId: current.project_id,
       reason: `assistant_run_${input.status}`,
     });
+    if (input.status !== 'running') activeRunMeta.delete(runId);
   });
 
   return mapRun(await readRunRow(pool, runId));

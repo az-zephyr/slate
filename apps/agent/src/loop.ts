@@ -277,6 +277,7 @@ export class AgentLoop {
           signal,
           recordFile: `${this.options.recordsDir}/${this.options.agentId}-${job.event.id}.json`,
           sessionId: prev?.sessionId,
+          skipPermissions: true,
           onSessionStarted,
           onActivity: text => pushActivity(text),
         });

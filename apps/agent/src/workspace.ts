@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { DriverType, Project } from '@slate/contracts';
-import { atomicJson, local, root, sandboxDefault } from './local.js';
+import { atomicJson, local, resolveUserPath, root, sandboxDefault } from './local.js';
 
 export interface PreparedWorkspace {
   workDir: string;
@@ -72,7 +72,7 @@ export async function prepareCardWorkspace(options: {
   let isSandboxOrIsolated = true;
 
   if (hasRoot) {
-    const resolvedRoot = path.resolve(project.rootPath);
+    const resolvedRoot = resolveUserPath(project.rootPath);
     await mkdir(resolvedRoot, { recursive: true });
     const mode = project.parallelMode;
     if ((mode === 'auto' || mode === 'worktree') && isGitRepoWithCommit(resolvedRoot)) {

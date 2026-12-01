@@ -1,14 +1,25 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CardDetail, CardEvent, ClaimedAssistantRunPayload, Project, ProjectAssistantRun } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
-import { AssistantRunner, buildAssistantPrompt, parseAssistantOutput } from '../src/assistant.js';
-import { agyArgs } from '../src/drivers/antigravity.js';
+import {
+  AssistantRunner,
+  buildAssistantPrompt,
+  extractVisibleStreamState,
+  parseAssistantOutput,
+} from '../src/assistant.js';
+import {
+  type AgyStreamState,
+  agyArgs,
+  applyAgyStreamLine,
+  extractAgyStderrSummary,
+} from '../src/drivers/antigravity.js';
 import { claudeArgs, parseClaudeAuthStatus } from '../src/drivers/claude-code.js';
 import { codexArgs, parseCodexDeviceOutput, parseCodexLoginStatus } from '../src/drivers/codex.js';
 import type { CliDriver } from '../src/drivers/index.js';
 import { detectAuthFailure, findExecutable } from '../src/drivers/types.js';
+import { resolveUserPath } from '../src/local.js';
 import { AgentLoop, isTargetedToAgent } from '../src/loop.js';
 
 describe('V2 Multi-CLI Agent Loop & Drivers', () => {
@@ -17,9 +28,22 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
     expect(claudeArgs('sess-2')).toEqual(
       expect.arrayContaining(['-p', '--output-format', 'stream-json', '--resume', 'sess-2']),
     );
-    expect(agyArgs('conv-3')).toEqual(
-      expect.arrayContaining(['-p', '--output-format', 'stream-json', '--mode', 'auto', '--resume', 'conv-3']),
-    );
+    expect(claudeArgs('sess-2', { streamPartial: true })).toContain('--include-partial-messages');
+    expect(agyArgs('summarize project', 'conv-3')).toEqual([
+      '--output-format',
+      'stream-json',
+      '--resume',
+      'conv-3',
+      '-p=summarize project',
+    ]);
+    expect(agyArgs('- bullet prompt', undefined, { skipPermissions: true })).toEqual([
+      '--output-format',
+      'stream-json',
+      '--dangerously-skip-permissions',
+      '-p=- bullet prompt',
+    ]);
+    expect(resolveUserPath('~')).toBe(homedir());
+    expect(resolveUserPath('~/vscode_workspace/lorelei')).toBe(path.resolve(homedir(), 'vscode_workspace/lorelei'));
     expect(parseCodexLoginStatus('Logged in as user', 0).loginState).toBe('logged_in');
     expect(parseCodexDeviceOutput('Open https://auth.openai.com/codex/device and enter ABCD-12345')).toEqual({
       verificationUri: 'https://auth.openai.com/codex/device',
@@ -251,11 +275,25 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
       expect(prompt).toContain('单卡优先原则');
       expect(prompt).toContain('严禁 body 与 checklist 重复');
       expect(prompt).toContain('绝对不要修改任何本地文件');
+      expect(prompt).toContain('```slate-json');
+
+      // Verify stream visibility extraction hides fences & raw JSON cleanly
+      expect(extractVisibleStreamState('正在梳理需求，建议合并为一张卡。\n```sl')).toEqual({
+        text: '正在梳理需求，建议合并为一张卡。',
+        stage: 'streaming',
+      });
+      expect(extractVisibleStreamState('先输出中文说明。\n```slate-json\n{"drafts":[')).toEqual({
+        text: '先输出中文说明。',
+        stage: 'structuring',
+      });
+      expect(extractVisibleStreamState('{"drafts":[]}')).toEqual({
+        text: '',
+        stage: 'structuring',
+      });
 
       const parsed = parseAssistantOutput(
-        '整理结果如下：\n```json\n' +
+        '已为你整理为 1 张带清单的卡片草稿。\n```slate-json\n' +
           JSON.stringify({
-            reply: '已整理为 1 张带清单的卡片草稿。',
             drafts: [
               {
                 title: '登录过期弹窗统一与 401 拦截',
@@ -272,21 +310,26 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
           '\n```',
         payload,
       );
+      expect(parsed.reply).toBe('已为你整理为 1 张带清单的卡片草稿。');
       expect(parsed.drafts).toHaveLength(1);
       expect(parsed.drafts[0]!.checklist).toEqual(['统一 401 拦截', '补齐单测']);
       expect(parsed.drafts[0]!.suggestedAgentIds).toEqual([agentId]);
       expect(parsed.drafts[0]!.duplicateOfCardId).toBe(existingCardId);
 
-      // Verify AssistantRunner claims & reports succeeded run
+      // Verify AssistantRunner streams prose deltas & reports succeeded run
       let claimedOnce = false;
       const reported: Array<{ status: string; hasResult: boolean }> = [];
+      const streamed: Array<{ text: string; stage: string }> = [];
       const driver: CliDriver = {
         type: 'codex',
         authMode: 'device_flow',
         binaryPath: () => '/usr/local/bin/codex',
         checkAuth: async () => ({ loginState: 'logged_in' }),
         run: async opts => {
+          expect(opts.streamPartial).toBe(true);
           await opts.onSessionStarted('sess-1');
+          opts.onDelta?.('正在整理为 1 张单卡');
+          opts.onDelta?.('正在整理为 1 张单卡。\n```slate-json\n{"drafts":[');
           return {
             driver: 'codex',
             sessionId: 'sess-1',
@@ -294,10 +337,12 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
             signal: null,
             completed: true,
             aborted: false,
-            finalOutput: JSON.stringify({
-              reply: 'ok',
-              drafts: [{ title: '单卡草稿', body: '正文', checklist: ['步骤 1'] }],
-            }),
+            finalOutput:
+              '正在整理为 1 张单卡。\n```slate-json\n' +
+              JSON.stringify({
+                drafts: [{ title: '单卡草稿', body: '正文', checklist: ['步骤 1'] }],
+              }) +
+              '\n```',
           };
         },
       };
@@ -313,6 +358,10 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
             reported.push({ status: body.status, hasResult: Boolean(body.result) });
             return payload.run as ProjectAssistantRun;
           },
+          streamAssistantRun: async (_id, body) => {
+            streamed.push({ text: body.text, stage: body.stage });
+            return { ok: true as const };
+          },
         },
         driver,
         { agentId, agentName: 'Codex', recordsDir: tmp },
@@ -321,6 +370,8 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
       runner.trigger();
       await new Promise(resolve => setTimeout(resolve, 60));
       await runner.stop();
+      expect(streamed.some(s => s.stage === 'streaming' && s.text.includes('正在整理为 1 张单卡'))).toBe(true);
+      expect(streamed.some(s => s.stage === 'structuring' && !s.text.includes('slate-json'))).toBe(true);
       expect(reported.some(r => r.status === 'succeeded' && r.hasResult)).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -350,5 +401,83 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it('parses Antigravity stream-json events and filters warning lines from stderr summary', () => {
+    const state: AgyStreamState = { sessionId: null, completed: false };
+    const seenSessions: string[] = [];
+    const activities: string[] = [];
+    const cbs = {
+      onSessionId: (sid: string) => seenSessions.push(sid),
+      onActivity: (text: string) => activities.push(text),
+    };
+
+    applyAgyStreamLine(
+      JSON.stringify({ event: 'init', conversation_id: 'conv-123', init: { permission_mode: 'request-review' } }),
+      state,
+      cbs,
+    );
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-123',
+          step_index: 1,
+          state: 'ACTIVE',
+          step_type: 'agent_response',
+          text_delta: '{"reply":"你好',
+        },
+      }),
+      state,
+      cbs,
+    );
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-123',
+          step_index: 1,
+          state: 'DONE',
+          step_type: 'agent_response',
+          text_delta: '"}',
+        },
+      }),
+      state,
+      cbs,
+    );
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'result',
+        result: { conversation_id: 'conv-123', status: 'SUCCESS', response: '{"reply":"你好"}\n' },
+      }),
+      state,
+      cbs,
+    );
+
+    expect(seenSessions).toEqual(['conv-123']);
+    expect(state.sessionId).toBe('conv-123');
+    expect(state.completed).toBe(true);
+    expect(state.sawResultEvent).toBe(true);
+    expect(state.recentEvents?.map(e => e.event)).toEqual(['init', 'step_update', 'result']);
+    expect(state.finalOutput).toBe('{"reply":"你好"}\n');
+    expect(activities[activities.length - 1]).toBe('{"reply":"你好"}');
+
+    const failedState: AgyStreamState = { sessionId: null, completed: false };
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'result',
+        result: { conversation_id: 'conv-err', status: 'ERROR', error: 'quota exceeded' },
+      }),
+      failedState,
+    );
+    expect(failedState.completed).toBe(false);
+    expect(failedState.errorMessage).toBe('quota exceeded');
+
+    expect(
+      extractAgyStderrSummary(
+        'warning: --mode auto is not available for this account\nError: invalid flag\nextra detail',
+      ),
+    ).toBe('Error: invalid flag');
+    expect(extractAgyStderrSummary('warning: only a warning')).toBeUndefined();
   });
 });

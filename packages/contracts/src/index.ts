@@ -583,6 +583,25 @@ export const assistantRunProgressSchema = z
   .strict();
 export type AssistantRunProgressInput = z.infer<typeof assistantRunProgressSchema>;
 
+export const assistantRunStreamSchema = z
+  .object({
+    text: z.string().max(50000),
+    stage: z.enum(['streaming', 'structuring']).default('streaming'),
+    activityText: z.string().trim().max(300).optional(),
+  })
+  .strict();
+export type AssistantRunStreamInput = z.infer<typeof assistantRunStreamSchema>;
+
+export interface AssistantStreamDelta {
+  projectId: string;
+  runId: string;
+  threadId: string;
+  kind: AssistantRunKind;
+  text: string;
+  stage: 'streaming' | 'structuring';
+  activityText?: string;
+}
+
 export const assistantProposalApplySchema = z
   .object({
     actions: z.array(assistantProposalActionSchema).min(1).max(30),
