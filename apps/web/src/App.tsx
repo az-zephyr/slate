@@ -66,6 +66,8 @@ export function App() {
   const [refreshTick, setRefreshTick] = useState(0);
   const [toast, setToast] = useState<FloatingToastState | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
+  const loadSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
 
   // Drag state
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -94,11 +96,19 @@ export function App() {
   );
 
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const { signal } = controller;
+
     try {
       const [projList, agentRes] = await Promise.all([
-        api<Project[]>('/projects'),
-        api<{ agents: AgentInfo[] }>('/agents'),
+        api<Project[]>('/projects', { signal }),
+        api<{ agents: AgentInfo[] }>('/agents', { signal }),
       ]);
+      if (signal.aborted || seq !== loadSeqRef.current) return;
+
       setProjects(projList);
       setAgents(agentRes.agents);
       const activeProjId =
@@ -110,25 +120,37 @@ export function App() {
       if (search.trim()) qs.set('search', search.trim());
       if (filterAgentId) qs.set('agentId', filterAgentId);
       if (includeArchived) qs.set('includeArchived', 'true');
-      const cardList = await api<CardSummary[]>(`/cards?${qs.toString()}`);
+      const cardList = await api<CardSummary[]>(`/cards?${qs.toString()}`, { signal });
+      if (signal.aborted || seq !== loadSeqRef.current) return;
+
       setCards(cardList);
       setError('');
       setRefreshTick(t => t + 1);
     } catch (err) {
+      if (signal.aborted || seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : '加载看板数据失败');
+    } finally {
+      if (loadAbortRef.current === controller) {
+        loadAbortRef.current = null;
+      }
     }
   }, [selectedProjectId, search, filterAgentId, includeArchived]);
+
+  const loadAllRef = useRef(loadAll);
+  loadAllRef.current = loadAll;
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
+  useEffect(() => () => loadAbortRef.current?.abort(), []);
+
   useEffect(() => {
     const unsub = subscribeBoardStream(() => {
-      void loadAll();
+      void loadAllRef.current();
     });
     return unsub;
-  }, [loadAll]);
+  }, []);
 
   const showToast = useCallback((next: FloatingToastState) => {
     setToast(next);
