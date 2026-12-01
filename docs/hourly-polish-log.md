@@ -12,11 +12,10 @@
    - 代码结构重构与性能优化（去重、模块拆分、渲染/查询/轮询效率）
    - 类型安全与工程/文档完善（`packages/contracts`、严格类型收窄、单测补充、`README.md` / `docs/architecture.md` 同步）
 4. **质量门禁**：提交前必须全部通过：
-   - `pnpm typecheck`
-   - `pnpm test`
+   - `pnpm check`（依次执行 Biome `lint` + `typecheck` + `test`）
    - `pnpm build`
    若修改涉及核心交互或路由，视情况补充或运行相关测试；若门禁失败且无法在当轮修复，回滚代码改动并仅在下方“阻塞/待人工确认”中记录原因。
-5. **提交规范**：使用**中文** `git commit` 信息（例如 `fix(web): 修复卡片抽屉关闭时未清理输入草稿的问题`），并同步更新本文件的“已完成日志”与“候选清单”。
+5. **提交规范**：遵循根目录 `AGENTS.md`，使用**英文 Conventional Commits**（例如 `fix(web): clear input draft when closing card drawer`），并同步更新本文件的“已完成日志”与“候选清单”。
 6. **禁止事项**：不得修改 `.env`、`.local/`、`_previews/`，不得引入不必要的第三方依赖，不得改动已有数据库迁移文件的历史 SQL（如需变更应按约定处理或记录待人工确认）。
 
 ---
