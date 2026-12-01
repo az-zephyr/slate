@@ -537,4 +537,51 @@ describe('V2 Collaborative Kanban API', () => {
     const codexInfo = agentsRes.agents.find((a: { id: string }) => a.id === regCodex.agent.id);
     expect(codexInfo.loginRequest.verificationUri).toBe('https://auth.example.com/codex/device');
   });
+
+  it('enforces project deletion 404 vs 422 ordering and blocks cross-project defaultAgentId on creation', async () => {
+    const project1 = (await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      payload: { name: '唯一项目', rootPath: sandboxDir },
+    })).json();
+
+    // Deleting a non-existent project should return 404 even when only 1 project exists
+    const missingDelete = await app.inject({
+      method: 'DELETE',
+      url: '/v1/projects/00000000-0000-4000-8000-000000000099',
+    });
+    expect(missingDelete.statusCode).toBe(404);
+
+    // Deleting the sole existing project should return 422
+    const soleDelete = await app.inject({
+      method: 'DELETE',
+      url: `/v1/projects/${project1.id}`,
+    });
+    expect(soleDelete.statusCode).toBe(422);
+
+    // Register an agent scoped to project1, then ensure a new project cannot claim it as defaultAgentId
+    const scopedAgent = (await app.inject({
+      method: 'POST',
+      url: '/v1/agents',
+      payload: { name: '项目专属 Codex', driver: 'codex', projectId: project1.id },
+    })).json();
+    const badCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      payload: { name: '冲突项目', defaultAgentId: scopedAgent.agent.id },
+    });
+    expect(badCreate.statusCode).toBe(400);
+
+    // Creating a second valid project allows deleting the first one
+    const project2 = (await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      payload: { name: '第二个项目' },
+    })).json();
+    const okDelete = await app.inject({
+      method: 'DELETE',
+      url: `/v1/projects/${project2.id}`,
+    });
+    expect(okDelete.statusCode).toBe(200);
+  });
 });

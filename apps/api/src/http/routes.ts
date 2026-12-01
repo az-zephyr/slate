@@ -148,8 +148,9 @@ export function registerRoutes(
     const id = randomUUID();
     const project = await transaction(pool, async client => {
       if (data.defaultAgentId) {
-        const exists = await client.query('SELECT 1 FROM agents WHERE id = $1', [data.defaultAgentId]);
-        if (!exists.rowCount) throw new HttpError(400, '默认主 Agent 不存在');
+        const ag = (await client.query<{ project_id: string | null }>('SELECT project_id FROM agents WHERE id = $1', [data.defaultAgentId])).rows[0];
+        if (!ag) throw new HttpError(400, '默认主 Agent 不存在');
+        if (ag.project_id) throw new HttpError(400, '该 Agent 已绑定其他项目');
       }
       const row = (await client.query<Parameters<typeof mapProject>[0]>(
         `INSERT INTO projects(id, name, description, root_path, default_agent_id, parallel_mode)
@@ -215,10 +216,11 @@ export function registerRoutes(
     requireHuman(request, '删除项目');
     const id = idParam(request);
     await transaction(pool, async client => {
+      const existing = await client.query('SELECT 1 FROM projects WHERE id = $1', [id]);
+      if (!existing.rowCount) throw new HttpError(404, '项目不存在');
       const count = (await client.query<{ c: number }>('SELECT COUNT(*) AS c FROM projects')).rows[0]!.c;
       if (count <= 1) throw new HttpError(422, '至少需要保留一个项目');
-      const res = await client.query('DELETE FROM projects WHERE id = $1', [id]);
-      if (!res.rowCount) throw new HttpError(404, '项目不存在');
+      await client.query('DELETE FROM projects WHERE id = $1', [id]);
       notifyAfterCommit(client, streams.publish, { type: 'board_updated', reason: 'project_deleted' });
     });
     return { ok: true };
