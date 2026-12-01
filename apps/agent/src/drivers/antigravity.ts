@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { atomicJson } from '../local.js';
@@ -15,7 +15,20 @@ export function agyArgs(sessionId?: string) {
 }
 
 export function createAntigravityDriver(): CliDriver {
-  let runtimeAuthFailure: AuthCheckResult | null = null;
+  let runtimeAuthFailure: { failure: AuthCheckResult; detectedAtMs: number } | null = null;
+  const latestLocalMtime = () => {
+    let max = 0;
+    for (const p of [
+      path.join(homedir(), '.gemini/antigravity'),
+      path.join(homedir(), '.gemini/antigravity/user_config.json'),
+      path.join(homedir(), '.gemini/config'),
+    ]) {
+      try {
+        max = Math.max(max, statSync(p).mtimeMs);
+      } catch { /* ignore */ }
+    }
+    return max;
+  };
   const resolveBin = () =>
     findExecutable(
       [process.env.AGY_BIN, path.join(homedir(), '.local/bin/agy'), '/opt/homebrew/bin/agy', '/usr/local/bin/agy'],
@@ -30,7 +43,13 @@ export function createAntigravityDriver(): CliDriver {
     async checkAuth(_signal): Promise<AuthCheckResult> {
       const bin = resolveBin();
       if (!bin) return { loginState: 'error', loginMessage: '本机未安装 Antigravity CLI（未找到 agy）' };
-      if (runtimeAuthFailure) return runtimeAuthFailure;
+      if (runtimeAuthFailure) {
+        if (latestLocalMtime() > runtimeAuthFailure.detectedAtMs) {
+          runtimeAuthFailure = null;
+        } else {
+          return runtimeAuthFailure.failure;
+        }
+      }
       const hasLocalDir = existsSync(path.join(homedir(), '.gemini/antigravity'));
       return hasLocalDir
         ? { loginState: 'logged_in' }
@@ -140,7 +159,7 @@ export function createAntigravityDriver(): CliDriver {
             result.authFailure = authErr;
             result.completed = false;
             result.errorMessage = authErr.loginMessage;
-            runtimeAuthFailure = authErr;
+            runtimeAuthFailure = { failure: authErr, detectedAtMs: Date.now() };
           } else {
             if (!result.completed && code === 0 && !result.aborted) result.completed = true;
             if (result.completed && code === 0) runtimeAuthFailure = null;

@@ -28,7 +28,7 @@
 - [x] **UI 与交互**：修复 `apps/web/src/CreateCardModal.tsx` 中 `useEffect` 依赖过多（含 `onlineAgents.length`/`aiAgentId`/`draftRun`）导致在手动表单态下收到在线状态变动时意外重置回 AI 模式并清空 `manualStatus`/`manualMentions`，同时补充 `Escape` 快捷关闭/收起支持
 - [x] **结构与性能**：为 `apps/web/src/App.tsx` 的 `loadAll()` 增加请求序号（stale-response）与 `AbortController` 防竞态保护，并通过 `loadAllRef` 避免搜索/筛选/切项目时反复断开重连 SSE 事件流
 - [x] **功能与边界**：修复 `apps/api/src/http/routes.ts` 中 `DELETE /v1/projects/:id` 先校验项目总数再判断目标是否存在导致仅剩 1 个项目时删除不存在 ID 返回 422 而非 404 的问题，并补齐 `POST /v1/projects` 跨项目 `defaultAgentId` 绑定校验
-- [ ] **功能与边界**：修复 `apps/agent/src/drivers/` 三处细节：`findExecutable` 仅测 `X_OK` 可能误命中目录、`codex.ts` 硬编码 `/Users/xzhang/...` 回退路径、`antigravity.ts` 的 `runtimeAuthFailure` 未按本机凭据更新自恢复
+- [x] **功能与边界**：修复 `apps/agent/src/drivers/` 三处细节：`findExecutable` 仅测 `X_OK` 可能误命中目录、`codex.ts` 硬编码 `/Users/xzhang/...` 回退路径、`antigravity.ts` 的 `runtimeAuthFailure` 未按本机凭据更新自恢复
 - [ ] **功能与边界**：巡检 `apps/api/src/domain/` 的输入校验、并发状态流转与错误码边界
 - [ ] **UI 与交互**：巡检 `apps/web/src/CardDrawer.tsx`、`AgentDrawer.tsx` 等核心组件的键盘快捷键、焦点管理、加载态与错误提示
 - [ ] **结构与性能**：排查 `apps/web/src/` 中可拆分的大组件、重复样式或不必要的重渲染，以及 `apps/api` / `apps/agent` 的重复逻辑
@@ -45,6 +45,7 @@
 | 2026-12-01 17:01 | 代码结构重构与性能优化 | 为 `App.tsx` 的 `loadAll()` 增加 `AbortController` 与递增序号防竞态保护，卸载时自动中止请求；通过 `loadAllRef` 固定 SSE 订阅，消除输入搜索词或切换筛选时频繁断开重连 `/v1/events/stream` 的开销 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `perf(web): 为看板加载增加防竞态中止并稳定 SSE 订阅` |
 | 2026-12-01 18:02 | 类型安全与工程/文档完善 | 收紧 `@slate/contracts` 校验：为 `cardDecisionCreateSchema.options` 增加选项 ID 唯一性约束、为 `agentLoginProgressSchema.verificationUri` 增加 `http/https` URL 校验并补充单测；同步更新 `docs/architecture.md` 补齐 `002`/`003` 表结构与 AI 助手/决策拍板流程 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `feat(contracts): 收紧决策选项与登录链接合约校验并同步架构文档` |
 | 2026-12-01 19:01 | 功能细节与边界 Bug 修复 | 修复 `DELETE /v1/projects/:id` 在仅剩 1 个项目时删除不存在 ID 误返回 422 而非 404 的校验顺序；补齐 `POST /v1/projects` 禁止绑定其他项目专属 `defaultAgentId` 的校验并补充单测 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): 修复项目删除错误码顺序与建项跨项目 Agent 校验` |
+| 2026-12-01 20:01 | 功能细节与边界 Bug 修复 | 修复 `findExecutable` 仅检测 `X_OK` 可能误命中目录的问题并补单测；移除 `codex.ts` 硬编码个人路径改用当前 Node 目录与标准回退路径；为 `antigravity.ts` 补齐基于本机目录 mtime 的 `runtimeAuthFailure` 自动恢复 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(agent): 修复驱动可执行文件探测、硬编码路径与登录态自恢复` |
 
 ---
 

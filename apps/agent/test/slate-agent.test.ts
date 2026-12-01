@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,7 +6,7 @@ import type { CardDetail, CardEvent, ClaimedAssistantRunPayload, Project, Projec
 import { AssistantRunner, buildAssistantPrompt, parseAssistantOutput } from '../src/assistant.js';
 import { AgentLoop, isTargetedToAgent } from '../src/loop.js';
 import { claudeArgs, parseClaudeAuthStatus } from '../src/drivers/claude-code.js';
-import { detectAuthFailure } from '../src/drivers/types.js';
+import { detectAuthFailure, findExecutable } from '../src/drivers/types.js';
 import { agyArgs } from '../src/drivers/antigravity.js';
 import { codexArgs, parseCodexDeviceOutput, parseCodexLoginStatus } from '../src/drivers/codex.js';
 import type { CliDriver } from '../src/drivers/index.js';
@@ -303,6 +303,31 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
       await new Promise(resolve => setTimeout(resolve, 60));
       await runner.stop();
       expect(reported.some(r => r.status === 'succeeded' && r.hasResult)).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('skips directories and non-executable files in findExecutable while resolving executable files and symlinks', () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-exec-test-'));
+    try {
+      const dirCandidate = path.join(tmp, 'fake-cli-dir');
+      mkdirSync(dirCandidate);
+
+      const nonExecFile = path.join(tmp, 'not-exec');
+      writeFileSync(nonExecFile, '#!/bin/sh\necho hi\n');
+      chmodSync(nonExecFile, 0o644);
+
+      const realBin = path.join(tmp, 'real-cli');
+      writeFileSync(realBin, '#!/bin/sh\necho ok\n');
+      chmodSync(realBin, 0o755);
+
+      const symlinkBin = path.join(tmp, 'link-cli');
+      symlinkSync(realBin, symlinkBin);
+
+      expect(findExecutable([dirCandidate, nonExecFile], [])).toBeNull();
+      expect(findExecutable([dirCandidate, nonExecFile, realBin], [])).toBe(realBin);
+      expect(findExecutable([dirCandidate, symlinkBin], [])).toBe(symlinkBin);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

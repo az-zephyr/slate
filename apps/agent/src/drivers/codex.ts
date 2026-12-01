@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
+import path from 'node:path';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
 import { baseEnv, findExecutable, stripAnsi, type AuthCheckResult, type CliDriver, type DriverRunOptions, type DriverRunResult } from './types.js';
@@ -51,7 +53,13 @@ export function parseCodexDeviceOutput(output: string): { verificationUri: strin
 export function createCodexDriver(): CliDriver {
   const resolveBin = () =>
     findExecutable(
-      [process.env.CODEX_BIN, '/Users/xzhang/.nvm/versions/node/v22.18.0/bin/codex'],
+      [
+        process.env.CODEX_BIN,
+        path.join(path.dirname(process.execPath), 'codex'),
+        path.join(homedir(), '.local/bin/codex'),
+        '/opt/homebrew/bin/codex',
+        '/usr/local/bin/codex',
+      ],
       ['codex'],
     );
 

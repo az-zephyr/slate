@@ -1,4 +1,4 @@
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
 import type { AuthMode, DriverType, LoginState } from '@slate/contracts';
 
@@ -55,22 +55,26 @@ export interface CliDriver {
   run(options: DriverRunOptions): Promise<DriverRunResult>;
 }
 
+function isExecutableFile(filePath: string): boolean {
+  try {
+    if (!statSync(filePath).isFile()) return false;
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function findExecutable(candidates: (string | undefined)[], pathNames: string[]): string | null {
   for (const candidate of candidates) {
     if (!candidate) continue;
-    try {
-      accessSync(candidate, constants.X_OK);
-      return candidate;
-    } catch { /* try next */ }
+    if (isExecutableFile(candidate)) return candidate;
   }
   const dirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     for (const name of pathNames) {
       const full = path.join(dir, name);
-      try {
-        accessSync(full, constants.X_OK);
-        return full;
-      } catch { /* try next */ }
+      if (isExecutableFile(full)) return full;
     }
   }
   return null;
