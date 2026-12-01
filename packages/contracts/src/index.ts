@@ -56,12 +56,15 @@ export const checklistItemSchema = z.object({
 }).strict();
 export type ChecklistItem = z.infer<typeof checklistItemSchema>;
 
+const httpUrlSchema = (max: number) =>
+  z.string().trim().url().max(max).refine(v => /^https?:\/\//i.test(v), '仅支持 http/https 链接');
+
 export const cardOutputInputSchema = z.object({
   label: shortText,
   path: pathText.optional(),
   branch: z.string().trim().max(200).optional(),
   summary: z.string().trim().max(2000).optional(),
-  url: z.string().url().max(2000).refine(v => /^https?:\/\//i.test(v), '仅支持 http/https 链接').optional(),
+  url: httpUrlSchema(2000).optional(),
 }).strict();
 export type CardOutputInput = z.infer<typeof cardOutputInputSchema>;
 
@@ -131,7 +134,7 @@ export type AgentPresenceReport = z.infer<typeof agentPresenceReportSchema>;
 
 export const agentLoginProgressSchema = z.object({
   status: z.enum(['starting', 'waiting_user', 'succeeded', 'failed', 'cancelled', 'expired']),
-  verificationUri: z.string().trim().max(500).optional(),
+  verificationUri: httpUrlSchema(500).optional(),
   userCode: z.string().trim().min(1).max(40).optional(),
   expiresAt: z.string().trim().min(1).max(40).optional(),
   message: z.string().trim().max(500).optional(),
@@ -280,7 +283,12 @@ export type DecisionOption = z.infer<typeof decisionOptionSchema>;
 export const cardDecisionCreateSchema = z.object({
   question: z.string().trim().min(1).max(2000),
   context: z.string().trim().max(2000).optional(),
-  options: z.array(decisionOptionSchema).min(2).max(6).optional(),
+  options: z
+    .array(decisionOptionSchema)
+    .min(2)
+    .max(6)
+    .refine(opts => new Set(opts.map(o => o.id)).size === opts.length, '决策选项 ID 不能重复')
+    .optional(),
 }).strict();
 export type CardDecisionCreateInput = z.infer<typeof cardDecisionCreateSchema>;
 

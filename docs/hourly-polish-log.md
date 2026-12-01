@@ -29,10 +29,10 @@
 - [x] **结构与性能**：为 `apps/web/src/App.tsx` 的 `loadAll()` 增加请求序号（stale-response）与 `AbortController` 防竞态保护，并通过 `loadAllRef` 避免搜索/筛选/切项目时反复断开重连 SSE 事件流
 - [ ] **功能与边界**：修复 `apps/api/src/http/routes.ts` 中 `DELETE /v1/projects/:id` 先校验项目总数再判断目标是否存在，导致仅剩 1 个项目时删除不存在的 ID 返回 422 而非 404
 - [ ] **功能与边界**：巡检 `apps/api/src/domain/` 的输入校验、并发状态流转与错误码边界
-- [ ] **功能与边界**：巡检 `apps/agent/src/` 各驱动（codex / claude-code / antigravity）的异常处理、超时与清理逻辑
-- [ ] **UI 与交互**：巡检 `apps/web/src/CardDrawer.tsx`、`App.tsx` 等核心组件的键盘快捷键、焦点管理、加载态与错误提示
+- [ ] **功能与边界**：巡检 `apps/agent/src/` 各驱动（codex / claude-code / antigravity）的异常处理、超时与清理逻辑，并排查硬编码个人路径（如 `codex.ts` 中 `/Users/xzhang/...` 回退路径）
+- [ ] **UI 与交互**：巡检 `apps/web/src/CardDrawer.tsx`、`AgentDrawer.tsx` 等核心组件的键盘快捷键、焦点管理、加载态与错误提示
 - [ ] **结构与性能**：排查 `apps/web/src/` 中可拆分的大组件、重复样式或不必要的重渲染，以及 `apps/api` / `apps/agent` 的重复逻辑
-- [ ] **类型与文档**：检查 `packages/contracts` 与各包的类型收窄（减少 `any` / 不安全断言）并核对 `README.md` 与 `docs/architecture.md` 的一致性
+- [x] **类型与文档**：收紧 `packages/contracts` 决策选项 ID 唯一性与设备登录 `verificationUri` 的 `http/https` 校验，并同步 `docs/architecture.md` 补全 `002`/`003` 迁移与核心协同流程
 
 ---
 
@@ -43,6 +43,7 @@
 | 2026-12-01 15:12 | 功能细节与边界 Bug 修复 | 修复 `GET /v1/cards` 查询参数 `includeArchived` 使用 `z.coerce.boolean()` 导致 `"false"` / `"0"` 被误解析为 `true` 的问题，改为严格解析 `true`/`false`/`1`/`0` 并补充单测 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): 严格解析卡片列表 includeArchived 布尔查询参数` |
 | 2026-12-01 16:02 | UI 与交互体验优化 | 修复 `CreateCardModal` 打开期间因 Agent 在线态变动或切换选项意外重置模式与手动表单状态的问题；新增支持 `Select` 冒泡协调与 IME 保护的 `Escape` 关闭/收起快捷键，并 memoize `cardsById` | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(web): 修复建卡弹窗状态意外重置并支持 Escape 关闭` |
 | 2026-12-01 17:01 | 代码结构重构与性能优化 | 为 `App.tsx` 的 `loadAll()` 增加 `AbortController` 与递增序号防竞态保护，卸载时自动中止请求；通过 `loadAllRef` 固定 SSE 订阅，消除输入搜索词或切换筛选时频繁断开重连 `/v1/events/stream` 的开销 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `perf(web): 为看板加载增加防竞态中止并稳定 SSE 订阅` |
+| 2026-12-01 18:02 | 类型安全与工程/文档完善 | 收紧 `@slate/contracts` 校验：为 `cardDecisionCreateSchema.options` 增加选项 ID 唯一性约束、为 `agentLoginProgressSchema.verificationUri` 增加 `http/https` URL 校验并补充单测；同步更新 `docs/architecture.md` 补齐 `002`/`003` 表结构与 AI 助手/决策拍板流程 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `feat(contracts): 收紧决策选项与登录链接合约校验并同步架构文档` |
 
 ---
 

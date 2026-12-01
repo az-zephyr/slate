@@ -451,4 +451,90 @@ describe('V2 Collaborative Kanban API', () => {
     });
     expect(invalidRes.statusCode).toBe(400);
   });
+
+  it('rejects duplicate decision option IDs and non-http(s) device login verificationUri', async () => {
+    const regCodex = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })).json();
+    const codexHeader = { authorization: `Bearer ${regCodex.token}` };
+    const project = (await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      payload: { name: '合约校验项目', rootPath: sandboxDir },
+    })).json();
+    const card = (await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: { projectId: project.id, title: '校验决策与登录链接' },
+    })).json();
+
+    const dupOptionsRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/decisions`,
+      headers: codexHeader,
+      payload: {
+        question: '选哪个方案？',
+        options: [
+          { id: 'opt-a', label: '方案 A' },
+          { id: 'opt-a', label: '方案 B' },
+        ],
+      },
+    });
+    expect(dupOptionsRes.statusCode).toBe(400);
+
+    const presenceRes = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/presence',
+      headers: codexHeader,
+      payload: {
+        adapterInstanceId: 'codex-inst-1',
+        hostLabel: 'MacBook',
+        sseConnected: true,
+        lastEventCursor: '0',
+        loginState: 'logged_out',
+      },
+    });
+    expect(presenceRes.statusCode).toBe(200);
+
+    const loginCreateRes = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/${regCodex.agent.id}/login`,
+    });
+    expect(loginCreateRes.statusCode).toBe(201);
+    const loginReq = loginCreateRes.json();
+
+    const startRes = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/login/${loginReq.id}/progress`,
+      headers: codexHeader,
+      payload: { status: 'starting' },
+    });
+    expect(startRes.statusCode).toBe(200);
+
+    const badUriRes = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/login/${loginReq.id}/progress`,
+      headers: codexHeader,
+      payload: {
+        status: 'waiting_user',
+        verificationUri: 'javascript:alert(1)',
+        userCode: 'ABCD-12345',
+      },
+    });
+    expect(badUriRes.statusCode).toBe(400);
+
+    const okUriRes = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/login/${loginReq.id}/progress`,
+      headers: codexHeader,
+      payload: {
+        status: 'waiting_user',
+        verificationUri: 'https://auth.example.com/codex/device',
+        userCode: 'ABCD-12345',
+      },
+    });
+    expect(okUriRes.statusCode).toBe(200);
+
+    const agentsRes = (await app.inject({ method: 'GET', url: '/v1/agents' })).json();
+    const codexInfo = agentsRes.agents.find((a: { id: string }) => a.id === regCodex.agent.id);
+    expect(codexInfo.loginRequest.verificationUri).toBe('https://auth.example.com/codex/device');
+  });
 });
