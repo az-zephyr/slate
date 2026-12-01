@@ -30,8 +30,9 @@
 - [x] **功能与边界**：修复 `apps/api/src/http/routes.ts` 中 `DELETE /v1/projects/:id` 先校验项目总数再判断目标是否存在导致仅剩 1 个项目时删除不存在 ID 返回 422 而非 404 的问题，并补齐 `POST /v1/projects` 跨项目 `defaultAgentId` 绑定校验
 - [x] **功能与边界**：修复 `apps/agent/src/drivers/` 三处细节：`findExecutable` 仅测 `X_OK` 可能误命中目录、`codex.ts` 硬编码 `/Users/xzhang/...` 回退路径、`antigravity.ts` 的 `runtimeAuthFailure` 未按本机凭据更新自恢复
 - [ ] **功能与边界**：巡检 `apps/api/src/domain/` 的输入校验、并发状态流转与错误码边界
-- [ ] **UI 与交互**：巡检 `apps/web/src/CardDrawer.tsx`、`AgentDrawer.tsx` 等核心组件的键盘快捷键、焦点管理、加载态与错误提示
-- [ ] **结构与性能**：排查 `apps/web/src/` 中可拆分的大组件、重复样式或不必要的重渲染，以及 `apps/api` / `apps/agent` 的重复逻辑
+- [x] **UI 与交互**：完善 `apps/web/src/CardDrawer.tsx` 的分层 `Escape` 快捷键（`Select`/预览/标题/正文/子卡片/评论 `@` 菜单）与 IME 组合输入保护、正文 `⌘+Enter` 保存、防竞态加载与失败重试空态，以及归档/删除/停止操作的 `pending` 与错误捕获
+- [ ] **UI 与交互**：巡检 `apps/web/src/AgentDrawer.tsx` 与 `ProjectAssistantPanel.tsx` 的 `Escape` 分层关闭、打开态重置、以及助手运行列表防竞态加载
+- [ ] **结构与性能**：排查 `apps/web/src/` 中可拆分的大组件（如将 `CardDrawer.tsx` 拆分为决策/评论/审计子模块）、重复样式或不必要的重渲染，以及 `apps/api` / `apps/agent` 的重复逻辑
 - [x] **类型与文档**：收紧 `packages/contracts` 决策选项 ID 唯一性与设备登录 `verificationUri` 的 `http/https` 校验，并同步 `docs/architecture.md` 补全 `002`/`003` 迁移与核心协同流程
 
 ---
@@ -46,6 +47,7 @@
 | 2026-12-01 18:02 | 类型安全与工程/文档完善 | 收紧 `@slate/contracts` 校验：为 `cardDecisionCreateSchema.options` 增加选项 ID 唯一性约束、为 `agentLoginProgressSchema.verificationUri` 增加 `http/https` URL 校验并补充单测；同步更新 `docs/architecture.md` 补齐 `002`/`003` 表结构与 AI 助手/决策拍板流程 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `feat(contracts): 收紧决策选项与登录链接合约校验并同步架构文档` |
 | 2026-12-01 19:01 | 功能细节与边界 Bug 修复 | 修复 `DELETE /v1/projects/:id` 在仅剩 1 个项目时删除不存在 ID 误返回 422 而非 404 的校验顺序；补齐 `POST /v1/projects` 禁止绑定其他项目专属 `defaultAgentId` 的校验并补充单测 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): 修复项目删除错误码顺序与建项跨项目 Agent 校验` |
 | 2026-12-01 20:01 | 功能细节与边界 Bug 修复 | 修复 `findExecutable` 仅检测 `X_OK` 可能误命中目录的问题并补单测；移除 `codex.ts` 硬编码个人路径改用当前 Node 目录与标准回退路径；为 `antigravity.ts` 补齐基于本机目录 mtime 的 `runtimeAuthFailure` 自动恢复 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(agent): 修复驱动可执行文件探测、硬编码路径与登录态自恢复` |
+| 2026-12-01 20:55 | UI 与交互体验优化 | 完善 `CardDrawer.tsx` 分层 `Escape` 退出（`Select`/预览/标题/正文/子卡片/`@` 菜单）与 IME 组合输入保护；新增正文 `⌘+Enter` 保存、卡片详情与文件预览防竞态加载、加载失败重试空态，以及归档/删除/停止操作的 `pending` 禁用与错误提示 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(web): 完善卡片抽屉分层快捷键、防竞态加载与操作错误提示` |
 
 ---
 

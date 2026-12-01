@@ -109,6 +109,7 @@ function formatSnapshotField(snapshot: Record<string, unknown>, field: string): 
 
 export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onChanged, onSelectCard }: CardDrawerProps) {
   const [card, setCard] = useState<CardDetail | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
@@ -140,10 +141,23 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
   const [mentionIdx, setMentionIdx] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const commentBoxRef = useRef<HTMLFormElement>(null);
+  const loadSeqRef = useRef(0);
+  const previewSeqRef = useRef(0);
+  const skipNextRefreshLoadRef = useRef(false);
+  const skipTitleBlurRef = useRef(false);
+  const jumpTimerRef = useRef<number | undefined>(undefined);
 
-  async function load(id: string) {
+  useEffect(() => () => window.clearTimeout(jumpTimerRef.current), []);
+
+  async function load(id: string, showLoader = false) {
+    const seq = ++loadSeqRef.current;
+    if (showLoader) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const detail = await api<CardDetail>(`/cards/${id}`);
+      if (seq !== loadSeqRef.current) return;
       setCard(detail);
       setSelectedOptByDecision(prev => {
         let changed = false;
@@ -160,7 +174,10 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
       });
       setError('');
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : '加载卡片失败');
+    } finally {
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }
 
@@ -170,6 +187,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
     const note = (noteByDecision[decision.id] ?? '').trim();
     if (!optionId && !note) return;
     setPending(true);
+    setError('');
     try {
       await api(`/cards/${card.id}/decisions/${decision.id}/resolve`, {
         method: 'POST',
@@ -192,6 +210,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
   async function dismissDecision(decisionId: string) {
     if (!card) return;
     setPending(true);
+    setError('');
     try {
       await api(`/cards/${card.id}/decisions/${decisionId}/dismiss`, {
         method: 'POST',
@@ -208,22 +227,37 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
 
   useEffect(() => {
     if (!cardId) {
+      loadSeqRef.current += 1;
+      previewSeqRef.current += 1;
+      skipNextRefreshLoadRef.current = false;
       setCard(null);
+      setLoading(false);
+      setError('');
       return;
     }
+    previewSeqRef.current += 1;
+    skipNextRefreshLoadRef.current = true;
+    skipTitleBlurRef.current = false;
+    setCard(prev => (prev?.id === cardId ? prev : null));
     setEditingTitle(false);
     setEditingBody(false);
     setAddingChild(false);
+    setNewChildTitle('');
     setPreview(null);
     setAuditOpen(false);
     setReplyTo(null);
     setMentions([]);
     setCommentText('');
+    setMentionQuery(null);
     setOpenDiffIds({});
-    void load(cardId);
+    void load(cardId, true);
   }, [cardId]);
 
   useEffect(() => {
+    if (skipNextRefreshLoadRef.current) {
+      skipNextRefreshLoadRef.current = false;
+      return;
+    }
     if (cardId && !editingBody && !editingTitle) {
       void load(cardId);
     }
@@ -232,18 +266,39 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
   useEffect(() => {
     if (!cardId) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      e.preventDefault();
       if (auditOpen) {
         setAuditOpen(false);
         return;
       }
-      if (!editingTitle && !editingBody && mentionQuery === null && !preview) {
-        onClose();
+      if (preview) {
+        setPreview(null);
+        return;
       }
+      if (mentionQuery !== null) {
+        setMentionQuery(null);
+        return;
+      }
+      if (editingTitle) {
+        skipTitleBlurRef.current = true;
+        setEditingTitle(false);
+        return;
+      }
+      if (editingBody) {
+        setEditingBody(false);
+        return;
+      }
+      if (addingChild) {
+        setNewChildTitle('');
+        setAddingChild(false);
+        return;
+      }
+      onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cardId, auditOpen, editingTitle, editingBody, mentionQuery, preview, onClose]);
+  }, [cardId, auditOpen, preview, mentionQuery, editingTitle, editingBody, addingChild, onClose]);
 
   const projectAgents = useMemo(
     () => agents.filter(a => !card || !a.projectId || a.projectId === card.projectId),
@@ -364,6 +419,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
     e.preventDefault();
     if (!card || !newChildTitle.trim()) return;
     setPending(true);
+    setError('');
     try {
       await api('/cards', {
         method: 'POST',
@@ -382,10 +438,14 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
 
   async function openPreview(output: CardOutput) {
     if (!card || !output.path) return;
+    const seq = ++previewSeqRef.current;
+    setError('');
     try {
       const data = await api<OutputPreview>(`/cards/${card.id}/outputs/${output.id}/preview`);
+      if (seq !== previewSeqRef.current) return;
       setPreview(data);
     } catch (err) {
+      if (seq !== previewSeqRef.current) return;
       setError(err instanceof Error ? err.message : '无法预览文件');
     }
   }
@@ -393,6 +453,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
   async function stopAgent(agentId: string) {
     if (!card) return;
     setPending(true);
+    setError('');
     try {
       await api(`/cards/${card.id}/agents/${agentId}/stop`, { method: 'POST', body: JSON.stringify({}) });
       await load(card.id);
@@ -406,21 +467,38 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
 
   async function toggleArchive() {
     if (!card) return;
-    await api(`/cards/${card.id}/archive`, { method: 'POST', body: JSON.stringify({ archived: !card.archivedAt }) });
-    await onChanged();
-    onClose();
+    setPending(true);
+    setError('');
+    try {
+      await api(`/cards/${card.id}/archive`, { method: 'POST', body: JSON.stringify({ archived: !card.archivedAt }) });
+      await onChanged();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '归档操作失败');
+    } finally {
+      setPending(false);
+    }
   }
 
   async function handleDelete() {
     if (!card || !window.confirm(`确定永久删除卡片「${card.title}」吗？`)) return;
-    await api(`/cards/${card.id}`, { method: 'DELETE' });
-    await onChanged();
-    onClose();
+    setPending(true);
+    setError('');
+    try {
+      await api(`/cards/${card.id}`, { method: 'DELETE' });
+      await onChanged();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '删除卡片失败');
+    } finally {
+      setPending(false);
+    }
   }
 
   function jumpToCommentBox() {
     commentBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    window.setTimeout(() => textareaRef.current?.focus(), 200);
+    window.clearTimeout(jumpTimerRef.current);
+    jumpTimerRef.current = window.setTimeout(() => textareaRef.current?.focus(), 200);
   }
 
   function insertMention(agent: AgentInfo, scroll = false) {
@@ -448,6 +526,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
   }
 
   function handleComposerKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing) return;
     if (mentionQuery !== null && mentionCandidates.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -461,13 +540,21 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
       }
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
-        insertMention(mentionCandidates[mentionIdx]!);
+        const chosen = mentionCandidates[mentionIdx] ?? mentionCandidates[0];
+        if (chosen) insertMention(chosen);
         return;
       }
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         setMentionQuery(null);
         return;
       }
+    } else if (mentionQuery !== null && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setMentionQuery(null);
+      return;
     }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
@@ -587,6 +674,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                   className="icon-btn has-tooltip"
                   data-tooltip={card.archivedAt ? '取消归档' : '归档卡片'}
                   aria-label={card.archivedAt ? '取消归档' : '归档卡片'}
+                  disabled={pending}
                   onClick={() => void toggleArchive()}
                 >
                   <Archive size={15} />
@@ -596,6 +684,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                   className="icon-btn danger has-tooltip"
                   data-tooltip="删除卡片"
                   aria-label="删除卡片"
+                  disabled={pending}
                   onClick={() => void handleDelete()}
                 >
                   <Trash2 size={15} />
@@ -617,7 +706,18 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
         <div className="issue-scroll">
           {error && <div className="banner danger">{error}</div>}
           {!card ? (
-            <p className="empty-state">加载中…</p>
+            error && !loading ? (
+              <div className="empty-state">
+                <p>未能加载卡片详情。</p>
+                {cardId && (
+                  <button type="button" className="btn ghost xs" onClick={() => void load(cardId, true)}>
+                    重试
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="empty-state">加载中…</p>
+            )
           ) : (
             <>
               {/* UPPER: Clean Live Task Document */}
@@ -634,16 +734,31 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                       value={titleDraft}
                       autoFocus
                       onChange={e => setTitleDraft(e.target.value)}
-                      onBlur={() => void saveTitle()}
+                      onBlur={() => {
+                        if (skipTitleBlurRef.current) {
+                          skipTitleBlurRef.current = false;
+                          return;
+                        }
+                        void saveTitle();
+                      }}
                       onKeyDown={e => {
-                        if (e.key === 'Enter') void saveTitle();
-                        if (e.key === 'Escape') setEditingTitle(false);
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void saveTitle();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          skipTitleBlurRef.current = true;
+                          setEditingTitle(false);
+                        }
                       }}
                     />
                   ) : (
                     <h2
                       className="editable-title"
                       onClick={() => {
+                        skipTitleBlurRef.current = false;
                         setTitleDraft(card.title);
                         setEditingTitle(true);
                       }}
@@ -798,6 +913,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                                 type="button"
                                 className="btn ghost xs danger has-tooltip tooltip-right"
                                 data-tooltip="中止该 Agent 本轮执行"
+                                disabled={pending}
                                 onClick={() => void stopAgent(p.agentId)}
                               >
                                 <StopCircle size={12} /> 停止
@@ -835,11 +951,28 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                         value={bodyDraft}
                         autoFocus
                         onChange={e => setBodyDraft(e.target.value)}
-                        placeholder="在这里写需求背景、方案设计、验收标准（支持 Markdown，Agent 也会直接帮你完善这里）…"
+                        onKeyDown={e => {
+                          if (e.nativeEvent.isComposing) return;
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setEditingBody(false);
+                          } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                            e.preventDefault();
+                            if (!pending) void saveBody();
+                          }
+                        }}
+                        placeholder="在这里写需求背景、方案设计、验收标准（支持 Markdown，⌘+Enter 保存 / Esc 取消）…"
                       />
                       <div className="form-actions">
                         <button type="button" className="btn ghost small" onClick={() => setEditingBody(false)}>取消</button>
-                        <button type="button" className="btn primary small" disabled={pending} onClick={() => void saveBody()}>
+                        <button
+                          type="button"
+                          className="btn primary small has-tooltip tooltip-right"
+                          data-tooltip="保存正文 (⌘+Enter)"
+                          disabled={pending}
+                          onClick={() => void saveBody()}
+                        >
                           <Check size={14} /> 保存正文
                         </button>
                       </div>
@@ -932,7 +1065,15 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                         value={newChildTitle}
                         onChange={e => setNewChildTitle(e.target.value)}
                         onBlur={() => { if (!newChildTitle.trim()) setAddingChild(false); }}
-                        onKeyDown={e => { if (e.key === 'Escape') setAddingChild(false); }}
+                        onKeyDown={e => {
+                          if (e.nativeEvent.isComposing) return;
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setNewChildTitle('');
+                            setAddingChild(false);
+                          }
+                        }}
                         placeholder="输入子卡片标题，回车创建…"
                       />
                     </form>
@@ -976,7 +1117,13 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                     <div className="preview-box">
                       <div className="section-row">
                         <strong>文件预览：{preview.path}{preview.truncated ? '（已截断前 64KB）' : ''}</strong>
-                        <button type="button" className="icon-btn xs has-tooltip tooltip-right" data-tooltip="关闭预览" onClick={() => setPreview(null)}>
+                        <button
+                          type="button"
+                          className="icon-btn xs has-tooltip tooltip-right"
+                          data-tooltip="关闭预览 (Esc)"
+                          aria-label="关闭预览"
+                          onClick={() => setPreview(null)}
+                        >
                           <X size={13} />
                         </button>
                       </div>
@@ -1140,7 +1287,13 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                   <span className="pill-count">{auditEvents.length}</span>
                   <span className="muted xs">只读追溯 · 最新在前</span>
                 </div>
-                <button type="button" className="icon-btn has-tooltip tooltip-right" data-tooltip="关闭 (Esc)" onClick={() => setAuditOpen(false)}>
+                <button
+                  type="button"
+                  className="icon-btn has-tooltip tooltip-right"
+                  data-tooltip="关闭 (Esc)"
+                  aria-label="关闭审计记录"
+                  onClick={() => setAuditOpen(false)}
+                >
                   <X size={16} />
                 </button>
               </header>
