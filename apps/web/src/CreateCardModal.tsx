@@ -1,6 +1,7 @@
 import {
   type AgentInfo,
   type AssistantCardDraft,
+  type AssistantStreamDelta,
   type CardStatus,
   type CardSummary,
   driverLabels,
@@ -47,6 +48,7 @@ interface CreateCardModalProps {
   cards: CardSummary[];
   agents: AgentInfo[];
   draftRun: ProjectAssistantRun | null;
+  streamState?: AssistantStreamDelta;
   onDraftRunChange: (run: ProjectAssistantRun | null) => void;
   onClose: () => void;
   onMinimize: () => void;
@@ -80,6 +82,7 @@ export function CreateCardModal({
   cards,
   agents,
   draftRun,
+  streamState,
   onDraftRunChange,
   onClose,
   onMinimize,
@@ -354,9 +357,22 @@ export function CreateCardModal({
           <div className="ai-running-box">
             <div className="ai-running-line">
               <span className="pulse-dot" />
-              <strong>{draftRun.agentName} 正在整理任务草稿…</strong>
+              <strong>
+                {streamState?.stage === 'structuring'
+                  ? `${draftRun.agentName} 正在组装卡片草稿与清单…`
+                  : `${draftRun.agentName} 正在整理任务草稿…`}
+              </strong>
             </div>
-            <p className="ai-hint">{draftRun.activityText || '正在分析上下文并生成结构化卡片与清单…'}</p>
+            {streamState?.text ? (
+              <p className="ai-stream-preview">
+                {streamState.text}
+                {streamState.stage === 'streaming' && <span className="stream-cursor" aria-hidden="true" />}
+              </p>
+            ) : (
+              <p className="ai-hint">
+                {streamState?.activityText || draftRun.activityText || '正在分析上下文并生成结构化卡片与清单…'}
+              </p>
+            )}
             <div className="modal-actions">
               <button type="button" className="btn ghost" onClick={() => void cancelAiRun()}>
                 取消任务
@@ -444,7 +460,7 @@ export function CreateCardModal({
               </button>
               <button
                 type="button"
-                className="btn cobalt"
+                className="btn primary"
                 disabled={submitting || !aiPrompt.trim() || onlineAgents.length === 0}
                 onClick={() => void startAiDraft(aiPrompt, false)}
               >
@@ -632,7 +648,7 @@ export function CreateCardModal({
 
             {agents.length > 0 && (
               <div className="field">
-                <span>建卡即唤醒的 Agent（可多选单卡真并行，不选则先放待办）</span>
+                <span>建卡即唤醒的 Agent（可多选同时执行，不选则先放待办）</span>
                 <div className="mention-picker">
                   {agents.map(a => {
                     const active = singleDraft.mentions.includes(a.id);
@@ -826,7 +842,7 @@ export function CreateCardModal({
             </label>
             {agents.length > 0 && (
               <div className="field">
-                <span>建卡即唤醒的 Agent（可多选真并行，不选则先放待办）</span>
+                <span>建卡即唤醒的 Agent（可多选同时执行，不选则先放待办）</span>
                 <div className="mention-picker">
                   {agents.map(a => {
                     const active = manualMentions.includes(a.id);

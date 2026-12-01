@@ -1,5 +1,6 @@
 import {
   type AgentInfo,
+  type AssistantStreamDelta,
   type CardStatus,
   type CardSummary,
   driverLabels,
@@ -8,7 +9,7 @@ import {
   type ProjectAssistantRun,
   priorityLabels,
 } from '@slate/contracts';
-import { CheckSquare, FolderGit2, MessageSquare, Paperclip, Plus, Search, Sparkles, Star, X } from 'lucide-react';
+import { CheckSquare, MessageSquare, Paperclip, Plus, Search, Sparkles, X } from 'lucide-react';
 import { type DragEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentDrawer } from './AgentDrawer';
 import { api, subscribeBoardStream } from './api';
@@ -18,6 +19,7 @@ import { FilterPopover } from './FilterPopover';
 import { ProjectAssistantPanel } from './ProjectAssistantPanel';
 import { ProjectMenu } from './ProjectMenu';
 import { Select } from './Select';
+import { StatusBarProjectControls } from './StatusBarProjectControls';
 
 const COLUMNS: { id: CardStatus; label: string; dotColor: string }[] = [
   { id: 'todo', label: '待办', dotColor: '#2563eb' },
@@ -26,11 +28,25 @@ const COLUMNS: { id: CardStatus; label: string; dotColor: string }[] = [
   { id: 'done', label: '已完成', dotColor: '#06d6a0' },
 ];
 
-const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string }[] = [
-  { value: 'auto', label: '自动（Git 用独立 Worktree / 普通目录分目录）' },
-  { value: 'worktree', label: '强制 Git Worktree 独立分支' },
-  { value: 'isolated_dir', label: '按 Agent 独立子目录' },
-  { value: 'shared', label: '共享项目目录（慎用并发写）' },
+const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string; description: string; hint: string }[] = [
+  {
+    value: 'auto',
+    label: '自动隔离（推荐）',
+    description: 'Git 仓库自动建独立分支（Worktree），普通目录分文件夹，防止互相覆盖',
+    hint: 'Git 用独立分支，普通目录分文件夹，防覆盖',
+  },
+  {
+    value: 'isolated_dir',
+    label: '独立子目录',
+    description: '在 .slate-actors/ 下按任务各自运行，不创建 Git 分支',
+    hint: '在 .slate-actors/ 下各自运行，不建分支',
+  },
+  {
+    value: 'shared',
+    label: '直接改原目录',
+    description: '直接在当前项目目录修改文件；多 Agent 同时写可能冲突',
+    hint: '直接改原目录，多 Agent 同时写可能冲突',
+  },
 ];
 
 interface FloatingToastState {
@@ -52,6 +68,7 @@ export function App() {
   const [search, setSearch] = useState('');
   const [filterAgentId, setFilterAgentId] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
   const [toast, setToast] = useState<FloatingToastState | null>(null);
@@ -72,6 +89,7 @@ export function App() {
   const [createCardOpen, setCreateCardOpen] = useState(false);
   const [createInitialStatus, setCreateInitialStatus] = useState<CardStatus>('todo');
   const [draftRun, setDraftRun] = useState<ProjectAssistantRun | null>(null);
+  const [streamByRunId, setStreamByRunId] = useState<Record<string, AssistantStreamDelta>>({});
 
   const [projectModal, setProjectModal] = useState<'create' | 'edit' | null>(null);
   const [projName, setProjName] = useState('');
@@ -119,6 +137,9 @@ export function App() {
       if (signal.aborted || seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : '加载看板数据失败');
     } finally {
+      if (!signal.aborted && seq === loadSeqRef.current) {
+        setInitialLoading(false);
+      }
       if (loadAbortRef.current === controller) {
         loadAbortRef.current = null;
       }
@@ -135,9 +156,16 @@ export function App() {
   useEffect(() => () => loadAbortRef.current?.abort(), []);
 
   useEffect(() => {
-    const unsub = subscribeBoardStream(() => {
-      void loadAllRef.current();
-    });
+    const unsub = subscribeBoardStream(
+      () => {
+        void loadAllRef.current();
+      },
+      {
+        onAssistantDelta: delta => {
+          setStreamByRunId(prev => ({ ...prev, [delta.runId]: delta }));
+        },
+      },
+    );
     return unsub;
   }, []);
 
@@ -249,17 +277,18 @@ export function App() {
   }
 
   function openProjectModal(mode: 'create' | 'edit') {
+    const fallbackAgentId = (agents.find(a => a.online) ?? agents[0])?.id ?? '';
     if (mode === 'edit' && currentProject) {
       setProjName(currentProject.name);
       setProjDesc(currentProject.description);
       setProjRootPath(currentProject.rootPath);
-      setProjDefaultAgent(currentProject.defaultAgentId ?? '');
-      setProjParallelMode(currentProject.parallelMode);
+      setProjDefaultAgent(currentProject.defaultAgentId ?? fallbackAgentId);
+      setProjParallelMode(currentProject.parallelMode === 'worktree' ? 'auto' : currentProject.parallelMode);
     } else {
       setProjName('');
       setProjDesc('');
       setProjRootPath('');
-      setProjDefaultAgent('');
+      setProjDefaultAgent(fallbackAgentId);
       setProjParallelMode('auto');
     }
     setProjectModal(mode);
@@ -286,6 +315,41 @@ export function App() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存项目失败');
+    }
+  }
+
+  async function quickUpdateRootPath(rootPath: string) {
+    if (!currentProject) return;
+    try {
+      await api(`/projects/${currentProject.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ rootPath }),
+      });
+      await loadAll();
+      showToast({
+        message: rootPath ? `工作目录已更新：${rootPath.split('/').slice(-2).join('/')}` : '已切换为默认沙箱目录',
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '更新工作目录失败');
+      throw err;
+    }
+  }
+
+  async function quickUpdateDefaultAgent(agentId: string) {
+    if (!currentProject) return;
+    try {
+      await api(`/projects/${currentProject.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ defaultAgentId: agentId }),
+      });
+      await loadAll();
+      const picked = agents.find(a => a.id === agentId);
+      if (picked) {
+        showToast({ message: `默认 Agent 已切换为 ${picked.name}` });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '切换默认 Agent 失败');
+      throw err;
     }
   }
 
@@ -342,7 +406,28 @@ export function App() {
         {/* Single-Row Minimal Topbar */}
         <header className="topbar">
           <div className="topbar-left">
-            <span className="brand-mark">Slate</span>
+            <span className="brand-mark">
+              <span className="brand-wordmark">
+                <span className="brand-wordmark-row">
+                  <span className="brand-wordmark-text">Slate</span>
+                  <span className="brand-wordmark-dot" aria-hidden="true" />
+                </span>
+                <svg className="brand-wordmark-swoosh" viewBox="0 0 64 7" fill="none" aria-hidden="true">
+                  <path
+                    d="M2 5.2C18 1.8 44 1.5 62 4.2"
+                    stroke="url(#slate-swoosh-grad)"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                  <defs>
+                    <linearGradient id="slate-swoosh-grad" x1="2" y1="4" x2="62" y2="4" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#ff5a1f" />
+                      <stop offset="1" stopColor="#ffd166" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </span>
+            </span>
             <span className="topbar-slash" aria-hidden="true">
               /
             </span>
@@ -424,11 +509,39 @@ export function App() {
           </div>
         </header>
 
-        {error && <div className="banner danger mx">{error}</div>}
+        {error && (
+          <div className="banner danger mx banner-with-action" role="alert">
+            <span>{error}</span>
+            <div className="banner-actions">
+              <button type="button" className="btn ghost xs" onClick={() => void loadAll()}>
+                重试
+              </button>
+              <button type="button" className="icon-btn xs" aria-label="关闭错误提示" onClick={() => setError('')}>
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!initialLoading && !error && cards.length === 0 && (search.trim() || filterAgentId) && (
+          <div className="board-filter-empty mx" role="status">
+            <span>当前搜索或筛选条件下没有匹配的任务。</span>
+            <button
+              type="button"
+              className="btn ghost xs"
+              onClick={() => {
+                setSearch('');
+                setFilterAgentId('');
+              }}
+            >
+              清空筛选
+            </button>
+          </div>
+        )}
 
         {/* Workspace Split: Full-Width 4-Column Kanban + Optional Docked Project Assistant */}
         <div className="workspace-split">
-          <div className="kanban-board">
+          <div className="kanban-board" aria-busy={initialLoading}>
             {COLUMNS.map(col => {
               const colCards = cardsByColumn[col.id];
               const isOver = dragOverCol === col.id;
@@ -451,140 +564,168 @@ export function App() {
                     <div className="col-title">
                       <span className={`status-dot ${col.id}`} />
                       <h2>{col.label}</h2>
-                      <span className="col-count">{colCards.length}</span>
+                      <span className="col-count">{initialLoading ? '…' : colCards.length}</span>
                     </div>
                   </div>
 
                   <div className="col-cards">
-                    {colCards.map(card => {
-                      const hasRunning = card.participants.some(p => p.processing);
-                      const needsDecision = card.pendingDecisionCount > 0;
-                      const hasMeta =
-                        card.priority !== 'medium' ||
-                        card.checklistTotal > 0 ||
-                        card.outputCount > 0 ||
-                        card.commentCount > 0 ||
-                        Boolean(card.archivedAt);
-                      return (
-                        <article
-                          key={card.id}
-                          draggable
-                          onDragStart={e => onDragStart(e, card.id)}
-                          onDragEnd={() => {
-                            setDraggingId(null);
-                            setDragOverCol(null);
-                          }}
-                          className={`kanban-card ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${selectedCardId === card.id ? 'selected' : ''} ${draggingId === card.id ? 'dragging' : ''}`}
-                          onClick={() => openCard(card.id)}
-                        >
-                          <div className="card-head-row">
-                            <h3 className="card-title">{card.title}</h3>
-                            {(needsDecision || card.priority === 'high') && (
-                              <div className="card-head-badges">
-                                {needsDecision && (
-                                  <span className="decision-pill">
-                                    待确认{card.pendingDecisionCount > 1 ? ` · ${card.pendingDecisionCount}` : ''}
+                    {initialLoading ? (
+                      <>
+                        <div className="kanban-card-skeleton" aria-hidden="true">
+                          <span className="skeleton-line w-75" />
+                          <span className="skeleton-line w-100" />
+                          <span className="skeleton-line w-45" />
+                        </div>
+                        <div className="kanban-card-skeleton" aria-hidden="true">
+                          <span className="skeleton-line w-60" />
+                          <span className="skeleton-line w-90" />
+                        </div>
+                      </>
+                    ) : colCards.length === 0 && quickAddCol !== col.id ? (
+                      <p className="col-empty-hint">
+                        {search.trim() || filterAgentId ? '无匹配任务' : `暂无${col.label}任务`}
+                      </p>
+                    ) : null}
+
+                    {!initialLoading &&
+                      colCards.map(card => {
+                        const hasRunning = card.participants.some(p => p.processing);
+                        const needsDecision = card.pendingDecisionCount > 0;
+                        const hasMeta =
+                          card.priority !== 'medium' ||
+                          card.checklistTotal > 0 ||
+                          card.outputCount > 0 ||
+                          card.commentCount > 0 ||
+                          Boolean(card.archivedAt);
+                        return (
+                          <div
+                            key={card.id}
+                            role="button"
+                            tabIndex={0}
+                            draggable
+                            onDragStart={e => onDragStart(e, card.id)}
+                            onDragEnd={() => {
+                              setDraggingId(null);
+                              setDragOverCol(null);
+                            }}
+                            className={`kanban-card ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${selectedCardId === card.id ? 'selected' : ''} ${draggingId === card.id ? 'dragging' : ''}`}
+                            onClick={() => openCard(card.id)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openCard(card.id);
+                              }
+                            }}
+                          >
+                            <div className="card-head-row">
+                              <h3 className="card-title">{card.title}</h3>
+                              {(needsDecision || card.priority === 'high') && (
+                                <div className="card-head-badges">
+                                  {needsDecision && (
+                                    <span className="decision-pill">
+                                      待确认{card.pendingDecisionCount > 1 ? ` · ${card.pendingDecisionCount}` : ''}
+                                    </span>
+                                  )}
+                                  {card.priority === 'high' && <span className="prio-pill high">高优</span>}
+                                </div>
+                              )}
+                            </div>
+                            {card.bodyPreview && <p className="card-preview">{card.bodyPreview}</p>}
+
+                            {card.tags.length > 0 && (
+                              <div className="card-tags">
+                                {card.tags.map(t => (
+                                  <span key={t} className="tag-chip">
+                                    {t}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {card.participants.length > 0 && (
+                              <div className="card-participants">
+                                {card.participants.map(p => (
+                                  <span
+                                    key={p.agentId}
+                                    className={`participant-pill ${p.processing ? 'running' : ''}`}
+                                    title={p.activityText || p.agentName}
+                                  >
+                                    {p.processing && <span className="pulse-dot" />}
+                                    {p.agentName}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {hasMeta && (
+                              <div className="card-foot">
+                                {card.priority === 'low' && <span className="prio-pill low">{priorityLabels.low}</span>}
+                                {card.archivedAt && <span className="tag-chip muted">已归档</span>}
+                                {card.checklistTotal > 0 && (
+                                  <span>
+                                    <CheckSquare size={12} /> {card.checklistDone}/{card.checklistTotal}
                                   </span>
                                 )}
-                                {card.priority === 'high' && <span className="prio-pill high">高优</span>}
+                                {card.outputCount > 0 && (
+                                  <span>
+                                    <Paperclip size={12} /> {card.outputCount}
+                                  </span>
+                                )}
+                                {card.commentCount > 0 && (
+                                  <span>
+                                    <MessageSquare size={12} /> {card.commentCount}
+                                  </span>
+                                )}
                               </div>
                             )}
                           </div>
-                          {card.bodyPreview && <p className="card-preview">{card.bodyPreview}</p>}
+                        );
+                      })}
 
-                          {card.tags.length > 0 && (
-                            <div className="card-tags">
-                              {card.tags.map(t => (
-                                <span key={t} className="tag-chip">
-                                  {t}
-                                </span>
-                              ))}
-                            </div>
+                    {col.id === 'todo' &&
+                      (quickAddCol === col.id ? (
+                        <form className="quick-add-card" onSubmit={e => void submitQuickAdd(e, col.id)}>
+                          <input
+                            autoFocus
+                            value={quickTitle}
+                            onChange={e => setQuickTitle(e.target.value)}
+                            placeholder="输入一句话标题，回车建卡…"
+                            onKeyDown={e => {
+                              if (e.key === 'Escape') setQuickAddCol(null);
+                            }}
+                          />
+                          {defaultAgent && (
+                            <label className="quick-wake-toggle">
+                              <input
+                                type="checkbox"
+                                checked={quickWakeDefault}
+                                onChange={e => setQuickWakeDefault(e.target.checked)}
+                              />
+                              <span>自动唤醒默认 Agent：{defaultAgent.name}</span>
+                            </label>
                           )}
-
-                          {card.participants.length > 0 && (
-                            <div className="card-participants">
-                              {card.participants.map(p => (
-                                <span
-                                  key={p.agentId}
-                                  className={`participant-pill ${p.processing ? 'running' : ''}`}
-                                  title={p.activityText || p.agentName}
-                                >
-                                  {p.processing && <span className="pulse-dot" />}
-                                  {p.agentName}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-
-                          {hasMeta && (
-                            <div className="card-foot">
-                              {card.priority === 'low' && <span className="prio-pill low">{priorityLabels.low}</span>}
-                              {card.archivedAt && <span className="tag-chip muted">已归档</span>}
-                              {card.checklistTotal > 0 && (
-                                <span>
-                                  <CheckSquare size={12} /> {card.checklistDone}/{card.checklistTotal}
-                                </span>
-                              )}
-                              {card.outputCount > 0 && (
-                                <span>
-                                  <Paperclip size={12} /> {card.outputCount}
-                                </span>
-                              )}
-                              {card.commentCount > 0 && (
-                                <span>
-                                  <MessageSquare size={12} /> {card.commentCount}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </article>
-                      );
-                    })}
-
-                    {quickAddCol === col.id ? (
-                      <form className="quick-add-card" onSubmit={e => void submitQuickAdd(e, col.id)}>
-                        <input
-                          autoFocus
-                          value={quickTitle}
-                          onChange={e => setQuickTitle(e.target.value)}
-                          placeholder="输入一句话标题，回车建卡…"
-                          onKeyDown={e => {
-                            if (e.key === 'Escape') setQuickAddCol(null);
+                          <div className="quick-add-actions">
+                            <button type="submit" className="btn primary xs" disabled={!quickTitle.trim()}>
+                              创建任务
+                            </button>
+                            <button type="button" className="btn ghost xs" onClick={() => setQuickAddCol(null)}>
+                              取消
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          className="col-quick-add-btn"
+                          onClick={() => {
+                            setQuickAddCol(col.id);
+                            setQuickTitle('');
+                            setQuickWakeDefault(Boolean(defaultAgent));
                           }}
-                        />
-                        {defaultAgent && (
-                          <label className="quick-wake-toggle">
-                            <input
-                              type="checkbox"
-                              checked={quickWakeDefault}
-                              onChange={e => setQuickWakeDefault(e.target.checked)}
-                            />
-                            <span>自动唤醒主 Agent：{defaultAgent.name}</span>
-                          </label>
-                        )}
-                        <div className="quick-add-actions">
-                          <button type="submit" className="btn primary xs">
-                            创建
-                          </button>
-                          <button type="button" className="btn ghost xs" onClick={() => setQuickAddCol(null)}>
-                            取消
-                          </button>
-                        </div>
-                      </form>
-                    ) : (
-                      <button
-                        type="button"
-                        className="col-quick-add-btn"
-                        onClick={() => {
-                          setQuickAddCol(col.id);
-                          setQuickTitle('');
-                          setQuickWakeDefault(Boolean(defaultAgent));
-                        }}
-                      >
-                        <Plus size={14} /> 添加任务
-                      </button>
-                    )}
+                        >
+                          <Plus size={14} /> 快速添加
+                        </button>
+                      ))}
                   </div>
                 </section>
               );
@@ -597,6 +738,7 @@ export function App() {
             project={currentProject}
             agents={agents}
             refreshTick={refreshTick}
+            streamByRunId={streamByRunId}
             onClose={() => setAssistantOpen(false)}
             onOpenCard={id => openCard(id)}
             onOpenAgents={() => setAgentDrawerOpen(true)}
@@ -610,41 +752,15 @@ export function App() {
       <footer className="status-bar" role="contentinfo" aria-label="项目与看板状态栏">
         <div className="status-bar-left">
           {currentProject && (
-            <>
-              <button
-                type="button"
-                className={`status-bar-item has-tooltip tooltip-top tooltip-left ${currentProject.rootPath ? '' : 'muted'}`}
-                data-tooltip={
-                  currentProject.rootPath
-                    ? `工作目录：${currentProject.rootPath}（点击修改）`
-                    : '点击绑定真实本地仓库路径'
-                }
-                onClick={() => openProjectModal('edit')}
-              >
-                <FolderGit2 size={12} />
-                <span className="status-bar-text">
-                  {currentProject.rootPath
-                    ? currentProject.rootPath.split('/').slice(-2).join('/')
-                    : '沙箱目录 · 点击绑定仓库'}
-                </span>
-              </button>
-              <span className="status-bar-sep" aria-hidden="true" />
-              <button
-                type="button"
-                className={`status-bar-item has-tooltip tooltip-top ${defaultAgent ? '' : 'muted'}`}
-                data-tooltip="点击切换或取消项目默认主 Agent"
-                onClick={() => openProjectModal('edit')}
-              >
-                <Star
-                  size={12}
-                  fill={defaultAgent ? 'currentColor' : 'none'}
-                  className={defaultAgent ? 'status-star-icon' : ''}
-                />
-                <span className="status-bar-text">
-                  {defaultAgent ? `默认主 Agent：${defaultAgent.name}` : '默认主 Agent：未设置'}
-                </span>
-              </button>
-            </>
+            <StatusBarProjectControls
+              key={currentProject.id}
+              project={currentProject}
+              agents={agents}
+              defaultAgent={defaultAgent}
+              onUpdateRootPath={quickUpdateRootPath}
+              onUpdateDefaultAgent={quickUpdateDefaultAgent}
+              onOpenAgents={() => setAgentDrawerOpen(true)}
+            />
           )}
         </div>
 
@@ -751,6 +867,7 @@ export function App() {
         cards={cards}
         agents={agents}
         draftRun={draftRun}
+        streamState={draftRun ? streamByRunId[draftRun.id] : undefined}
         onDraftRunChange={setDraftRun}
         onClose={() => {
           setCreateCardOpen(false);
@@ -775,7 +892,7 @@ export function App() {
           >
             <div className="modal-head">
               <h2>{projectModal === 'edit' ? '项目设置' : '新建项目'}</h2>
-              <button type="button" className="icon-btn" onClick={() => setProjectModal(null)}>
+              <button type="button" className="icon-btn" aria-label="关闭窗口" onClick={() => setProjectModal(null)}>
                 <X size={16} />
               </button>
             </div>
@@ -798,30 +915,40 @@ export function App() {
               <input
                 value={projRootPath}
                 onChange={e => setProjRootPath(e.target.value)}
-                placeholder="/Users/xzhang/vscode_workspace/my-project"
+                placeholder="~/workspace/my-project"
               />
             </label>
             <div className="form-row">
               <div className="field">
-                <span>默认主 Agent（建卡未 @ 时自动接手）</span>
+                <span>默认 Agent</span>
                 <Select
-                  aria-label="默认主 Agent"
+                  aria-label="默认 Agent"
                   value={projDefaultAgent}
                   onChange={setProjDefaultAgent}
-                  options={[
-                    { value: '', label: '不设默认（等你 @ 指定）' },
-                    ...agents.map(a => ({ value: a.id, label: `${a.name} (${driverLabels[a.driver]})` })),
-                  ]}
+                  placeholder={agents.length > 0 ? '选择默认 Agent' : '暂无可用 Agent'}
+                  disabled={agents.length === 0}
+                  options={agents.map(a => {
+                    const driverLabel = driverLabels[a.driver];
+                    const label =
+                      driverLabel.toLowerCase() === a.name.trim().toLowerCase() ? a.name : `${a.name} (${driverLabel})`;
+                    return { value: a.id, label };
+                  })}
                 />
+                <small className="field-hint">建卡未 @ 指定时自动接手</small>
               </div>
               <div className="field">
-                <span>单卡真并行隔离策略</span>
+                <span>Agent 工作区</span>
                 <Select
-                  aria-label="单卡真并行隔离策略"
+                  aria-label="Agent 工作区"
                   value={projParallelMode}
                   onChange={setProjParallelMode}
                   options={PARALLEL_MODE_OPTIONS}
                 />
+                <small className="field-hint">
+                  {projRootPath.trim()
+                    ? (PARALLEL_MODE_OPTIONS.find(o => o.value === projParallelMode)?.hint ?? '')
+                    : '未填本机目录时默认在内置沙箱隔离运行'}
+                </small>
               </div>
             </div>
             <div className="modal-actions">
@@ -829,7 +956,7 @@ export function App() {
                 取消
               </button>
               <button type="submit" className="btn primary">
-                保存
+                {projectModal === 'edit' ? '保存更改' : '创建项目'}
               </button>
             </div>
           </form>

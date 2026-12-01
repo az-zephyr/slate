@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
+import { ConfirmDialog } from './ConfirmDialog';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
@@ -84,6 +85,7 @@ export function CardDrawer({
   const [addingChild, setAddingChild] = useState(false);
   const [preview, setPreview] = useState<OutputPreview | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const commentsRef = useRef<CardCommentsHandle>(null);
   const loadSeqRef = useRef(0);
@@ -380,16 +382,23 @@ export function CardDrawer({
     }
   }
 
-  async function handleDelete() {
-    if (!card || !window.confirm(`确定永久删除卡片「${card.title}」吗？`)) return;
+  function handleDelete() {
+    if (!card) return;
+    setConfirmDeleteOpen(true);
+  }
+
+  async function confirmDelete() {
+    if (!card) return;
     setPending(true);
     setError('');
     try {
       await api(`/cards/${card.id}`, { method: 'DELETE' });
+      setConfirmDeleteOpen(false);
       await onChanged();
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : '删除卡片失败');
+      setConfirmDeleteOpen(false);
     } finally {
       setPending(false);
     }
@@ -508,7 +517,22 @@ export function CardDrawer({
                 )}
               </div>
             ) : (
-              <p className="empty-state">加载中…</p>
+              <div className="drawer-skeleton" role="status" aria-busy="true" aria-label="正在加载卡片详情">
+                <span className="skeleton-line h-lg w-60" />
+                <div className="drawer-skeleton-pills">
+                  <span className="skeleton-pill" />
+                  <span className="skeleton-pill" />
+                </div>
+                <div className="drawer-skeleton-card">
+                  <span className="skeleton-line w-100" />
+                  <span className="skeleton-line w-90" />
+                  <span className="skeleton-line w-75" />
+                </div>
+                <div className="drawer-skeleton-card">
+                  <span className="skeleton-line w-45" />
+                  <span className="skeleton-line w-90" />
+                </div>
+              </div>
             )
           ) : (
             <>
@@ -633,7 +657,11 @@ export function CardDrawer({
                             <strong>{p.agentName}</strong>
                             <span className={`driver-badge ${p.driver}`}>{driverLabels[p.driver]}</span>
                             <span className="participant-activity">
-                              {p.activityText || (p.processing ? '正在执行…' : '空闲')}
+                              {p.processing
+                                ? p.activityText || '正在执行…'
+                                : p.state === 'paused'
+                                  ? p.activityText || '已停止'
+                                  : '空闲'}
                             </span>
                           </div>
                           <div className="participant-right">
@@ -925,6 +953,19 @@ export function CardDrawer({
             onClose={() => setAuditOpen(false)}
           />
         )}
+
+        <ConfirmDialog
+          open={confirmDeleteOpen && Boolean(card)}
+          title="永久删除卡片"
+          description={
+            card ? `确定永久删除「${card.title}」吗？卡片正文、检查项、评论与审计记录将被移除且无法恢复。` : ''
+          }
+          confirmLabel="永久删除卡片"
+          tone="danger"
+          pending={pending}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setConfirmDeleteOpen(false)}
+        />
       </aside>
     </div>
   );

@@ -173,7 +173,7 @@ export function CardCommentsSection({
     }
     if (replyTo && replyTo.actorKind === 'agent') return `回复将唤醒：${replyTo.actorName}`;
     if (participants.length === 1) return `未 @ 指定，将默认唤醒：${participants[0]!.agentName}`;
-    if (participants.length === 0 && defaultAgent) return `未 @ 指定，将唤醒默认主 Agent：${defaultAgent.name}`;
+    if (participants.length === 0 && defaultAgent) return `未 @ 指定，将唤醒默认 Agent：${defaultAgent.name}`;
     if (participants.length >= 2) return '本卡有多个协作者，未 @ 指定时仅作为公开评论';
     return '输入 @ 可指定唤醒本机 CLI Agent';
   })();

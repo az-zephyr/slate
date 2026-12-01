@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 export interface SelectOption<T extends string = string> {
   value: T;
   label: string;
+  description?: string;
   dotColor?: string;
 }
 
@@ -36,19 +37,22 @@ export function Select<T extends string = string>({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const selected = options.find(o => o.value === value) ?? null;
+  const hasDescriptions = options.some(o => Boolean(o.description));
 
   useLayoutEffect(() => {
     if (!open || !triggerRef.current) return;
     const updatePosition = () => {
       const rect = triggerRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const estimatedHeight = Math.min(options.length * 36 + 12, 260);
+      const rowHeight = hasDescriptions ? 60 : 36;
+      const estimatedHeight = Math.min(options.length * rowHeight + 12, hasDescriptions ? 320 : 260);
+      const menuWidth = hasDescriptions ? Math.max(rect.width, 290) : Math.max(rect.width, 136);
       const spaceBelow = window.innerHeight - rect.bottom - 10;
       const placeAbove = spaceBelow < estimatedHeight && rect.top > estimatedHeight + 10;
       setMenuPos({
         top: placeAbove ? rect.top - 6 : rect.bottom + 6,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - Math.max(rect.width, 160) - 8)),
-        width: Math.max(rect.width, 136),
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - Math.max(menuWidth, 160) - 8)),
+        width: menuWidth,
         placeAbove,
       });
     };
@@ -59,7 +63,7 @@ export function Select<T extends string = string>({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open, options.length]);
+  }, [open, options.length, hasDescriptions]);
 
   useEffect(() => {
     if (!open) return;
@@ -144,11 +148,12 @@ export function Select<T extends string = string>({
             ref={menuRef}
             role="listbox"
             aria-label={ariaLabel}
-            className={`ui-select-menu ${menuPos.placeAbove ? 'above' : 'below'}`}
+            className={`ui-select-menu ${menuPos.placeAbove ? 'above' : 'below'} ${hasDescriptions ? 'rich' : ''}`.trim()}
             style={{
               top: menuPos.top,
               left: menuPos.left,
               minWidth: menuPos.width,
+              maxWidth: hasDescriptions ? Math.min(340, window.innerWidth - 16) : undefined,
               transform: menuPos.placeAbove ? 'translateY(-100%)' : undefined,
             }}
             onMouseDown={e => e.stopPropagation()}
@@ -171,7 +176,10 @@ export function Select<T extends string = string>({
                 >
                   <span className="ui-select-option-left">
                     {opt.dotColor && <span className="ui-select-dot" style={{ backgroundColor: opt.dotColor }} />}
-                    <span>{opt.label}</span>
+                    <span className="ui-select-option-copy">
+                      <span className="ui-select-option-label">{opt.label}</span>
+                      {opt.description && <span className="ui-select-option-desc">{opt.description}</span>}
+                    </span>
                   </span>
                   {isSelected && <Check size={14} className="ui-select-check" />}
                 </button>

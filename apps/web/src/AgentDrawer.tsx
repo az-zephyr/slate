@@ -2,6 +2,7 @@ import { type AgentInfo, type DriverType, driverLabels, type Project } from '@sl
 import { Bot, KeyRound, Pause, Play, Plus, Star, Trash2, X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { api } from './api';
+import { ConfirmDialog } from './ConfirmDialog';
 import { Select } from './Select';
 
 interface AgentDrawerProps {
@@ -28,6 +29,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [newlyCreated, setNewlyCreated] = useState<{ name: string; driver: DriverType } | null>(null);
+  const [removingAgent, setRemovingAgent] = useState<AgentInfo | null>(null);
 
   if (!open) return null;
 
@@ -68,33 +70,38 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
     }
   }
 
-  async function toggleDefault(agent: AgentInfo) {
-    if (!currentProject) return;
+  async function setAsDefault(agent: AgentInfo) {
+    if (!currentProject || currentProject.defaultAgentId === agent.id) return;
     setPending(true);
     setError('');
     try {
-      const nextDefault = currentProject.defaultAgentId === agent.id ? null : agent.id;
       await api(`/projects/${currentProject.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ defaultAgentId: nextDefault }),
+        body: JSON.stringify({ defaultAgentId: agent.id }),
       });
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '设置默认主 Agent 失败');
+      setError(err instanceof Error ? err.message : '设置默认 Agent 失败');
     } finally {
       setPending(false);
     }
   }
 
-  async function remove(agent: AgentInfo) {
-    if (!window.confirm(`确定移除 Agent「${agent.name}」吗？`)) return;
+  function remove(agent: AgentInfo) {
+    setRemovingAgent(agent);
+  }
+
+  async function confirmRemove() {
+    if (!removingAgent) return;
     setPending(true);
     setError('');
     try {
-      await api(`/agents/${agent.id}`, { method: 'DELETE' });
+      await api(`/agents/${removingAgent.id}`, { method: 'DELETE' });
+      setRemovingAgent(null);
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : '移除失败');
+      setRemovingAgent(null);
     } finally {
       setPending(false);
     }
@@ -251,7 +258,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                         <strong className="agent-name">{agent.name}</strong>
                         {isDefault && (
                           <span className="default-badge">
-                            <Star size={10} fill="currentColor" /> 默认主 Agent
+                            <Star size={10} fill="currentColor" /> 默认 Agent
                           </span>
                         )}
                       </div>
@@ -260,10 +267,10 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                           <button
                             type="button"
                             className={`icon-btn agent-action-btn has-tooltip ${isDefault ? 'star-active' : ''}`}
-                            data-tooltip={isDefault ? '取消项目默认主 Agent' : '设为项目默认主 Agent'}
-                            aria-label={isDefault ? '取消默认主 Agent' : '设为默认主 Agent'}
-                            disabled={pending}
-                            onClick={() => void toggleDefault(agent)}
+                            data-tooltip={isDefault ? '当前项目默认 Agent' : '设为项目默认 Agent'}
+                            aria-label={isDefault ? '当前默认 Agent' : '设为默认 Agent'}
+                            disabled={pending || isDefault}
+                            onClick={() => void setAsDefault(agent)}
                           >
                             <Star size={16} fill={isDefault ? 'currentColor' : 'none'} />
                           </button>
@@ -386,6 +393,21 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
             补拉。
           </p>
         </div>
+
+        <ConfirmDialog
+          open={Boolean(removingAgent)}
+          title="移除 Agent"
+          description={
+            removingAgent
+              ? `确定移除 Agent「${removingAgent.name}」吗？移除后它将不再响应看板 @ 提及，需要重新接入。`
+              : ''
+          }
+          confirmLabel="移除 Agent"
+          tone="danger"
+          pending={pending}
+          onConfirm={() => void confirmRemove()}
+          onCancel={() => setRemovingAgent(null)}
+        />
       </aside>
     </div>
   );

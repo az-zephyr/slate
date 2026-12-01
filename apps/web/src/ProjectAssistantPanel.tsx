@@ -2,6 +2,7 @@ import {
   type AgentInfo,
   type AssistantPreset,
   type AssistantProposalAction,
+  type AssistantStreamDelta,
   cardStatusLabels,
   driverLabels,
   type Project,
@@ -12,23 +13,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Select } from './Select';
 
-const QUICK_PRESETS: { id: AssistantPreset; label: string; prompt: string }[] = [
+const QUICK_PRESETS: { id: AssistantPreset; label: string; desc: string; prompt: string }[] = [
   {
     id: 'focus',
     label: '今日聚焦',
+    desc: '挑出最该先处理的 3 张卡',
     prompt: '结合当前所有未完成卡片，挑出今天最该先处理的 3 张卡片（优先待验收和阻塞项），说明理由。',
   },
   {
     id: 'risk',
     label: '风险与阻塞',
+    desc: '扫描停滞任务与异常项',
     prompt: '扫描当前看板中的风险、卡住较久的进行中任务或异常项，如有需要调整优先级或拆分补救请给出提案。',
   },
   {
     id: 'cleanup',
     label: '去重与清理',
+    desc: '找出重复卡与待归档旧卡',
     prompt: '检查看板上有没有重复卡片、已完成很久待归档的卡片或空壳待办，把建议归档/整理的项列成待确认清单。',
   },
-  { id: 'summary', label: '进展汇总', prompt: '按已完成、待验收、进行中、待办汇总当前项目阶段进展与下一步重点。' },
+  {
+    id: 'summary',
+    label: '进展汇总',
+    desc: '按列梳理当前阶段进展',
+    prompt: '按已完成、待验收、进行中、待办汇总当前项目阶段进展与下一步重点。',
+  },
 ];
 
 interface ProjectAssistantPanelProps {
@@ -36,6 +45,7 @@ interface ProjectAssistantPanelProps {
   project: Project | null;
   agents: AgentInfo[];
   refreshTick: number;
+  streamByRunId: Record<string, AssistantStreamDelta>;
   onClose: () => void;
   onOpenCard: (cardId: string) => void;
   onOpenAgents: () => void;
@@ -48,6 +58,7 @@ export function ProjectAssistantPanel({
   project,
   agents,
   refreshTick,
+  streamByRunId,
   onClose,
   onOpenCard,
   onOpenAgents,
@@ -129,10 +140,13 @@ export function ProjectAssistantPanel({
     });
   }, [runs]);
 
+  const activeRun = runs.find(r => r.status === 'queued' || r.status === 'running');
+  const activeStreamText = activeRun ? (streamByRunId[activeRun.id]?.text ?? '') : '';
+
   useEffect(() => {
     if (!open || !streamRef.current) return;
     streamRef.current.scrollTop = streamRef.current.scrollHeight;
-  }, [runs.length, open]);
+  }, [runs.length, activeStreamText, open]);
 
   if (!open) return null;
 
@@ -222,8 +236,6 @@ export function ProjectAssistantPanel({
     setError('');
   }
 
-  const activeRun = runs.find(r => r.status === 'queued' || r.status === 'running');
-
   return (
     <aside className="assistant-panel" aria-label="项目助手">
       <div className="assistant-head">
@@ -264,19 +276,21 @@ export function ProjectAssistantPanel({
         </div>
       </div>
 
-      <div className="assistant-chips">
-        {QUICK_PRESETS.map(p => (
-          <button
-            key={p.id}
-            type="button"
-            className="quick-chip"
-            disabled={sending || Boolean(activeRun) || onlineAgents.length === 0}
-            onClick={() => void sendPrompt(p.prompt, p.id)}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
+      {runs.length > 0 && (
+        <div className="assistant-chips">
+          {QUICK_PRESETS.map(p => (
+            <button
+              key={p.id}
+              type="button"
+              className="quick-chip"
+              disabled={sending || Boolean(activeRun) || onlineAgents.length === 0}
+              onClick={() => void sendPrompt(p.prompt, p.id)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && <div className="banner danger mx-sm">{error}</div>}
 
@@ -284,10 +298,21 @@ export function ProjectAssistantPanel({
         {runs.length === 0 ? (
           <div className="assistant-empty">
             <p className="assistant-empty-title">跨卡分析与批量整理</p>
-            <p className="assistant-empty-desc">
-              点上方快捷芯片一键盘点看板，或直接粘贴会议纪要 /
-              需求文档让我拆出多张卡片提案。只读分析自由做，写操作都会先给你勾选确认。
-            </p>
+            <p className="assistant-empty-desc">只读分析自由做，涉及改卡或建卡都会先生成可勾选提案。</p>
+            <div className="assistant-preset-grid">
+              {QUICK_PRESETS.map(p => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="assistant-preset-card"
+                  disabled={sending || Boolean(activeRun) || onlineAgents.length === 0}
+                  onClick={() => void sendPrompt(p.prompt, p.id)}
+                >
+                  <strong>{p.label}</strong>
+                  <span>{p.desc}</span>
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           runs.map(run => {
@@ -300,15 +325,40 @@ export function ProjectAssistantPanel({
               <div key={run.id} className="assistant-turn">
                 <div className="msg-user">{run.prompt}</div>
 
-                {(run.status === 'queued' || run.status === 'running') && (
-                  <div className="msg-running">
-                    <span className="pulse-dot" />
-                    <span className="msg-running-text">{run.activityText || `${run.agentName} 正在分析…`}</span>
-                    <button type="button" className="btn ghost xs" onClick={() => void cancelRun(run.id)}>
-                      <Square size={11} /> 停止
-                    </button>
-                  </div>
-                )}
+                {(run.status === 'queued' || run.status === 'running') &&
+                  (() => {
+                    const stream = streamByRunId[run.id];
+                    const liveStatus =
+                      stream?.activityText ||
+                      (stream?.stage === 'structuring'
+                        ? '正在整理卡片引用与待确认提案…'
+                        : stream?.text
+                          ? `${run.agentName} 正在输出…`
+                          : run.activityText || `${run.agentName} 正在分析…`);
+                    return (
+                      <>
+                        {stream?.text && (
+                          <div className="msg-ai streaming">
+                            <div className="msg-ai-meta">
+                              <span>{run.agentName}</span>
+                              <span className="driver-badge xs">{driverLabels[run.driver]}</span>
+                            </div>
+                            <p className="msg-ai-reply">
+                              {stream.text}
+                              {stream.stage === 'streaming' && <span className="stream-cursor" aria-hidden="true" />}
+                            </p>
+                          </div>
+                        )}
+                        <div className="msg-running">
+                          <span className="pulse-dot" />
+                          <span className="msg-running-text">{liveStatus}</span>
+                          <button type="button" className="btn ghost xs" onClick={() => void cancelRun(run.id)}>
+                            <Square size={11} /> 停止
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
 
                 {run.status === 'cancelled' && <div className="muted xs">已取消本轮分析</div>}
 
@@ -377,7 +427,7 @@ export function ProjectAssistantPanel({
                           ) : (
                             <button
                               type="button"
-                              className="btn cobalt xs"
+                              className="btn ink xs"
                               disabled={pendingCount === 0 || applyingRunId === run.id}
                               onClick={() => void applyProposals(run)}
                             >
@@ -413,7 +463,7 @@ export function ProjectAssistantPanel({
             <span>⌘Enter 发送 · 写操作先确认后执行</span>
             <button
               type="button"
-              className="btn cobalt xs"
+              className="btn ink xs"
               disabled={sending || Boolean(activeRun) || !input.trim() || onlineAgents.length === 0}
               onClick={() => void sendPrompt(input)}
             >
