@@ -1,0 +1,122 @@
+import { useMemo, useState } from 'react';
+import { driverLabels, type CardDecision } from '@slate/contracts';
+import { formatEventTime } from './utils';
+
+interface CardDecisionsSectionProps {
+  decisions: CardDecision[];
+  pending: boolean;
+  onResolve: (decisionId: string, payload: { optionId?: string; note?: string }) => Promise<boolean>;
+  onDismiss: (decisionId: string) => Promise<void>;
+}
+
+/**
+ * Renders pending human-in-the-loop decision cards with isolated option
+ * selection and note draft state to avoid re-rendering the entire drawer.
+ */
+export function CardDecisionsSection({ decisions, pending, onResolve, onDismiss }: CardDecisionsSectionProps) {
+  const [selectedOptByDecision, setSelectedOptByDecision] = useState<Record<string, string>>({});
+  const [noteByDecision, setNoteByDecision] = useState<Record<string, string>>({});
+
+  const pendingDecisions = useMemo(
+    () => decisions.filter(d => d.status === 'pending'),
+    [decisions],
+  );
+
+  if (pendingDecisions.length === 0) return null;
+
+  async function handleResolve(decision: CardDecision, selectedId: string, trimmedNote: string) {
+    if (!selectedId && !trimmedNote) return;
+    const ok = await onResolve(decision.id, {
+      ...(selectedId ? { optionId: selectedId } : {}),
+      ...(trimmedNote ? { note: trimmedNote } : {}),
+    });
+    if (ok) {
+      setNoteByDecision(prev => ({ ...prev, [decision.id]: '' }));
+    }
+  }
+
+  return (
+    <section className="decisions-stack" aria-label="待你确认的决策">
+      {pendingDecisions.map(d => {
+        const defaultOpt = d.options.find(o => o.recommended) ?? d.options[0];
+        const selectedId = selectedOptByDecision[d.id] ?? defaultOpt?.id ?? '';
+        const note = noteByDecision[d.id] ?? '';
+        const trimmedNote = note.trim();
+        const canSubmit = Boolean(selectedId || trimmedNote);
+
+        return (
+          <div key={d.id} className="decision-card">
+            <div className="decision-card-head">
+              <div className="decision-card-meta">
+                <span className="decision-pill">待确认</span>
+                <strong>{d.agentName}</strong>
+                <span className={`driver-badge xs ${d.driver}`}>{driverLabels[d.driver]}</span>
+                <time className="muted xs">{formatEventTime(d.createdAt)}</time>
+              </div>
+              <button
+                type="button"
+                className="btn ghost xs"
+                disabled={pending}
+                onClick={() => void onDismiss(d.id)}
+              >
+                忽略
+              </button>
+            </div>
+
+            <p className="decision-question">{d.question}</p>
+            {d.context && <p className="decision-context">{d.context}</p>}
+
+            {d.options.length > 0 && (
+              <div className="decision-options" role="radiogroup" aria-label={d.question}>
+                {d.options.map(opt => {
+                  const active = selectedId === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`decision-option-btn ${active ? 'selected' : ''}`}
+                      onClick={() => setSelectedOptByDecision(prev => ({ ...prev, [d.id]: opt.id }))}
+                    >
+                      <span className="decision-radio" aria-hidden="true" />
+                      <span className="decision-option-body">
+                        <span className="decision-option-title">
+                          <span>{opt.label}</span>
+                          {opt.recommended && <span className="decision-rec-tag">推荐</span>}
+                        </span>
+                        {opt.description && <span className="decision-option-desc">{opt.description}</span>}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="decision-foot">
+              <input
+                value={note}
+                onChange={e => setNoteByDecision(prev => ({ ...prev, [d.id]: e.target.value }))}
+                onKeyDown={e => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canSubmit && !pending) {
+                    e.preventDefault();
+                    void handleResolve(d, selectedId, trimmedNote);
+                  }
+                }}
+                placeholder={d.options.length > 0 ? '补充说明（可选）…' : '输入你的决定或回复…'}
+              />
+              <button
+                type="button"
+                className="btn primary small"
+                disabled={pending || !canSubmit}
+                onClick={() => void handleResolve(d, selectedId, trimmedNote)}
+              >
+                确认并唤醒 @{d.agentName}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
