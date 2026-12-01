@@ -76,6 +76,16 @@ const eventQuery = z.object({
   cardId: uuid.optional(),
 }).strict();
 
+const optionalQueryBoolean = z.preprocess(value => {
+  if (value === undefined || typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0') return false;
+  }
+  return value;
+}, z.boolean().optional());
+
 const cardListQuery = z.object({
   projectId: uuid.optional(),
   status: cardStatusSchema.optional(),
@@ -83,7 +93,7 @@ const cardListQuery = z.object({
   tag: z.string().max(40).optional(),
   agentId: uuid.optional(),
   parentId: uuid.optional(),
-  includeArchived: z.coerce.boolean().optional(),
+  includeArchived: optionalQueryBoolean,
 }).strict();
 
 function requireHuman(req: FastifyRequest, action: string) {

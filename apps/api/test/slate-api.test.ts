@@ -409,4 +409,46 @@ describe('V2 Collaborative Kanban API', () => {
     const cardsFinal = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
     expect(cardsFinal[0].pendingDecisionCount).toBe(0);
   });
+
+  it('parses includeArchived query booleans strictly without treating "false" or "0" as true', async () => {
+    const project = (await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      payload: { name: '归档测试项目', rootPath: sandboxDir },
+    })).json();
+    const activeCard = (await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: { projectId: project.id, title: '活跃卡片' },
+    })).json();
+    const archivedCard = (await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: { projectId: project.id, title: '已归档卡片' },
+    })).json();
+    const archiveRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${archivedCard.id}/archive`,
+      payload: { archived: true },
+    });
+    expect(archiveRes.statusCode).toBe(200);
+
+    for (const query of ['', '&includeArchived=false', '&includeArchived=0']) {
+      const res = await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}${query}` });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().map((c: { id: string }) => c.id)).toEqual([activeCard.id]);
+    }
+
+    for (const query of ['&includeArchived=true', '&includeArchived=1']) {
+      const res = await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}${query}` });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().map((c: { id: string }) => c.id).sort()).toEqual([activeCard.id, archivedCard.id].sort());
+    }
+
+    const invalidRes = await app.inject({
+      method: 'GET',
+      url: `/v1/cards?projectId=${project.id}&includeArchived=yes`,
+    });
+    expect(invalidRes.statusCode).toBe(400);
+  });
 });

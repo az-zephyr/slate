@@ -25,9 +25,11 @@
 
 > 每轮可从下方挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来并优先完成。
 
-- [ ] **功能与边界**：巡检 `apps/api/src/domain/` 与 `apps/api/src/http/routes.ts` 的输入校验、并发状态流转与错误码边界
+- [ ] **UI 与交互**：修复 `apps/web/src/CreateCardModal.tsx` 中 `useEffect` 依赖过多（含 `onlineAgents.length`/`aiAgentId`/`draftRun`）导致在手动表单态下收到在线状态变动时意外重置回 AI 模式并清空 `manualStatus`/`manualMentions`，同时补充 `Escape` 快捷关闭/收起支持
+- [ ] **功能与边界**：修复 `apps/api/src/http/routes.ts` 中 `DELETE /v1/projects/:id` 先校验项目总数再判断目标是否存在，导致仅剩 1 个项目时删除不存在的 ID 返回 422 而非 404
+- [ ] **功能与边界**：巡检 `apps/api/src/domain/` 的输入校验、并发状态流转与错误码边界
 - [ ] **功能与边界**：巡检 `apps/agent/src/` 各驱动（codex / claude-code / antigravity）的异常处理、超时与清理逻辑
-- [ ] **UI 与交互**：巡检 `apps/web/src/CardDrawer.tsx`、`App.tsx`、`CreateCardModal.tsx` 等核心组件的键盘快捷键、焦点管理、加载态与错误提示
+- [ ] **UI 与交互**：巡检 `apps/web/src/CardDrawer.tsx`、`App.tsx` 等核心组件的键盘快捷键、焦点管理、加载态与错误提示
 - [ ] **结构与性能**：排查 `apps/web/src/` 中可拆分的大组件、重复样式或不必要的重渲染，以及 `apps/api` / `apps/agent` 的重复逻辑
 - [ ] **类型与文档**：检查 `packages/contracts` 与各包的类型收窄（减少 `any` / 不安全断言）并核对 `README.md` 与 `docs/architecture.md` 的一致性
 
@@ -37,7 +39,7 @@
 
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
-| _等待首次执行_ | - | - | - | - |
+| 2026-12-01 15:12 | 功能细节与边界 Bug 修复 | 修复 `GET /v1/cards` 查询参数 `includeArchived` 使用 `z.coerce.boolean()` 导致 `"false"` / `"0"` 被误解析为 `true` 的问题，改为严格解析 `true`/`false`/`1`/`0` 并补充单测 | `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): 严格解析卡片列表 includeArchived 布尔查询参数` |
 
 ---
 
