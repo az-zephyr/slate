@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AgentIdentity } from '@slate/contracts';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
 
@@ -35,17 +35,16 @@ export async function registerAuthContext(app: FastifyInstance, pool: Pool, webO
       const match = /^Bearer\s+([A-Za-z0-9_-]{16,256})$/.exec(auth);
       if (!match) throw new HttpError(401, '无效的 Agent 凭据格式');
       const tokenHash = sha256(match[1]!);
-      const row = (await pool.query<{
-        id: string;
-        name: string;
-        driver: AgentIdentity['driver'];
-        auth_mode: AgentIdentity['authMode'];
-        project_id: string | null;
-        enabled: number;
-      }>(
-        `SELECT id, name, driver, auth_mode, project_id, enabled FROM agents WHERE token_hash = $1`,
-        [tokenHash],
-      )).rows[0];
+      const row = (
+        await pool.query<{
+          id: string;
+          name: string;
+          driver: AgentIdentity['driver'];
+          auth_mode: AgentIdentity['authMode'];
+          project_id: string | null;
+          enabled: number;
+        }>(`SELECT id, name, driver, auth_mode, project_id, enabled FROM agents WHERE token_hash = $1`, [tokenHash])
+      ).rows[0];
       if (!row) throw new HttpError(401, 'Agent 凭据无效或已删除');
       request.agent = {
         id: row.id,

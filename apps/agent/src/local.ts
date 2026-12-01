@@ -1,9 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { type DriverType, driverLabels, driverTypeSchema } from '@slate/contracts';
 import { z } from 'zod';
-import { driverLabels, driverTypeSchema, type DriverType } from '@slate/contracts';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const local = path.join(root, '.local');
@@ -90,7 +90,9 @@ export async function ensureCredential(options: {
         redirect: 'error',
       });
       if (res.ok) return { file, credential: cred };
-    } catch { /* try next */ }
+    } catch {
+      /* try next */
+    }
   }
 
   // Auto-register local CLI agent with loopback API for zero-friction startup.
@@ -109,7 +111,10 @@ export async function ensureCredential(options: {
   if (!regRes.ok) {
     throw new Error(`自动注册本机 ${displayName} 失败（HTTP ${regRes.status}），请确认看板 API 已启动`);
   }
-  const created = (await regRes.json()) as { agent: { id: string; name: string; driver: DriverType; projectId: string | null }; token: string };
+  const created = (await regRes.json()) as {
+    agent: { id: string; name: string; driver: DriverType; projectId: string | null };
+    token: string;
+  };
   const credential: Credential = {
     apiBase,
     token: created.token,

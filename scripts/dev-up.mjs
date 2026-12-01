@@ -2,8 +2,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
@@ -55,7 +55,11 @@ function printBanner() {
   console.log('  Web         http://localhost:5173');
   console.log('  API         http://127.0.0.1:3100');
   console.log('  SQLite      .local/slate.sqlite（默认路径）');
-  console.log(noAgents ? '  CLI Agent   已通过 --no-agents 跳过自动探测' : '  CLI Agent   正在自动探测并接入本机已安装的 Codex / Claude Code / Antigravity');
+  console.log(
+    noAgents
+      ? '  CLI Agent   已通过 --no-agents 跳过自动探测'
+      : '  CLI Agent   正在自动探测并接入本机已安装的 Codex / Claude Code / Antigravity',
+  );
   console.log('');
 }
 
@@ -101,7 +105,9 @@ if (apiUp) {
       console.error('检测到 127.0.0.1:3100 上运行的仍是旧版 V1 API，请先停止旧进程后再重新运行 pnpm start:local。');
       process.exit(1);
     }
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 
 if ((await portOpen(API_PORT)) && !apiUp) {

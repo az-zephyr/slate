@@ -1,29 +1,41 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
 import type { CardDetail, CardEvent, ClaimedAssistantRunPayload, Project, ProjectAssistantRun } from '@slate/contracts';
+import { describe, expect, it } from 'vitest';
 import { AssistantRunner, buildAssistantPrompt, parseAssistantOutput } from '../src/assistant.js';
-import { AgentLoop, isTargetedToAgent } from '../src/loop.js';
-import { claudeArgs, parseClaudeAuthStatus } from '../src/drivers/claude-code.js';
-import { detectAuthFailure, findExecutable } from '../src/drivers/types.js';
 import { agyArgs } from '../src/drivers/antigravity.js';
+import { claudeArgs, parseClaudeAuthStatus } from '../src/drivers/claude-code.js';
 import { codexArgs, parseCodexDeviceOutput, parseCodexLoginStatus } from '../src/drivers/codex.js';
 import type { CliDriver } from '../src/drivers/index.js';
+import { detectAuthFailure, findExecutable } from '../src/drivers/types.js';
+import { AgentLoop, isTargetedToAgent } from '../src/loop.js';
 
 describe('V2 Multi-CLI Agent Loop & Drivers', () => {
   it('builds valid headless args for codex, claude-code, and antigravity', () => {
     expect(codexArgs('/tmp/work', 'sess-1')).toContain('resume');
-    expect(claudeArgs('sess-2')).toEqual(expect.arrayContaining(['-p', '--output-format', 'stream-json', '--resume', 'sess-2']));
-    expect(agyArgs('conv-3')).toEqual(expect.arrayContaining(['-p', '--output-format', 'stream-json', '--mode', 'auto', '--resume', 'conv-3']));
+    expect(claudeArgs('sess-2')).toEqual(
+      expect.arrayContaining(['-p', '--output-format', 'stream-json', '--resume', 'sess-2']),
+    );
+    expect(agyArgs('conv-3')).toEqual(
+      expect.arrayContaining(['-p', '--output-format', 'stream-json', '--mode', 'auto', '--resume', 'conv-3']),
+    );
     expect(parseCodexLoginStatus('Logged in as user', 0).loginState).toBe('logged_in');
     expect(parseCodexDeviceOutput('Open https://auth.openai.com/codex/device and enter ABCD-12345')).toEqual({
       verificationUri: 'https://auth.openai.com/codex/device',
       userCode: 'ABCD-12345',
     });
-    expect(parseClaudeAuthStatus('{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"pro"}\n', 0).loginState).toBe('logged_in');
+    expect(
+      parseClaudeAuthStatus('{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"pro"}\n', 0).loginState,
+    ).toBe('logged_in');
     expect(parseClaudeAuthStatus('{"loggedIn":false}\n', 0).loginState).toBe('logged_out');
-    expect(detectAuthFailure('Please run /login · API Error: 401 OAuth access token has expired. Re-authenticate to continue.', 'Claude Code', '请运行 /login')?.loginState).toBe('expired');
+    expect(
+      detectAuthFailure(
+        'Please run /login · API Error: 401 OAuth access token has expired. Re-authenticate to continue.',
+        'Claude Code',
+        '请运行 /login',
+      )?.loginState,
+    ).toBe('expired');
   });
 
   it('routes events strictly by targetActorIds and executes targeted cards', async () => {
@@ -71,7 +83,14 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
         run: async opts => {
           runs.push(opts.prompt);
           await opts.onSessionStarted('conv-abc');
-          return { driver: 'antigravity', sessionId: 'conv-abc', outerExit: 0, signal: null, completed: true, aborted: false };
+          return {
+            driver: 'antigravity',
+            sessionId: 'conv-abc',
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+          };
         },
       };
 

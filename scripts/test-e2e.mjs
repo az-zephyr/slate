@@ -9,8 +9,11 @@ mkdirSync(local, { recursive: true, mode: 0o700 });
 const dir = mkdtempSync(join(local, '.e2e-test-'));
 try {
   const result = spawnSync('pnpm', ['exec', 'playwright', 'test', ...process.argv.slice(2)], {
-    cwd: root, stdio: 'inherit',
+    cwd: root,
+    stdio: 'inherit',
     env: { ...process.env, SLATE_E2E_DATABASE_PATH: join(dir, 'test.sqlite') },
   });
   process.exitCode = result.status ?? 1;
-} finally { rmSync(dir, { recursive: true, force: true }); }
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

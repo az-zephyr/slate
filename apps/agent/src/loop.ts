@@ -4,7 +4,7 @@ import type { BoardApi } from './api.js';
 import type { CliDriver } from './drivers/index.js';
 import { atomicJson } from './local.js';
 import { CardSessions, type SessionBinding } from './sessions.js';
-import { prepareCardWorkspace, type PreparedWorkspace } from './workspace.js';
+import { type PreparedWorkspace, prepareCardWorkspace } from './workspace.js';
 
 export type Job = { event: CardEvent; phase: 'queued' | 'running' | 'recover' | 'done' };
 export interface LoopState {
@@ -31,7 +31,14 @@ export function buildPrompt(options: {
   const { agentName, driver, card, event, workspace, binding } = options;
   const siblings = card.participants
     .filter(p => p.agentName !== agentName)
-    .map(p => ({ name: p.agentName, driver: p.driver, state: p.state, workDir: p.workDir, branch: p.branch, activityText: p.activityText }));
+    .map(p => ({
+      name: p.agentName,
+      driver: p.driver,
+      state: p.state,
+      workDir: p.workDir,
+      branch: p.branch,
+      activityText: p.activityText,
+    }));
 
   const commonHeader = [
     `你是 Slate 看板协作者「${agentName}」（驱动：${driver}）。`,
@@ -117,7 +124,12 @@ export class AgentLoop {
     await this.sessions.init();
     try {
       const parsed = JSON.parse(await readFile(this.options.cursorFile, 'utf8')) as LoopState;
-      if (parsed.version !== 2 || parsed.agentId !== this.options.agentId || !/^\d+$/.test(parsed.cursor) || !Array.isArray(parsed.jobs)) {
+      if (
+        parsed.version !== 2 ||
+        parsed.agentId !== this.options.agentId ||
+        !/^\d+$/.test(parsed.cursor) ||
+        !Array.isArray(parsed.jobs)
+      ) {
         throw new Error('reset');
       }
       this.state = parsed;

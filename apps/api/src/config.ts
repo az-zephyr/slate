@@ -1,6 +1,6 @@
-import { config as dotenv } from 'dotenv';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { config as dotenv } from 'dotenv';
 
 export const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 dotenv({ path: resolve(repositoryRoot, '.env'), quiet: true });

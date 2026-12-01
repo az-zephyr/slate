@@ -1,4 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  type AgentInfo,
+  type CardDetail,
+  type CardEvent,
+  type CardOutput,
+  type CardStatus,
+  type ChecklistItem,
+  cardStatusLabels,
+  driverLabels,
+  type OutputPreview,
+  type Priority,
+  type Project,
+  priorityLabels,
+} from '@slate/contracts';
 import {
   Archive,
   Check,
@@ -16,25 +29,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import {
-  cardStatusLabels,
-  driverLabels,
-  priorityLabels,
-  type AgentInfo,
-  type CardDetail,
-  type CardEvent,
-  type CardOutput,
-  type CardStatus,
-  type ChecklistItem,
-  type OutputPreview,
-  type Priority,
-  type Project,
-} from '@slate/contracts';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { Select } from './Select';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
-import { CardCommentsSection, type CardCommentsHandle } from './card-drawer/CardCommentsSection';
+import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
+import { Select } from './Select';
 
 const STATUS_DOTS: Record<CardStatus, string> = {
   todo: '#2563eb',
@@ -59,7 +59,15 @@ interface CardDrawerProps {
   onSelectCard: (cardId: string) => void;
 }
 
-export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onChanged, onSelectCard }: CardDrawerProps) {
+export function CardDrawer({
+  cardId,
+  project,
+  agents,
+  refreshTick,
+  onClose,
+  onChanged,
+  onSelectCard,
+}: CardDrawerProps) {
   const [card, setCard] = useState<CardDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -102,7 +110,10 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
     }
   }
 
-  async function runCardMutation(action: (targetCardId: string) => Promise<void>, fallbackMessage: string): Promise<boolean> {
+  async function runCardMutation(
+    action: (targetCardId: string) => Promise<void>,
+    fallbackMessage: string,
+  ): Promise<boolean> {
     if (!card) return false;
     const targetCardId = card.id;
     setPending(true);
@@ -195,7 +206,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
   );
 
   const defaultAgent = useMemo(
-    () => (project?.defaultAgentId ? agents.find(a => a.id === project.defaultAgentId) ?? null : null),
+    () => (project?.defaultAgentId ? (agents.find(a => a.id === project.defaultAgentId) ?? null) : null),
     [project?.defaultAgentId, agents],
   );
 
@@ -348,7 +359,8 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
 
   async function stopAgent(agentId: string) {
     await runCardMutation(
-      id => api(`/cards/${id}/agents/${agentId}/stop`, { method: 'POST', body: JSON.stringify({}) }).then(() => undefined),
+      id =>
+        api(`/cards/${id}/agents/${agentId}/stop`, { method: 'POST', body: JSON.stringify({}) }).then(() => undefined),
       '停止失败',
     );
   }
@@ -383,11 +395,18 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
     }
   }
 
-  const checkPercent = card && card.checklistTotal > 0 ? Math.round((card.checklistDone / card.checklistTotal) * 100) : 0;
+  const checkPercent =
+    card && card.checklistTotal > 0 ? Math.round((card.checklistDone / card.checklistTotal) * 100) : 0;
 
   return (
     <div className="drawer-overlay" onClick={onClose}>
-      <aside className="drawer-panel issue-drawer" role="dialog" aria-modal="true" aria-label="任务卡片详情" onClick={e => e.stopPropagation()}>
+      <aside
+        className="drawer-panel issue-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="任务卡片详情"
+        onClick={e => e.stopPropagation()}
+      >
         <header className="drawer-header">
           <div className="drawer-header-meta">
             {card && (
@@ -416,7 +435,9 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                     dotColor: PRIORITY_DOTS[p],
                   }))}
                 />
-                <span className="muted xs">v{card.version} · {card.projectName}</span>
+                <span className="muted xs">
+                  v{card.version} · {card.projectName}
+                </span>
               </>
             )}
           </div>
@@ -546,11 +567,24 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                     {card.tags.map(t => (
                       <span key={t} className="tag-chip">
                         {t}
-                        <button type="button" className="has-tooltip" data-tooltip="移除标签" onClick={() => void removeTag(t)} aria-label={`移除标签 ${t}`}>×</button>
+                        <button
+                          type="button"
+                          className="has-tooltip"
+                          data-tooltip="移除标签"
+                          onClick={() => void removeTag(t)}
+                          aria-label={`移除标签 ${t}`}
+                        >
+                          ×
+                        </button>
                       </span>
                     ))}
                     <form className="tag-add-form" onSubmit={e => void addTag(e)}>
-                      <input value={newTag} onChange={e => setNewTag(e.target.value)} placeholder="+ 标签" maxLength={40} />
+                      <input
+                        value={newTag}
+                        onChange={e => setNewTag(e.target.value)}
+                        placeholder="+ 标签"
+                        maxLength={40}
+                      />
                     </form>
                   </div>
 
@@ -565,8 +599,7 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                           data-tooltip={`到评论区 @${a.name} (${driverLabels[a.driver]})`}
                           onClick={() => commentsRef.current?.insertMention(a, true)}
                         >
-                          <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
-                          @{a.name}
+                          <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />@{a.name}
                         </button>
                       ))}
                     </div>
@@ -592,10 +625,16 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                       {card.participants.map(p => (
                         <div key={p.agentId} className={`participant-row ${p.processing ? 'is-running' : ''}`}>
                           <div className="participant-left">
-                            <span className={p.processing ? 'pulse-dot' : `dot ${p.state === 'paused' ? 'warning' : 'muted'}`} />
+                            <span
+                              className={
+                                p.processing ? 'pulse-dot' : `dot ${p.state === 'paused' ? 'warning' : 'muted'}`
+                              }
+                            />
                             <strong>{p.agentName}</strong>
                             <span className={`driver-badge ${p.driver}`}>{driverLabels[p.driver]}</span>
-                            <span className="participant-activity">{p.activityText || (p.processing ? '正在执行…' : '空闲')}</span>
+                            <span className="participant-activity">
+                              {p.activityText || (p.processing ? '正在执行…' : '空闲')}
+                            </span>
                           </div>
                           <div className="participant-right">
                             {p.branch && (
@@ -660,7 +699,9 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                         placeholder="在这里写需求背景、方案设计、验收标准（支持 Markdown，⌘+Enter 保存 / Esc 取消）…"
                       />
                       <div className="form-actions">
-                        <button type="button" className="btn ghost small" onClick={() => setEditingBody(false)}>取消</button>
+                        <button type="button" className="btn ghost small" onClick={() => setEditingBody(false)}>
+                          取消
+                        </button>
                         <button
                           type="button"
                           className="btn primary small has-tooltip tooltip-right"
@@ -680,7 +721,11 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                         setEditingBody(true);
                       }}
                     >
-                      {card.body ? <pre className="markdown-pre">{card.body}</pre> : <p className="muted">点击补充需求正文，或在下方评论区 @Agent 帮你整理方案…</p>}
+                      {card.body ? (
+                        <pre className="markdown-pre">{card.body}</pre>
+                      ) : (
+                        <p className="muted">点击补充需求正文，或在下方评论区 @Agent 帮你整理方案…</p>
+                      )}
                     </div>
                   )}
                 </section>
@@ -691,7 +736,9 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                     <h3>任务清单</h3>
                     {card.checklistTotal > 0 && (
                       <div className="check-progress">
-                        <span className="muted xs">{card.checklistDone}/{card.checklistTotal}</span>
+                        <span className="muted xs">
+                          {card.checklistDone}/{card.checklistTotal}
+                        </span>
                         <div className="progress-track">
                           <div className="progress-fill" style={{ width: `${checkPercent}%` }} />
                         </div>
@@ -703,7 +750,11 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                       {card.checklist.map(item => (
                         <div key={item.id} className={`check-row ${item.done ? 'done' : ''}`}>
                           <button type="button" className="check-toggle" onClick={() => void toggleCheck(item.id)}>
-                            {item.done ? <CheckSquare size={15} className="check-done-icon" /> : <Square size={15} className="muted" />}
+                            {item.done ? (
+                              <CheckSquare size={15} className="check-done-icon" />
+                            ) : (
+                              <Square size={15} className="muted" />
+                            )}
                             <span>{item.text}</span>
                           </button>
                           <div className="check-row-meta">
@@ -723,7 +774,11 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                     </div>
                   )}
                   <form className="inline-add" onSubmit={e => void addChecklistItem(e)}>
-                    <input value={newCheck} onChange={e => setNewCheck(e.target.value)} placeholder="+ 添加任务清单项，回车保存…" />
+                    <input
+                      value={newCheck}
+                      onChange={e => setNewCheck(e.target.value)}
+                      placeholder="+ 添加任务清单项，回车保存…"
+                    />
                   </form>
                 </section>
 
@@ -745,7 +800,12 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                   {card.children.length > 0 && (
                     <div className="subcards-list">
                       {card.children.map(child => (
-                        <button key={child.id} type="button" className="subcard-row" onClick={() => onSelectCard(child.id)}>
+                        <button
+                          key={child.id}
+                          type="button"
+                          className="subcard-row"
+                          onClick={() => onSelectCard(child.id)}
+                        >
                           <span className={`status-dot ${child.status}`} />
                           <span className="subcard-title">{child.title}</span>
                           <span className="muted xs">{cardStatusLabels[child.status]}</span>
@@ -759,7 +819,9 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                         autoFocus
                         value={newChildTitle}
                         onChange={e => setNewChildTitle(e.target.value)}
-                        onBlur={() => { if (!newChildTitle.trim()) setAddingChild(false); }}
+                        onBlur={() => {
+                          if (!newChildTitle.trim()) setAddingChild(false);
+                        }}
                         onKeyDown={e => {
                           if (e.nativeEvent.isComposing) return;
                           if (e.key === 'Escape') {
@@ -780,7 +842,9 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                     <h3>产出与交付 ({card.outputs.length})</h3>
                   </div>
                   {card.outputs.length === 0 ? (
-                    <p className="muted xs">Agent 通过 <code>slate output</code> 挂载的文件或分支将显示于此。</p>
+                    <p className="muted xs">
+                      Agent 通过 <code>slate output</code> 挂载的文件或分支将显示于此。
+                    </p>
                   ) : (
                     <div className="outputs-list">
                       {card.outputs.map(out => (
@@ -791,7 +855,11 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                           </div>
                           {out.summary && <p className="output-summary">{out.summary}</p>}
                           <div className="output-links">
-                            {out.branch && <span className="branch-chip"><GitBranch size={11} /> {out.branch}</span>}
+                            {out.branch && (
+                              <span className="branch-chip">
+                                <GitBranch size={11} /> {out.branch}
+                              </span>
+                            )}
                             {out.path && (
                               <button type="button" className="text-link xs" onClick={() => void openPreview(out)}>
                                 <FileText size={12} /> 预览：{out.path}
@@ -811,7 +879,10 @@ export function CardDrawer({ cardId, project, agents, refreshTick, onClose, onCh
                   {preview && (
                     <div className="preview-box">
                       <div className="section-row">
-                        <strong>文件预览：{preview.path}{preview.truncated ? '（已截断前 64KB）' : ''}</strong>
+                        <strong>
+                          文件预览：{preview.path}
+                          {preview.truncated ? '（已截断前 64KB）' : ''}
+                        </strong>
                         <button
                           type="button"
                           className="icon-btn xs has-tooltip tooltip-right"

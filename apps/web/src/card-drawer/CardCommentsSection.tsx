@@ -1,15 +1,15 @@
+import { type AgentInfo, type CardDetail, type CardEvent, driverLabels } from '@slate/contracts';
+import { AtSign, Reply, X } from 'lucide-react';
 import {
+  type FormEvent,
+  type KeyboardEvent,
+  type Ref,
   useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
-  type FormEvent,
-  type KeyboardEvent,
-  type Ref,
 } from 'react';
-import { AtSign, Reply, X } from 'lucide-react';
-import { driverLabels, type AgentInfo, type CardDetail, type CardEvent } from '@slate/contracts';
 import { formatEventTime } from './utils';
 
 const RESPONSE_LABELS = {
@@ -218,7 +218,11 @@ export function CardCommentsSection({
                 <div className="issue-comment-body">
                   {mentionNames.length > 0 && (
                     <div className="mention-chips">
-                      {mentionNames.map(n => <span key={n} className="mention-chip">@{n}</span>)}
+                      {mentionNames.map(n => (
+                        <span key={n} className="mention-chip">
+                          @{n}
+                        </span>
+                      ))}
                     </div>
                   )}
                   <p className="event-text">{String(ev.data.text ?? '')}</p>
@@ -245,7 +249,9 @@ export function CardCommentsSection({
           {replyTo && (
             <div className="reply-pill">
               <span>回复 {replyTo.actorName}</span>
-              <button type="button" className="icon-btn xs" onClick={() => setReplyTo(null)} aria-label="取消回复"><X size={11} /></button>
+              <button type="button" className="icon-btn xs" onClick={() => setReplyTo(null)} aria-label="取消回复">
+                <X size={11} />
+              </button>
             </div>
           )}
         </div>
@@ -257,7 +263,9 @@ export function CardCommentsSection({
               return (
                 <span key={id} className="mention-chip removable">
                   @{ag?.name ?? id.slice(0, 6)}
-                  <button type="button" onClick={() => setMentions(prev => prev.filter(x => x !== id))}>×</button>
+                  <button type="button" onClick={() => setMentions(prev => prev.filter(x => x !== id))}>
+                    ×
+                  </button>
                 </span>
               );
             })}

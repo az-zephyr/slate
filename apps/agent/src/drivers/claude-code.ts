@@ -4,7 +4,16 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
-import { baseEnv, detectAuthFailure, findExecutable, stripAnsi, type AuthCheckResult, type CliDriver, type DriverRunOptions, type DriverRunResult } from './types.js';
+import {
+  type AuthCheckResult,
+  baseEnv,
+  type CliDriver,
+  type DriverRunOptions,
+  type DriverRunResult,
+  detectAuthFailure,
+  findExecutable,
+  stripAnsi,
+} from './types.js';
 
 export function claudeArgs(sessionId?: string) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits'];
@@ -26,12 +35,17 @@ export function parseClaudeAuthStatus(output: string, code: number | null): Auth
       };
       if (parsed.loggedIn === true) {
         const meta = [parsed.authMethod, parsed.subscriptionType].filter(Boolean).join(' · ');
-        return { loginState: 'logged_in', ...(meta ? { loginMessage: `已通过 claude auth status 确认（${meta}）` } : {}) };
+        return {
+          loginState: 'logged_in',
+          ...(meta ? { loginMessage: `已通过 claude auth status 确认（${meta}）` } : {}),
+        };
       }
       if (parsed.loggedIn === false) {
         return { loginState: 'logged_out', loginMessage: 'Claude Code 尚未登录，请在终端运行 claude auth login' };
       }
-    } catch { /* fall through */ }
+    } catch {
+      /* fall through */
+    }
   }
   if (code !== 0) return { loginState: 'error', loginMessage: '无法检查 Claude Code 登录状态' };
   return { loginState: 'unknown', loginMessage: '无法解析 claude auth status 输出' };
@@ -42,10 +56,16 @@ export function createClaudeCodeDriver(): CliDriver {
 
   const latestCredMtime = () => {
     let max = 0;
-    for (const p of [path.join(homedir(), '.claude.json'), path.join(homedir(), '.claude', '.credentials.json'), path.join(homedir(), '.claude')]) {
+    for (const p of [
+      path.join(homedir(), '.claude.json'),
+      path.join(homedir(), '.claude', '.credentials.json'),
+      path.join(homedir(), '.claude'),
+    ]) {
       try {
         max = Math.max(max, statSync(p).mtimeMs);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
     return max;
   };
@@ -94,9 +114,13 @@ export function createClaudeCodeDriver(): CliDriver {
         let killTimer: NodeJS.Timeout | undefined;
         const stop = () => {
           if (!child.pid) return;
-          try { process.kill(-child.pid, 'SIGTERM'); } catch {}
+          try {
+            process.kill(-child.pid, 'SIGTERM');
+          } catch {}
           killTimer = setTimeout(() => {
-            try { process.kill(-child.pid!, 'SIGKILL'); } catch {}
+            try {
+              process.kill(-child.pid!, 'SIGKILL');
+            } catch {}
           }, 3_000);
         };
         combined.addEventListener('abort', stop, { once: true });
@@ -156,9 +180,13 @@ export function createClaudeCodeDriver(): CliDriver {
           if (closed || result.aborted) return;
           result.aborted = true;
           if (!child.pid) return;
-          try { process.kill(-child.pid, 'SIGTERM'); } catch {}
+          try {
+            process.kill(-child.pid, 'SIGTERM');
+          } catch {}
           killTimer = setTimeout(() => {
-            try { process.kill(-child.pid!, 'SIGKILL'); } catch {}
+            try {
+              process.kill(-child.pid!, 'SIGKILL');
+            } catch {}
           }, 3_000);
         };
 
@@ -183,21 +211,29 @@ export function createClaudeCodeDriver(): CliDriver {
               }
             }
             if (ev.type === 'assistant') {
-              const msg = ev.message as { content?: Array<{ type?: string; text?: string; name?: string }> } | undefined;
-              const texts = msg?.content?.filter(c => c.type === 'text' && typeof c.text === 'string').map(c => c.text!).join('\n').trim();
+              const msg = ev.message as
+                | { content?: Array<{ type?: string; text?: string; name?: string }> }
+                | undefined;
+              const texts = msg?.content
+                ?.filter(c => c.type === 'text' && typeof c.text === 'string')
+                .map(c => c.text!)
+                .join('\n')
+                .trim();
               if (texts) result.finalOutput = texts;
               const first = msg?.content?.find(c => c.type === 'text' || c.type === 'tool_use');
               if (first?.type === 'tool_use' && first.name) options.onActivity?.(`调用工具：${first.name}`);
-              else if (first?.type === 'text' && first.text) options.onActivity?.(first.text.replace(/\s+/g, ' ').slice(0, 120));
+              else if (first?.type === 'text' && first.text)
+                options.onActivity?.(first.text.replace(/\s+/g, ' ').slice(0, 120));
             }
-          } catch { /* ignore non-json */ }
+          } catch {
+            /* ignore non-json */
+          }
         };
 
         options.signal.addEventListener('abort', stop, { once: true });
         child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
           buf += chunk;
-          let idx: number;
-          while ((idx = buf.indexOf('\n')) >= 0) {
+          for (let idx = buf.indexOf('\n'); idx >= 0; idx = buf.indexOf('\n')) {
             handleLine(buf.slice(0, idx));
             buf = buf.slice(idx + 1);
           }
@@ -206,14 +242,20 @@ export function createClaudeCodeDriver(): CliDriver {
         child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
           stderr = (stderr + chunk).slice(-8192);
         });
-        child.once('error', () => { spawnFailed = true; });
+        child.once('error', () => {
+          spawnFailed = true;
+        });
         child.once('close', (code, sig) => {
           if (buf.trim()) handleLine(buf);
           closed = true;
           result.outerExit = spawnFailed ? -1 : code;
           result.signal = sig;
           if (!result.authFailure) {
-            const authErr = detectAuthFailure(`${stderr}\n${stdoutTail}`, 'Claude Code', '请在本机终端运行 claude 后执行 /login');
+            const authErr = detectAuthFailure(
+              `${stderr}\n${stdoutTail}`,
+              'Claude Code',
+              '请在本机终端运行 claude 后执行 /login',
+            );
             if (authErr) result.authFailure = authErr;
           }
           if (result.authFailure) {
@@ -224,7 +266,12 @@ export function createClaudeCodeDriver(): CliDriver {
             if (!result.completed && code === 0 && !result.aborted) result.completed = true;
             if (result.completed && code === 0) runtimeAuthFailure = null;
           }
-          if (options.sessionId && !result.completed && !result.authFailure && /session|resume|not found/i.test(stderr)) {
+          if (
+            options.sessionId &&
+            !result.completed &&
+            !result.authFailure &&
+            /session|resume|not found/i.test(stderr)
+          ) {
             result.resumeUnavailable = true;
           }
           clearTimeout(killTimer);
@@ -236,7 +283,9 @@ export function createClaudeCodeDriver(): CliDriver {
         child.stdin.end(options.prompt);
       });
 
-      try { await sessionSave; } finally {
+      try {
+        await sessionSave;
+      } finally {
         await atomicJson(options.recordFile, { ...result, args, startedAt, finishedAt: new Date().toISOString() });
       }
       return result;

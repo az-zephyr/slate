@@ -34,7 +34,9 @@ export interface DriverRunResult {
 export function detectAuthFailure(text: string, driverLabel: string, loginHint: string): AuthCheckResult | null {
   const clean = stripAnsi(text);
   if (
-    /oauth access token has expired|token has expired|token_expired|please run \/login|re-authenticate to continue|authentication_error|invalid_grant/i.test(clean) ||
+    /oauth access token has expired|token has expired|token_expired|please run \/login|re-authenticate to continue|authentication_error|invalid_grant/i.test(
+      clean,
+    ) ||
     (/\b401\b/.test(clean) && /oauth|token|unauthori[sz]ed|auth|login|expired|credential/i.test(clean))
   ) {
     return { loginState: 'expired', loginMessage: `${driverLabel} 令牌已过期，${loginHint}` };
@@ -90,4 +92,5 @@ export function baseEnv(binDir: string, extraKeys: string[] = []): NodeJS.Proces
   return env;
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: strip ANSI escape sequences from CLI output
 export const stripAnsi = (text: string) => text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');

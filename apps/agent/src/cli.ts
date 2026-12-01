@@ -1,11 +1,11 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { driverTypeSchema, type DriverType } from '@slate/contracts';
-import { ensureCredential, local, processLock } from './local.js';
+import { type DriverType, driverTypeSchema } from '@slate/contracts';
 import { BoardApi } from './api.js';
 import { AssistantRunner } from './assistant.js';
 import { createDriver } from './drivers/index.js';
+import { ensureCredential, local, processLock } from './local.js';
 import { AgentLoop } from './loop.js';
 import { AgentPresenceReporter } from './presence.js';
 import { watchEvents } from './watch.js';

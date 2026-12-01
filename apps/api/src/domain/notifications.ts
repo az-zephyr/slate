@@ -28,6 +28,10 @@ export type BoardNotification =
 
 export type PublishNotification = (notification: BoardNotification) => void;
 
-export function notifyAfterCommit(client: Client, publish: PublishNotification | undefined, notification: BoardNotification) {
+export function notifyAfterCommit(
+  client: Client,
+  publish: PublishNotification | undefined,
+  notification: BoardNotification,
+) {
   if (publish) client.afterCommit(() => publish(notification));
 }

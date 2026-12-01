@@ -5,7 +5,9 @@ const API = 'http://127.0.0.1:3101/v1';
 test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collaboration', async ({ page, request }) => {
   // Register Codex and Antigravity agents
   const codexReg = await (await request.post(`${API}/agents`, { data: { name: 'Codex', driver: 'codex' } })).json();
-  const agyReg = await (await request.post(`${API}/agents`, { data: { name: 'Antigravity', driver: 'antigravity' } })).json();
+  const agyReg = await (
+    await request.post(`${API}/agents`, { data: { name: 'Antigravity', driver: 'antigravity' } })
+  ).json();
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '默认项目' })).toBeVisible();
@@ -39,10 +41,12 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   await expect(page.getByLabel('卡片状态')).toHaveValue('review');
 
   // Parallel Antigravity attempts review -> receives self-aware hint and posts extra comment
-  const review2 = await (await request.post(`${API}/cards/${cardId}/status`, {
-    headers: { authorization: `Bearer ${agyReg.token}` },
-    data: { status: 'review' },
-  })).json();
+  const review2 = await (
+    await request.post(`${API}/cards/${cardId}/status`, {
+      headers: { authorization: `Bearer ${agyReg.token}` },
+      data: { status: 'review' },
+    })
+  ).json();
   expect(review2.changed).toBe(false);
   expect(review2.hint).toContain('slate comment');
 
@@ -55,7 +59,10 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   // Human uses @ autocomplete in Issue comment box
   const composer = page.getByPlaceholder(/写下你的评论/);
   await composer.fill('@Anti');
-  await page.getByRole('listbox', { name: '选择要 @ 的 Agent' }).getByRole('button', { name: /Antigravity/ }).click();
+  await page
+    .getByRole('listbox', { name: '选择要 @ 的 Agent' })
+    .getByRole('button', { name: /Antigravity/ })
+    .click();
   await composer.type('再微调下间距');
   await page.getByRole('button', { name: '发表评论' }).click();
   await expect(page.getByText('@Antigravity 再微调下间距')).toBeVisible();

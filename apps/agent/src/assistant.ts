@@ -20,7 +20,11 @@ const VALID_PRIORITIES = new Set<Priority>(['high', 'medium', 'low']);
 const VALID_AGENT_STATUSES = new Set<AgentAllowedStatus>(['todo', 'doing', 'review']);
 const VALID_STATUSES = new Set<CardStatus>(['todo', 'doing', 'review', 'done']);
 
-export function buildAssistantPrompt(payload: ClaimedAssistantRunPayload, agentName: string, driver: DriverType): string {
+export function buildAssistantPrompt(
+  payload: ClaimedAssistantRunPayload,
+  agentName: string,
+  driver: DriverType,
+): string {
   const { run, project, cards, agents } = payload;
   const compactCards = cards.map(c => ({
     id: c.id,
@@ -30,7 +34,11 @@ export function buildAssistantPrompt(payload: ClaimedAssistantRunPayload, agentN
     tags: c.tags,
     bodyPreview: c.bodyPreview.slice(0, 180),
     checklist: `${c.checklistDone}/${c.checklistTotal}`,
-    participants: c.participants.map(p => ({ name: p.agentName, processing: p.processing, activityText: p.activityText })),
+    participants: c.participants.map(p => ({
+      name: p.agentName,
+      processing: p.processing,
+      activityText: p.activityText,
+    })),
     updatedAt: c.updatedAt,
   }));
   const compactAgents = agents.map(a => ({ id: a.id, name: a.name, driver: a.driver, online: a.online }));
@@ -169,7 +177,9 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         return parsed as Record<string, unknown>;
       }
-    } catch { /* try next block */ }
+    } catch {
+      /* try next block */
+    }
   }
 
   const firstBrace = trimmed.indexOf('{');
@@ -180,7 +190,9 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         return parsed as Record<string, unknown>;
       }
-    } catch { /* fallback below */ }
+    } catch {
+      /* fallback below */
+    }
   }
   return null;
 }
@@ -222,11 +234,24 @@ function sanitizeDraft(
       ? (obj.priority as Priority)
       : 'medium';
   const tags = Array.isArray(obj.tags)
-    ? Array.from(new Set(obj.tags.filter((t): t is string => typeof t === 'string').map(t => t.trim().slice(0, 40)).filter(Boolean))).slice(0, 20)
+    ? Array.from(
+        new Set(
+          obj.tags
+            .filter((t): t is string => typeof t === 'string')
+            .map(t => t.trim().slice(0, 40))
+            .filter(Boolean),
+        ),
+      ).slice(0, 20)
     : [];
   const checklist = Array.isArray(obj.checklist)
     ? obj.checklist
-        .map(item => (typeof item === 'string' ? item : item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string' ? (item as { text: string }).text : ''))
+        .map(item =>
+          typeof item === 'string'
+            ? item
+            : item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string'
+              ? (item as { text: string }).text
+              : '',
+        )
         .map(s => s.trim().slice(0, 500))
         .filter(Boolean)
         .slice(0, 50)
@@ -261,7 +286,11 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
   if (!parsed) {
     const cleanReply = rawText.trim().slice(0, 50000) || '已完成整理。';
     if (payload.run.kind === 'card_draft') {
-      const fallbackTitle = payload.run.prompt.split(/[\n。！？]/)[0]?.trim().slice(0, 80) || '新建任务';
+      const fallbackTitle =
+        payload.run.prompt
+          .split(/[\n。！？]/)[0]
+          ?.trim()
+          .slice(0, 80) || '新建任务';
       return {
         reply: '已整理为草稿，请核对后创建。',
         cardRefs: [],
@@ -317,7 +346,11 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
     }
   }
   if (payload.run.kind === 'card_draft' && drafts.length === 0) {
-    const fallbackTitle = payload.run.prompt.split(/[\n。！？]/)[0]?.trim().slice(0, 80) || '新建任务';
+    const fallbackTitle =
+      payload.run.prompt
+        .split(/[\n。！？]/)[0]
+        ?.trim()
+        .slice(0, 80) || '新建任务';
     drafts.push({
       title: fallbackTitle,
       body: reply || payload.run.prompt,
@@ -354,12 +387,17 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
         const rawPatch = obj.patch && typeof obj.patch === 'object' ? (obj.patch as Record<string, unknown>) : null;
         if (!card || !rawPatch) continue;
         const patch: { title?: string; priority?: Priority; tags?: string[]; status?: CardStatus } = {};
-        if (typeof rawPatch.title === 'string' && rawPatch.title.trim()) patch.title = rawPatch.title.trim().slice(0, 200);
+        if (typeof rawPatch.title === 'string' && rawPatch.title.trim())
+          patch.title = rawPatch.title.trim().slice(0, 200);
         if (typeof rawPatch.priority === 'string' && VALID_PRIORITIES.has(rawPatch.priority as Priority)) {
           patch.priority = rawPatch.priority as Priority;
         }
         if (Array.isArray(rawPatch.tags)) {
-          patch.tags = rawPatch.tags.filter((t): t is string => typeof t === 'string').map(t => t.trim().slice(0, 40)).filter(Boolean).slice(0, 20);
+          patch.tags = rawPatch.tags
+            .filter((t): t is string => typeof t === 'string')
+            .map(t => t.trim().slice(0, 40))
+            .filter(Boolean)
+            .slice(0, 20);
         }
         if (typeof rawPatch.status === 'string' && VALID_STATUSES.has(rawPatch.status as CardStatus)) {
           patch.status = rawPatch.status as CardStatus;
@@ -473,9 +511,7 @@ export class AssistantRunner {
     await mkdir(emptyBinDir, { recursive: true, mode: 0o700 });
 
     const workDir =
-      run.options.readWorkspace && project.rootPath && existsSync(project.rootPath)
-        ? project.rootPath
-        : fallbackDir;
+      run.options.readWorkspace && project.rootPath && existsSync(project.rootPath) ? project.rootPath : fallbackDir;
 
     const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type);
     const recordFile = path.join(this.options.recordsDir, `assistant-${run.id}.json`);
@@ -515,7 +551,9 @@ export class AssistantRunner {
     if (res.authFailure) this.options.onAuthChanged?.();
 
     if (res.aborted) {
-      await this.api.reportAssistantRunProgress(run.id, { status: 'cancelled', activityText: '已取消' }).catch(() => {});
+      await this.api
+        .reportAssistantRunProgress(run.id, { status: 'cancelled', activityText: '已取消' })
+        .catch(() => {});
       return;
     }
 
@@ -550,7 +588,9 @@ export class AssistantRunner {
         result: parsed,
       })
       .catch(() => {});
-    this.log(`完成助手任务 ${run.id.slice(0, 8)} (drafts=${parsed.drafts.length}, proposals=${parsed.proposals.length})`);
+    this.log(
+      `完成助手任务 ${run.id.slice(0, 8)} (drafts=${parsed.drafts.length}, proposals=${parsed.proposals.length})`,
+    );
   }
 
   async stop() {

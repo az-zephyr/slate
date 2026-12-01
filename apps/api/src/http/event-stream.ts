@@ -47,7 +47,9 @@ export class BoardEventStreams {
   private write(response: ServerResponse, event: string, data: object) {
     try {
       if (!response.destroyed && response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)) return;
-    } catch { /* disconnect dead stream */ }
+    } catch {
+      /* disconnect dead stream */
+    }
     this.disconnect(response);
   }
 

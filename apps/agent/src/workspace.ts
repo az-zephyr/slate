@@ -1,5 +1,5 @@
-import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { DriverType, Project } from '@slate/contracts';
@@ -27,14 +27,18 @@ async function ensureWorktree(repoDir: string, worktreeDir: string, branch: stri
   try {
     const st = await stat(worktreeDir);
     if (st.isDirectory()) return true;
-  } catch { /* create below */ }
+  } catch {
+    /* create below */
+  }
 
   await mkdir(path.dirname(worktreeDir), { recursive: true });
   try {
     // Reuse branch if it already exists, otherwise create it from HEAD.
     let branchExists = false;
     try {
-      execFileSync('git', ['-C', repoDir, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], {
+        stdio: 'ignore',
+      });
       branchExists = true;
     } catch {
       branchExists = false;

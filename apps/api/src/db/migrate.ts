@@ -1,13 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { config } from '../config.js';
-import { createPool, transaction, type Pool } from './pool.js';
+import { createPool, type Pool, transaction } from './pool.js';
 
 export const migrationNames = ['001_initial', '002_project_assistant', '003_card_decisions'] as const;
 
 export async function migrate(pool: Pool) {
   const migrations = await Promise.all(
-    migrationNames.map(async name => [name, await readFile(new URL(`./${name}.sql`, import.meta.url), 'utf8')] as const),
+    migrationNames.map(
+      async name => [name, await readFile(new URL(`./${name}.sql`, import.meta.url), 'utf8')] as const,
+    ),
   );
   await transaction(pool, async client => {
     client.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -15,7 +17,9 @@ export async function migrate(pool: Pool) {
       applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
     ) STRICT`);
     // Seamlessly recognize existing v2 migration record when upgrading db filename.
-    await client.query(`UPDATE schema_migrations SET name = '001_initial' WHERE name = '001_v2_initial' AND NOT EXISTS (SELECT 1 FROM schema_migrations WHERE name = '001_initial')`);
+    await client.query(
+      `UPDATE schema_migrations SET name = '001_initial' WHERE name = '001_v2_initial' AND NOT EXISTS (SELECT 1 FROM schema_migrations WHERE name = '001_initial')`,
+    );
     for (const [name, sql] of migrations) {
       if ((await client.query('SELECT 1 FROM schema_migrations WHERE name=$1', [name])).rowCount) continue;
       client.exec(sql);

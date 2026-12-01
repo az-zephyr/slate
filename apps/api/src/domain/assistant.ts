@@ -17,7 +17,7 @@ import type {
 } from '@slate/contracts';
 import { assistantRunOptionsSchema } from '@slate/contracts';
 import type { RequestActor } from '../auth/context.js';
-import { transaction, type Client, type Pool } from '../db/pool.js';
+import { type Client, type Pool, transaction } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
 import { listAgents } from './agents.js';
 import { archiveCard, changeCardStatus, createCard, listCards, updateCard } from './cards.js';
@@ -94,7 +94,8 @@ export async function createAssistantRun(
   const options: AssistantRunOptions = assistantRunOptionsSchema.parse(input.options ?? {});
 
   await transaction(pool, async client => {
-    const project = (await client.query<{ id: string }>('SELECT id FROM projects WHERE id = $1', [input.projectId])).rows[0];
+    const project = (await client.query<{ id: string }>('SELECT id FROM projects WHERE id = $1', [input.projectId]))
+      .rows[0];
     if (!project) throw new HttpError(404, '项目不存在');
 
     const agent = (

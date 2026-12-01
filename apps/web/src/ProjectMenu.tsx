@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, FolderGit2, Plus, Settings } from 'lucide-react';
 import type { Project } from '@slate/contracts';
+import { Check, ChevronDown, FolderGit2, Plus, Settings } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 interface ProjectMenuProps {
   projects: Project[];

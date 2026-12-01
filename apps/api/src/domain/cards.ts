@@ -29,8 +29,8 @@ import type {
   RoutingReason,
   StatusChangeResult,
 } from '@slate/contracts';
-import { transaction, type Client, type Pool } from '../db/pool.js';
 import type { RequestActor } from '../auth/context.js';
+import { type Client, type Pool, transaction } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
@@ -123,10 +123,12 @@ async function resolveMentionAgents(client: Client, projectId: string, mentions:
   if (!unique.length) return [];
   const agents: Array<{ id: string; name: string; driver: DriverType }> = [];
   for (const agentId of unique) {
-    const row = (await client.query<{ id: string; name: string; driver: DriverType; project_id: string | null }>(
-      'SELECT id, name, driver, project_id FROM agents WHERE id = $1',
-      [agentId],
-    )).rows[0];
+    const row = (
+      await client.query<{ id: string; name: string; driver: DriverType; project_id: string | null }>(
+        'SELECT id, name, driver, project_id FROM agents WHERE id = $1',
+        [agentId],
+      )
+    ).rows[0];
     if (!row) throw new HttpError(400, `指定的 Agent 不存在：${agentId}`);
     if (row.project_id && row.project_id !== projectId) throw new HttpError(403, `Agent「${row.name}」不属于当前项目`);
     agents.push({ id: row.id, name: row.name, driver: row.driver });
@@ -135,12 +137,14 @@ async function resolveMentionAgents(client: Client, projectId: string, mentions:
 }
 
 async function getProjectDefaultAgent(client: Client, projectId: string) {
-  const row = (await client.query<{ id: string; name: string; driver: DriverType }>(
-    `SELECT a.id, a.name, a.driver
+  const row = (
+    await client.query<{ id: string; name: string; driver: DriverType }>(
+      `SELECT a.id, a.name, a.driver
      FROM projects p JOIN agents a ON a.id = p.default_agent_id
      WHERE p.id = $1 AND a.enabled = 1`,
-    [projectId],
-  )).rows[0];
+      [projectId],
+    )
+  ).rows[0];
   return row ?? null;
 }
 
@@ -153,20 +157,24 @@ async function appendEvent(
   data: Record<string, unknown>,
   publish?: PublishNotification,
 ): Promise<CardEvent> {
-  const seqRow = (await client.query<{ value: string }>(
-    `UPDATE event_counter SET value = value + 1 WHERE id = 1 RETURNING CAST(value AS TEXT) AS value`,
-  )).rows[0]!;
+  const seqRow = (
+    await client.query<{ value: string }>(
+      `UPDATE event_counter SET value = value + 1 WHERE id = 1 RETURNING CAST(value AS TEXT) AS value`,
+    )
+  ).rows[0]!;
   const id = randomUUID();
   await client.query(
     `INSERT INTO card_events(server_seq, id, project_id, card_id, type, actor_kind, actor_id, actor_name, data)
      VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [seqRow.value, id, projectId, cardId, type, actor.kind, actor.id, actor.name, JSON.stringify(data)],
   );
-  const created = (await client.query<EventRow>(
-    `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+  const created = (
+    await client.query<EventRow>(
+      `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
      FROM card_events WHERE id = $1`,
-    [id],
-  )).rows[0]!;
+      [id],
+    )
+  ).rows[0]!;
 
   const targetActorIds = Array.isArray(data.targetActorIds) ? (data.targetActorIds as string[]) : [];
   notifyAfterCommit(client, publish, {
@@ -304,7 +312,7 @@ export async function listCards(
     includeArchived?: boolean;
   } = {},
 ): Promise<CardSummary[]> {
-  const projectId = filters.projectId ?? (actor.kind === 'agent' ? actor.projectId ?? undefined : undefined);
+  const projectId = filters.projectId ?? (actor.kind === 'agent' ? (actor.projectId ?? undefined) : undefined);
   if (projectId) assertAgentProjectAccess(actor, projectId);
 
   const conditions: string[] = [];
@@ -327,7 +335,9 @@ export async function listCards(
     conditions.push(`EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value = ${push(filters.tag.trim())})`);
   }
   if (filters.agentId) {
-    conditions.push(`EXISTS(SELECT 1 FROM card_participants cp WHERE cp.card_id = c.id AND cp.agent_id = ${push(filters.agentId)})`);
+    conditions.push(
+      `EXISTS(SELECT 1 FROM card_participants cp WHERE cp.card_id = c.id AND cp.agent_id = ${push(filters.agentId)})`,
+    );
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -335,94 +345,110 @@ export async function listCards(
     `${CARD_SELECT} ${where} ORDER BY c.position ASC, c.updated_at DESC LIMIT 300`,
     params,
   );
-  const participants = await fetchParticipantsByCards(pool, rows.map(r => r.id));
+  const participants = await fetchParticipantsByCards(
+    pool,
+    rows.map(r => r.id),
+  );
   return rows.map(row => toSummary(row, participants.get(row.id) ?? []));
 }
 
 export async function getCardDetail(pool: Pool, actor: RequestActor, cardId: string): Promise<CardDetail> {
-  return transaction(pool, async client => {
-    const row = await readCardRow(client, cardId);
-    assertAgentProjectAccess(actor, row.project_id);
+  return transaction(
+    pool,
+    async client => {
+      const row = await readCardRow(client, cardId);
+      assertAgentProjectAccess(actor, row.project_id);
 
-    const participantsMap = await fetchParticipantsByCards(client, [cardId]);
-    const participants = participantsMap.get(cardId) ?? [];
+      const participantsMap = await fetchParticipantsByCards(client, [cardId]);
+      const participants = participantsMap.get(cardId) ?? [];
 
-    const childRows = (await client.query<CardRow>(
-      `${CARD_SELECT} WHERE c.parent_id = $1 AND c.archived_at IS NULL ORDER BY c.position ASC, c.created_at ASC`,
-      [cardId],
-    )).rows;
-    const childParticipants = await fetchParticipantsByCards(client, childRows.map(c => c.id));
-    const children = childRows.map(c => toSummary(c, childParticipants.get(c.id) ?? []));
+      const childRows = (
+        await client.query<CardRow>(
+          `${CARD_SELECT} WHERE c.parent_id = $1 AND c.archived_at IS NULL ORDER BY c.position ASC, c.created_at ASC`,
+          [cardId],
+        )
+      ).rows;
+      const childParticipants = await fetchParticipantsByCards(
+        client,
+        childRows.map(c => c.id),
+      );
+      const children = childRows.map(c => toSummary(c, childParticipants.get(c.id) ?? []));
 
-    const rawEvents = (await client.query<EventRow>(
-      `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+      const rawEvents = (
+        await client.query<EventRow>(
+          `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
        FROM card_events WHERE card_id = $1 ORDER BY server_seq ASC`,
-      [cardId],
-    )).rows;
+          [cardId],
+        )
+      ).rows;
 
-    const agentRows = (await client.query<{ id: string; name: string; driver: DriverType }>(
-      'SELECT id, name, driver FROM agents',
-    )).rows;
-    const agentById = new Map(agentRows.map(a => [a.id, a]));
+      const agentRows = (
+        await client.query<{ id: string; name: string; driver: DriverType }>('SELECT id, name, driver FROM agents')
+      ).rows;
+      const agentById = new Map(agentRows.map(a => [a.id, a]));
 
-    const activeLeases = (await client.query<{ agent_id: string; processing_event_id: string | null }>(
-      `SELECT agent_id, processing_event_id FROM card_participants
+      const activeLeases = (
+        await client.query<{ agent_id: string; processing_event_id: string | null }>(
+          `SELECT agent_id, processing_event_id FROM card_participants
        WHERE card_id = $1 AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
-      [cardId],
-    )).rows;
+          [cardId],
+        )
+      ).rows;
 
-    const decoded = rawEvents.map(decodeEvent);
-    for (const ev of decoded) {
-      const targets = Array.isArray(ev.data.targetActorIds) ? (ev.data.targetActorIds as string[]) : [];
-      if (ev.actorKind !== 'human' || !targets.length || ev.type === 'agent_stop_requested') continue;
-      const evSeq = BigInt(ev.serverSeq);
-      const responses: EventTargetResponse[] = targets.map(agentId => {
-        const info = agentById.get(agentId);
-        const isProcessing = activeLeases.some(l => l.agent_id === agentId && (!l.processing_event_id || l.processing_event_id === ev.id));
-        const hasResponded = decoded.some(
-          other => other.actorKind === 'agent' && other.actorId === agentId && BigInt(other.serverSeq) > evSeq,
-        );
-        return {
-          agentId,
-          agentName: info?.name ?? agentId.slice(0, 8),
-          driver: info?.driver,
-          status: isProcessing ? 'processing' : hasResponded ? 'responded' : 'pending',
-        };
-      });
-      ev.responses = responses;
-    }
+      const decoded = rawEvents.map(decodeEvent);
+      for (const ev of decoded) {
+        const targets = Array.isArray(ev.data.targetActorIds) ? (ev.data.targetActorIds as string[]) : [];
+        if (ev.actorKind !== 'human' || !targets.length || ev.type === 'agent_stop_requested') continue;
+        const evSeq = BigInt(ev.serverSeq);
+        const responses: EventTargetResponse[] = targets.map(agentId => {
+          const info = agentById.get(agentId);
+          const isProcessing = activeLeases.some(
+            l => l.agent_id === agentId && (!l.processing_event_id || l.processing_event_id === ev.id),
+          );
+          const hasResponded = decoded.some(
+            other => other.actorKind === 'agent' && other.actorId === agentId && BigInt(other.serverSeq) > evSeq,
+          );
+          return {
+            agentId,
+            agentName: info?.name ?? agentId.slice(0, 8),
+            driver: info?.driver,
+            status: isProcessing ? 'processing' : hasResponded ? 'responded' : 'pending',
+          };
+        });
+        ev.responses = responses;
+      }
 
-    const revisionRows = (await client.query<{
-      id: string;
-      card_id: string;
-      version: number;
-      actor_kind: 'human' | 'agent';
-      actor_id: string;
-      actor_name: string;
-      summary: string;
-      before_snapshot: string;
-      after_snapshot: string;
-      created_at: string;
-    }>(
-      `SELECT * FROM card_revisions WHERE card_id = $1 ORDER BY version DESC LIMIT 50`,
-      [cardId],
-    )).rows;
+      const revisionRows = (
+        await client.query<{
+          id: string;
+          card_id: string;
+          version: number;
+          actor_kind: 'human' | 'agent';
+          actor_id: string;
+          actor_name: string;
+          summary: string;
+          before_snapshot: string;
+          after_snapshot: string;
+          created_at: string;
+        }>(`SELECT * FROM card_revisions WHERE card_id = $1 ORDER BY version DESC LIMIT 50`, [cardId])
+      ).rows;
 
-    const revisions: CardRevision[] = revisionRows.map(r => ({
-      id: r.id,
-      cardId: r.card_id,
-      version: r.version,
-      actorKind: r.actor_kind,
-      actorId: r.actor_id,
-      actorName: r.actor_name,
-      summary: r.summary,
-      beforeSnapshot: JSON.parse(r.before_snapshot) as Record<string, unknown>,
-      afterSnapshot: JSON.parse(r.after_snapshot) as Record<string, unknown>,
-      createdAt: iso(r.created_at),
-    }));
+      const revisions: CardRevision[] = revisionRows.map(r => ({
+        id: r.id,
+        cardId: r.card_id,
+        version: r.version,
+        actorKind: r.actor_kind,
+        actorId: r.actor_id,
+        actorName: r.actor_name,
+        summary: r.summary,
+        beforeSnapshot: JSON.parse(r.before_snapshot) as Record<string, unknown>,
+        afterSnapshot: JSON.parse(r.after_snapshot) as Record<string, unknown>,
+        createdAt: iso(r.created_at),
+      }));
 
-    const decisionRows = (await client.query<DecisionRow>(
-      `SELECT d.id, d.card_id, d.agent_id, a.name AS agent_name, a.driver,
+      const decisionRows = (
+        await client.query<DecisionRow>(
+          `SELECT d.id, d.card_id, d.agent_id, a.name AS agent_name, a.driver,
               d.question, d.context, d.options, d.status,
               d.selected_option_id, d.selected_option_label, d.response_note,
               d.created_at, d.resolved_at
@@ -431,24 +457,27 @@ export async function getCardDetail(pool: Pool, actor: RequestActor, cardId: str
        WHERE d.card_id = $1
        ORDER BY CASE WHEN d.status = 'pending' THEN 0 ELSE 1 END ASC, d.created_at DESC
        LIMIT 30`,
-      [cardId],
-    )).rows;
-    const decisions = decisionRows.map(mapDecision);
+          [cardId],
+        )
+      ).rows;
+      const decisions = decisionRows.map(mapDecision);
 
-    return {
-      ...toSummary(row, participants),
-      body: row.body,
-      checklist: JSON.parse(row.checklist) as ChecklistItem[],
-      outputs: JSON.parse(row.outputs) as CardOutput[],
-      decisions,
-      children,
-      events: decoded,
-      revisions,
-      createdByKind: row.created_by_kind,
-      createdById: row.created_by_id,
-      createdByName: row.created_by_name,
-    };
-  }, { readOnly: true });
+      return {
+        ...toSummary(row, participants),
+        body: row.body,
+        checklist: JSON.parse(row.checklist) as ChecklistItem[],
+        outputs: JSON.parse(row.outputs) as CardOutput[],
+        decisions,
+        children,
+        events: decoded,
+        revisions,
+        createdByKind: row.created_by_kind,
+        createdById: row.created_by_id,
+        createdByName: row.created_by_name,
+      };
+    },
+    { readOnly: true },
+  );
 }
 
 export async function createCard(
@@ -464,18 +493,23 @@ export async function createCard(
 
   const cardId = randomUUID();
   await transaction(pool, async client => {
-    const project = (await client.query<{ id: string }>('SELECT id FROM projects WHERE id = $1', [input.projectId])).rows[0];
+    const project = (await client.query<{ id: string }>('SELECT id FROM projects WHERE id = $1', [input.projectId]))
+      .rows[0];
     if (!project) throw new HttpError(404, '项目不存在');
     if (input.parentId) {
-      const parent = (await client.query<{ project_id: string }>('SELECT project_id FROM cards WHERE id = $1', [input.parentId])).rows[0];
+      const parent = (
+        await client.query<{ project_id: string }>('SELECT project_id FROM cards WHERE id = $1', [input.parentId])
+      ).rows[0];
       if (!parent) throw new HttpError(404, '父卡片不存在');
       if (parent.project_id !== input.projectId) throw new HttpError(400, '父卡片必须属于同一项目');
     }
 
-    const posRow = (await client.query<{ next_pos: number }>(
-      `SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM cards WHERE project_id = $1 AND status = $2 AND archived_at IS NULL`,
-      [input.projectId, input.status],
-    )).rows[0]!;
+    const posRow = (
+      await client.query<{ next_pos: number }>(
+        `SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM cards WHERE project_id = $1 AND status = $2 AND archived_at IS NULL`,
+        [input.projectId, input.status],
+      )
+    ).rows[0]!;
 
     const completedAt = input.status === 'done' ? new Date() : null;
     await client.query(
@@ -560,8 +594,22 @@ async function touchParticipant(
 
 function summarizeChanges(
   changedFields: string[],
-  before: { title: string; body: string; priority: Priority; tags: string[]; checklist: ChecklistItem[]; parentId: string | null },
-  after: { title: string; body: string; priority: Priority; tags: string[]; checklist: ChecklistItem[]; parentId: string | null },
+  before: {
+    title: string;
+    body: string;
+    priority: Priority;
+    tags: string[];
+    checklist: ChecklistItem[];
+    parentId: string | null;
+  },
+  after: {
+    title: string;
+    body: string;
+    priority: Priority;
+    tags: string[];
+    checklist: ChecklistItem[];
+    parentId: string | null;
+  },
   customSummary?: string,
 ) {
   if (customSummary?.trim()) return customSummary.trim();
@@ -644,7 +692,9 @@ export async function updateCard(
 
     if (nextParentId === cardId) throw new HttpError(400, '不能将卡片设为自己的父卡片');
     if (nextParentId) {
-      const parent = (await client.query<{ project_id: string }>('SELECT project_id FROM cards WHERE id = $1', [nextParentId])).rows[0];
+      const parent = (
+        await client.query<{ project_id: string }>('SELECT project_id FROM cards WHERE id = $1', [nextParentId])
+      ).rows[0];
       if (!parent || parent.project_id !== current.project_id) throw new HttpError(400, '父卡片无效或不属于同一项目');
     }
 
@@ -662,7 +712,8 @@ export async function updateCard(
     if (afterSnapshot.body !== beforeSnapshot.body) changedFields.push('body');
     if (afterSnapshot.priority !== beforeSnapshot.priority) changedFields.push('priority');
     if (JSON.stringify(afterSnapshot.tags) !== JSON.stringify(beforeSnapshot.tags)) changedFields.push('tags');
-    if (JSON.stringify(afterSnapshot.checklist) !== JSON.stringify(beforeSnapshot.checklist)) changedFields.push('checklist');
+    if (JSON.stringify(afterSnapshot.checklist) !== JSON.stringify(beforeSnapshot.checklist))
+      changedFields.push('checklist');
     if (afterSnapshot.parentId !== beforeSnapshot.parentId) changedFields.push('parentId');
 
     const nextVersion = changedFields.length > 0 ? current.version + 1 : current.version;
@@ -713,7 +764,12 @@ export async function updateCard(
         publish,
       );
     } else {
-      notifyAfterCommit(client, publish, { type: 'board_updated', projectId: current.project_id, cardId, reason: 'reordered' });
+      notifyAfterCommit(client, publish, {
+        type: 'board_updated',
+        projectId: current.project_id,
+        cardId,
+        reason: 'reordered',
+      });
     }
   });
 
@@ -746,12 +802,14 @@ export async function changeCardStatus(
 
     // Idempotent & self-aware conflict response when card is already in target status.
     if (current.status === input.status && input.position === undefined) {
-      const lastStatusEv = (await client.query<EventRow>(
-        `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+      const lastStatusEv = (
+        await client.query<EventRow>(
+          `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
          FROM card_events WHERE card_id = $1 AND type = 'status_changed'
          ORDER BY server_seq DESC LIMIT 1`,
-        [cardId],
-      )).rows[0];
+          [cardId],
+        )
+      ).rows[0];
       const lastData = lastStatusEv ? (JSON.parse(lastStatusEv.data) as Record<string, unknown>) : null;
       const lastBy = lastStatusEv?.actor_name ?? current.created_by_name;
       return {
@@ -774,10 +832,12 @@ export async function changeCardStatus(
 
     let nextPos = input.position;
     if (nextPos === undefined) {
-      nextPos = (await client.query<{ next_pos: number }>(
-        `SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM cards WHERE project_id = $1 AND status = $2 AND archived_at IS NULL`,
-        [current.project_id, input.status],
-      )).rows[0]!.next_pos;
+      nextPos = (
+        await client.query<{ next_pos: number }>(
+          `SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM cards WHERE project_id = $1 AND status = $2 AND archived_at IS NULL`,
+          [current.project_id, input.status],
+        )
+      ).rows[0]!.next_pos;
     }
 
     const completedAt = input.status === 'done' ? new Date() : null;
@@ -812,7 +872,12 @@ export async function changeCardStatus(
         publish,
       );
     } else {
-      notifyAfterCommit(client, publish, { type: 'board_updated', projectId: current.project_id, cardId, reason: 'reordered' });
+      notifyAfterCommit(client, publish, {
+        type: 'board_updated',
+        projectId: current.project_id,
+        cardId,
+        reason: 'reordered',
+      });
     }
 
     const updatedRow = await readCardRow(client, cardId);
@@ -883,7 +948,15 @@ export async function createCardDecision(
     await client.query(
       `INSERT INTO card_decisions(id, project_id, card_id, agent_id, question, context, options, status)
        VALUES($1, $2, $3, $4, $5, $6, $7, 'pending')`,
-      [decisionId, current.project_id, cardId, actor.id, input.question, input.context ?? null, JSON.stringify(options)],
+      [
+        decisionId,
+        current.project_id,
+        cardId,
+        actor.id,
+        input.question,
+        input.context ?? null,
+        JSON.stringify(options),
+      ],
     );
 
     await touchParticipant(client, cardId, actor.id, 'paused', '等待你确认决策');
@@ -909,15 +982,17 @@ export async function createCardDecision(
     );
   });
 
-  const row = (await pool.query<DecisionRow>(
-    `SELECT d.id, d.card_id, d.agent_id, a.name AS agent_name, a.driver,
+  const row = (
+    await pool.query<DecisionRow>(
+      `SELECT d.id, d.card_id, d.agent_id, a.name AS agent_name, a.driver,
             d.question, d.context, d.options, d.status,
             d.selected_option_id, d.selected_option_label, d.response_note,
             d.created_at, d.resolved_at
      FROM card_decisions d JOIN agents a ON a.id = d.agent_id
      WHERE d.id = $1`,
-    [decisionId],
-  )).rows[0]!;
+      [decisionId],
+    )
+  ).rows[0]!;
   return mapDecision(row);
 }
 
@@ -931,15 +1006,17 @@ export async function resolveCardDecision(
 ): Promise<{ decision: CardDecision; event: CardEvent }> {
   return transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
-    const row = (await client.query<DecisionRow>(
-      `SELECT d.id, d.card_id, d.agent_id, a.name AS agent_name, a.driver,
+    const row = (
+      await client.query<DecisionRow>(
+        `SELECT d.id, d.card_id, d.agent_id, a.name AS agent_name, a.driver,
               d.question, d.context, d.options, d.status,
               d.selected_option_id, d.selected_option_label, d.response_note,
               d.created_at, d.resolved_at
        FROM card_decisions d JOIN agents a ON a.id = d.agent_id
        WHERE d.id = $1 AND d.card_id = $2`,
-      [decisionId, cardId],
-    )).rows[0];
+        [decisionId, cardId],
+      )
+    ).rows[0];
     if (!row) throw new HttpError(404, '待确认决策不存在');
     if (row.status !== 'pending') throw new HttpError(409, '该决策已处理');
 
@@ -988,15 +1065,17 @@ export async function resolveCardDecision(
       publish,
     );
 
-    const updated = (await client.query<DecisionRow>(
-      `SELECT d.id, d.card_id, d.agent_id, a.name AS agent_name, a.driver,
+    const updated = (
+      await client.query<DecisionRow>(
+        `SELECT d.id, d.card_id, d.agent_id, a.name AS agent_name, a.driver,
               d.question, d.context, d.options, d.status,
               d.selected_option_id, d.selected_option_label, d.response_note,
               d.created_at, d.resolved_at
        FROM card_decisions d JOIN agents a ON a.id = d.agent_id
        WHERE d.id = $1`,
-      [decisionId],
-    )).rows[0]!;
+        [decisionId],
+      )
+    ).rows[0]!;
 
     return { decision: mapDecision(updated), event };
   });
@@ -1018,7 +1097,12 @@ export async function dismissCardDecision(
       [decisionId, cardId],
     );
     if (!res.rowCount) throw new HttpError(404, '待确认决策不存在或已处理');
-    notifyAfterCommit(client, publish, { type: 'board_updated', projectId: current.project_id, cardId, reason: 'decision_dismissed' });
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: current.project_id,
+      cardId,
+      reason: 'decision_dismissed',
+    });
   });
   return { ok: true as const };
 }
@@ -1030,7 +1114,12 @@ export async function archiveCard(pool: Pool, cardId: string, archived: boolean,
       `UPDATE cards SET archived_at = $2, updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`,
       [cardId, archived ? new Date() : null],
     );
-    notifyAfterCommit(client, publish, { type: 'board_updated', projectId: current.project_id, cardId, reason: archived ? 'archived' : 'unarchived' });
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: current.project_id,
+      cardId,
+      reason: archived ? 'archived' : 'unarchived',
+    });
   });
   return { ok: true as const };
 }
@@ -1039,7 +1128,12 @@ export async function deleteCard(pool: Pool, cardId: string, publish?: PublishNo
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
     await client.query('DELETE FROM cards WHERE id = $1', [cardId]);
-    notifyAfterCommit(client, publish, { type: 'board_updated', projectId: current.project_id, cardId, reason: 'deleted' });
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: current.project_id,
+      cardId,
+      reason: 'deleted',
+    });
   });
   return { ok: true as const };
 }
@@ -1057,10 +1151,12 @@ export async function addComment(
 
     let replyEvent: { id: string; actor_kind: 'human' | 'agent'; actor_id: string } | undefined;
     if (input.replyTo) {
-      replyEvent = (await client.query<{ id: string; actor_kind: 'human' | 'agent'; actor_id: string }>(
-        'SELECT id, actor_kind, actor_id FROM card_events WHERE card_id = $1 AND id = $2',
-        [cardId, input.replyTo],
-      )).rows[0];
+      replyEvent = (
+        await client.query<{ id: string; actor_kind: 'human' | 'agent'; actor_id: string }>(
+          'SELECT id, actor_kind, actor_id FROM card_events WHERE card_id = $1 AND id = $2',
+          [cardId, input.replyTo],
+        )
+      ).rows[0];
       if (!replyEvent) throw new HttpError(400, '回复的目标事件不存在');
     }
 
@@ -1079,11 +1175,13 @@ export async function addComment(
         targetActorIds = [replyEvent.actor_id];
         routingReason = 'reply';
       } else {
-        const participants = (await client.query<{ agent_id: string }>(
-          `SELECT cp.agent_id FROM card_participants cp JOIN agents a ON a.id = cp.agent_id
+        const participants = (
+          await client.query<{ agent_id: string }>(
+            `SELECT cp.agent_id FROM card_participants cp JOIN agents a ON a.id = cp.agent_id
            WHERE cp.card_id = $1 AND a.enabled = 1`,
-          [cardId],
-        )).rows;
+            [cardId],
+          )
+        ).rows;
         if (participants.length === 1) {
           targetActorIds = [participants[0]!.agent_id];
           routingReason = 'sole_participant';
@@ -1099,7 +1197,9 @@ export async function addComment(
       await touchParticipant(client, cardId, actor.id, undefined, bodyPreview(input.text));
     }
 
-    await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [cardId]);
+    await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
+      cardId,
+    ]);
 
     return appendEvent(
       client,
@@ -1130,7 +1230,9 @@ export async function stopCardAgent(
 ) {
   return transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
-    const agent = (await client.query<{ id: string; name: string }>('SELECT id, name FROM agents WHERE id = $1', [agentId])).rows[0];
+    const agent = (
+      await client.query<{ id: string; name: string }>('SELECT id, name FROM agents WHERE id = $1', [agentId])
+    ).rows[0];
     if (!agent) throw new HttpError(404, 'Agent 不存在');
 
     await client.query(
@@ -1179,7 +1281,12 @@ export async function reportProcessing(
          updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
       [cardId, actor.id, input.activityText, input.workDir ?? null, input.branch ?? null, input.eventId ?? null],
     );
-    notifyAfterCommit(client, publish, { type: 'board_updated', projectId: current.project_id, cardId, reason: 'processing' });
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: current.project_id,
+      cardId,
+      reason: 'processing',
+    });
   });
   return { ok: true as const };
 }
@@ -1202,7 +1309,12 @@ export async function clearProcessing(
        WHERE card_id = $1 AND agent_id = $2`,
       [cardId, actor.id],
     );
-    notifyAfterCommit(client, publish, { type: 'board_updated', projectId: current.project_id, cardId, reason: 'processing_clear' });
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: current.project_id,
+      cardId,
+      reason: 'processing_clear',
+    });
   });
   return { ok: true as const };
 }
@@ -1212,7 +1324,7 @@ export async function listEvents(
   actor: RequestActor,
   options: { cursor: string; limit: number; projectId?: string; cardId?: string },
 ): Promise<EventPage> {
-  const projectId = options.projectId ?? (actor.kind === 'agent' ? actor.projectId ?? undefined : undefined);
+  const projectId = options.projectId ?? (actor.kind === 'agent' ? (actor.projectId ?? undefined) : undefined);
   if (projectId) assertAgentProjectAccess(actor, projectId);
 
   const conditions = ['server_seq > $1'];
@@ -1225,11 +1337,13 @@ export async function listEvents(
   if (options.cardId) conditions.push(`card_id = ${push(options.cardId)}`);
   const limitParam = push(options.limit + 1);
 
-  const rows = (await pool.query<EventRow>(
-    `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+  const rows = (
+    await pool.query<EventRow>(
+      `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
      FROM card_events WHERE ${conditions.join(' AND ')} ORDER BY server_seq ASC LIMIT ${limitParam}`,
-    params,
-  )).rows.map(decodeEvent);
+      params,
+    )
+  ).rows.map(decodeEvent);
 
   const page = rows.slice(0, options.limit);
   return {
@@ -1251,13 +1365,17 @@ export async function previewOutputFile(
   if (!output) throw new HttpError(404, '产出记录不存在');
   if (!output.path) throw new HttpError(400, '该产出没有关联本地文件路径');
 
-  const proj = (await pool.query<{ root_path: string }>('SELECT root_path FROM projects WHERE id = $1', [row.project_id])).rows[0];
+  const proj = (
+    await pool.query<{ root_path: string }>('SELECT root_path FROM projects WHERE id = $1', [row.project_id])
+  ).rows[0];
   const allowedRoots: string[] = [];
   for (const candidate of [proj?.root_path, sandboxRoot]) {
     if (!candidate?.trim()) continue;
     try {
       allowedRoots.push(await realpath(path.resolve(candidate)));
-    } catch { /* directory may not exist yet */ }
+    } catch {
+      /* directory may not exist yet */
+    }
   }
 
   const baseDir = proj?.root_path?.trim() ? path.resolve(proj.root_path) : path.resolve(sandboxRoot);

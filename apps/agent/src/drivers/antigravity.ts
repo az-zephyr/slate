@@ -4,7 +4,15 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
-import { baseEnv, detectAuthFailure, findExecutable, type AuthCheckResult, type CliDriver, type DriverRunOptions, type DriverRunResult } from './types.js';
+import {
+  type AuthCheckResult,
+  baseEnv,
+  type CliDriver,
+  type DriverRunOptions,
+  type DriverRunResult,
+  detectAuthFailure,
+  findExecutable,
+} from './types.js';
 
 export function agyArgs(sessionId?: string) {
   const args = ['-p', '--output-format', 'stream-json', '--mode', 'auto'];
@@ -25,7 +33,9 @@ export function createAntigravityDriver(): CliDriver {
     ]) {
       try {
         max = Math.max(max, statSync(p).mtimeMs);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
     return max;
   };
@@ -94,9 +104,13 @@ export function createAntigravityDriver(): CliDriver {
           if (closed || result.aborted) return;
           result.aborted = true;
           if (!child.pid) return;
-          try { process.kill(-child.pid, 'SIGTERM'); } catch {}
+          try {
+            process.kill(-child.pid, 'SIGTERM');
+          } catch {}
           killTimer = setTimeout(() => {
-            try { process.kill(-child.pid!, 'SIGKILL'); } catch {}
+            try {
+              process.kill(-child.pid!, 'SIGKILL');
+            } catch {}
           }, 3_000);
         };
 
@@ -124,7 +138,11 @@ export function createAntigravityDriver(): CliDriver {
               options.onActivity?.(ev.text.replace(/\s+/g, ' ').slice(0, 120));
             } else if (ev.type === 'assistant') {
               const msg = ev.message as { content?: Array<{ type?: string; text?: string }> } | undefined;
-              const texts = msg?.content?.filter(c => c.type === 'text' && typeof c.text === 'string').map(c => c.text!).join('\n').trim();
+              const texts = msg?.content
+                ?.filter(c => c.type === 'text' && typeof c.text === 'string')
+                .map(c => c.text!)
+                .join('\n')
+                .trim();
               if (texts) {
                 result.finalOutput = texts;
                 options.onActivity?.(texts.replace(/\s+/g, ' ').slice(0, 120));
@@ -132,14 +150,15 @@ export function createAntigravityDriver(): CliDriver {
             } else if (ev.type === 'tool_use' && typeof ev.name === 'string') {
               options.onActivity?.(`调用工具：${ev.name}`);
             }
-          } catch { /* ignore non-json */ }
+          } catch {
+            /* ignore non-json */
+          }
         };
 
         options.signal.addEventListener('abort', stop, { once: true });
         child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
           buf += chunk;
-          let idx: number;
-          while ((idx = buf.indexOf('\n')) >= 0) {
+          for (let idx = buf.indexOf('\n'); idx >= 0; idx = buf.indexOf('\n')) {
             handleLine(buf.slice(0, idx));
             buf = buf.slice(idx + 1);
           }
@@ -148,7 +167,9 @@ export function createAntigravityDriver(): CliDriver {
         child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
           stderr = (stderr + chunk).slice(-8192);
         });
-        child.once('error', () => { spawnFailed = true; });
+        child.once('error', () => {
+          spawnFailed = true;
+        });
         child.once('close', (code, sig) => {
           if (buf.trim()) handleLine(buf);
           closed = true;
@@ -164,7 +185,12 @@ export function createAntigravityDriver(): CliDriver {
             if (!result.completed && code === 0 && !result.aborted) result.completed = true;
             if (result.completed && code === 0) runtimeAuthFailure = null;
           }
-          if (options.sessionId && !result.completed && !result.authFailure && /conversation|resume|not found/i.test(stderr)) {
+          if (
+            options.sessionId &&
+            !result.completed &&
+            !result.authFailure &&
+            /conversation|resume|not found/i.test(stderr)
+          ) {
             result.resumeUnavailable = true;
           }
           clearTimeout(killTimer);
@@ -176,7 +202,9 @@ export function createAntigravityDriver(): CliDriver {
         child.stdin.end(options.prompt);
       });
 
-      try { await sessionSave; } finally {
+      try {
+        await sessionSave;
+      } finally {
         await atomicJson(options.recordFile, { ...result, args, startedAt, finishedAt: new Date().toISOString() });
       }
       return result;

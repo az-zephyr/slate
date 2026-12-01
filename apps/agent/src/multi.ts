@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
-import { driverTypeSchema, type DriverType } from '@slate/contracts';
-import { detectInstalledDrivers } from './drivers/index.js';
+import { type DriverType, driverTypeSchema } from '@slate/contracts';
 import { runAgentProcess } from './cli.js';
+import { detectInstalledDrivers } from './drivers/index.js';
 
 const rawArgs = process.argv.slice(2);
 const cleanArgs = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
@@ -25,7 +25,8 @@ const requested: DriverType[] = values.drivers
   : detectInstalledDrivers();
 
 if (!requested.length) {
-  const msg = '本机暂未检测到已安装的 codex / claude / agy CLI，已跳过自动接入（后续安装后重启或运行 pnpm start:agents 即可）。';
+  const msg =
+    '本机暂未检测到已安装的 codex / claude / agy CLI，已跳过自动接入（后续安装后重启或运行 pnpm start:agents 即可）。';
   if (values.optional) {
     console.log(msg);
     process.exit(0);

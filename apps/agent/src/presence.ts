@@ -33,7 +33,12 @@ export class AgentPresenceReporter {
   constructor(
     private readonly api: Pick<BoardApi, 'presence' | 'loginProgress'>,
     private readonly driver: CliDriver,
-    private readonly loop: { state: { cursor: string }; readonly busy: boolean; loginBlocked: boolean; onIdle?: () => void },
+    private readonly loop: {
+      state: { cursor: string };
+      readonly busy: boolean;
+      loginBlocked: boolean;
+      onIdle?: () => void;
+    },
     private readonly log: (msg: string) => void = () => {},
   ) {}
 
@@ -85,7 +90,10 @@ export class AgentPresenceReporter {
   }
 
   private acceptLogin(req: PendingLogin | null) {
-    if (this.activeLogin && (!req || req.id !== this.activeLogin.id || !['pending', 'starting', 'waiting_user'].includes(req.status))) {
+    if (
+      this.activeLogin &&
+      (!req || req.id !== this.activeLogin.id || !['pending', 'starting', 'waiting_user'].includes(req.status))
+    ) {
       this.activeLogin.controller.abort();
     }
     if (!req || req.status !== 'pending' || this.activeLogin || this.handled.has(req.id)) return;
@@ -116,7 +124,10 @@ export class AgentPresenceReporter {
     let output = '';
     let waiting: Promise<unknown> | undefined;
     try {
-      await progress({ status: 'starting', message: this.loop.busy ? '等待当前任务结束后启动登录' : '正在本机启动设备授权登录' });
+      await progress({
+        status: 'starting',
+        message: this.loop.busy ? '等待当前任务结束后启动登录' : '正在本机启动设备授权登录',
+      });
       while (this.loop.busy && !stopped.aborted) await delay(250, stopped);
       if (stopped.aborted) return;
       const result = await this.driver.startDeviceLogin!(stopped, chunk => {

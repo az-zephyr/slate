@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { config } from '../config.js';
-import { createPool, transaction, type Pool } from './pool.js';
 import { migrate } from './migrate.js';
+import { createPool, type Pool, transaction } from './pool.js';
 
 export async function seed(pool: Pool) {
   await migrate(pool);
@@ -31,11 +31,24 @@ export async function seed(pool: Pool) {
         ]),
       ],
     );
-    const seq = (await client.query<{ value: number }>('UPDATE event_counter SET value = value + 1 WHERE id = 1 RETURNING value')).rows[0]!.value;
+    const seq = (
+      await client.query<{ value: number }>('UPDATE event_counter SET value = value + 1 WHERE id = 1 RETURNING value')
+    ).rows[0]!.value;
     await client.query(
       `INSERT INTO card_events(server_seq, id, project_id, card_id, type, actor_kind, actor_id, actor_name, data)
        VALUES($1, $2, $3, $4, 'card_created', 'human', 'local-user', '我', $5)`,
-      [seq, randomUUID(), projectId, cardId, JSON.stringify({ title: '欢迎使用 Slate：在卡片里直接 @Agent 协同干活', mentions: [], targetActorIds: [], routingReason: 'none' })],
+      [
+        seq,
+        randomUUID(),
+        projectId,
+        cardId,
+        JSON.stringify({
+          title: '欢迎使用 Slate：在卡片里直接 @Agent 协同干活',
+          mentions: [],
+          targetActorIds: [],
+          routingReason: 'none',
+        }),
+      ],
     );
   });
 }

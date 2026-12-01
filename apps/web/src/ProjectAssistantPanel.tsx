@@ -1,21 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
 import {
-  cardStatusLabels,
-  driverLabels,
   type AgentInfo,
   type AssistantPreset,
   type AssistantProposalAction,
+  cardStatusLabels,
+  driverLabels,
   type Project,
   type ProjectAssistantRun,
 } from '@slate/contracts';
+import { CheckCircle2, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Select } from './Select';
 
 const QUICK_PRESETS: { id: AssistantPreset; label: string; prompt: string }[] = [
-  { id: 'focus', label: '今日聚焦', prompt: '结合当前所有未完成卡片，挑出今天最该先处理的 3 张卡片（优先待验收和阻塞项），说明理由。' },
-  { id: 'risk', label: '风险与阻塞', prompt: '扫描当前看板中的风险、卡住较久的进行中任务或异常项，如有需要调整优先级或拆分补救请给出提案。' },
-  { id: 'cleanup', label: '去重与清理', prompt: '检查看板上有没有重复卡片、已完成很久待归档的卡片或空壳待办，把建议归档/整理的项列成待确认清单。' },
+  {
+    id: 'focus',
+    label: '今日聚焦',
+    prompt: '结合当前所有未完成卡片，挑出今天最该先处理的 3 张卡片（优先待验收和阻塞项），说明理由。',
+  },
+  {
+    id: 'risk',
+    label: '风险与阻塞',
+    prompt: '扫描当前看板中的风险、卡住较久的进行中任务或异常项，如有需要调整优先级或拆分补救请给出提案。',
+  },
+  {
+    id: 'cleanup',
+    label: '去重与清理',
+    prompt: '检查看板上有没有重复卡片、已完成很久待归档的卡片或空壳待办，把建议归档/整理的项列成待确认清单。',
+  },
   { id: 'summary', label: '进展汇总', prompt: '按已完成、待验收、进行中、待办汇总当前项目阶段进展与下一步重点。' },
 ];
 
@@ -246,13 +258,7 @@ export function ProjectAssistantPanel({
           >
             <RotateCcw size={14} />
           </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title="收起助手 (⌘K)"
-            aria-label="收起助手"
-            onClick={onClose}
-          >
+          <button type="button" className="icon-btn" title="收起助手 (⌘K)" aria-label="收起助手" onClick={onClose}>
             <X size={15} />
           </button>
         </div>
@@ -279,16 +285,15 @@ export function ProjectAssistantPanel({
           <div className="assistant-empty">
             <p className="assistant-empty-title">跨卡分析与批量整理</p>
             <p className="assistant-empty-desc">
-              点上方快捷芯片一键盘点看板，或直接粘贴会议纪要 / 需求文档让我拆出多张卡片提案。只读分析自由做，写操作都会先给你勾选确认。
+              点上方快捷芯片一键盘点看板，或直接粘贴会议纪要 /
+              需求文档让我拆出多张卡片提案。只读分析自由做，写操作都会先给你勾选确认。
             </p>
           </div>
         ) : (
           runs.map(run => {
             const proposals = run.result?.proposals ?? [];
             const checkMap = checkedByRun[run.id] ?? {};
-            const pendingCount = proposals.filter(
-              p => checkMap[p.id] && !run.appliedActionIds.includes(p.id),
-            ).length;
+            const pendingCount = proposals.filter(p => checkMap[p.id] && !run.appliedActionIds.includes(p.id)).length;
             const allApplied = proposals.length > 0 && proposals.every(p => run.appliedActionIds.includes(p.id));
 
             return (
@@ -299,11 +304,7 @@ export function ProjectAssistantPanel({
                   <div className="msg-running">
                     <span className="pulse-dot" />
                     <span className="msg-running-text">{run.activityText || `${run.agentName} 正在分析…`}</span>
-                    <button
-                      type="button"
-                      className="btn ghost xs"
-                      onClick={() => void cancelRun(run.id)}
-                    >
+                    <button type="button" className="btn ghost xs" onClick={() => void cancelRun(run.id)}>
                       <Square size={11} /> 停止
                     </button>
                   </div>

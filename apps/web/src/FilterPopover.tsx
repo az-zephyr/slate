@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type AgentInfo, driverLabels } from '@slate/contracts';
 import { Archive, SlidersHorizontal } from 'lucide-react';
-import { driverLabels, type AgentInfo } from '@slate/contracts';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Select } from './Select';
 
 interface FilterPopoverProps {
@@ -26,7 +26,7 @@ export function FilterPopover({
   const panelRef = useRef<HTMLDivElement>(null);
 
   const selectedAgent = useMemo(
-    () => (filterAgentId ? agents.find(a => a.id === filterAgentId) ?? null : null),
+    () => (filterAgentId ? (agents.find(a => a.id === filterAgentId) ?? null) : null),
     [agents, filterAgentId],
   );
 

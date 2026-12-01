@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { repositoryRoot } from '../src/config.js';
-import { createPool } from '../src/db/pool.js';
 import { migrate } from '../src/db/migrate.js';
+import { createPool } from '../src/db/pool.js';
 
 export function e2eDatabase() {
   const path = process.env.SLATE_E2E_DATABASE_PATH;

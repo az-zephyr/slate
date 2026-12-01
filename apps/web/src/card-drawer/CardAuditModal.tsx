@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CardEvent,
+  type CardRevision,
+  type CardStatus,
+  type ChecklistItem,
+  cardStatusLabels,
+  type Priority,
+  priorityLabels,
+} from '@slate/contracts';
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -13,15 +21,7 @@ import {
   StopCircle,
   X,
 } from 'lucide-react';
-import {
-  cardStatusLabels,
-  priorityLabels,
-  type CardEvent,
-  type CardRevision,
-  type CardStatus,
-  type ChecklistItem,
-  type Priority,
-} from '@slate/contracts';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatEventTime } from './utils';
 
 function AuditIcon({ type }: { type: CardEvent['type'] }) {
@@ -79,12 +79,20 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
       setCopiedRevId(rev.id);
       window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopiedRevId(prev => (prev === rev.id ? null : prev)), 1800);
-    } catch { /* ignore clipboard failure */ }
+    } catch {
+      /* ignore clipboard failure */
+    }
   }
 
   return (
     <div className="audit-modal-overlay" onClick={onClose}>
-      <div className="audit-modal" role="dialog" aria-modal="true" aria-label="只读审计记录" onClick={e => e.stopPropagation()}>
+      <div
+        className="audit-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="只读审计记录"
+        onClick={e => e.stopPropagation()}
+      >
         <header className="audit-modal-head">
           <div className="drawer-header-title">
             <History size={16} />
@@ -179,7 +187,15 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
                             data-tooltip="复制修改前的内容以便手动编辑复用"
                             onClick={() => void copyOldContent(rev, changedFields)}
                           >
-                            {copiedRevId === rev.id ? <><Check size={11} /> 已复制旧版</> : <><Copy size={11} /> 复制旧版</>}
+                            {copiedRevId === rev.id ? (
+                              <>
+                                <Check size={11} /> 已复制旧版
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={11} /> 复制旧版
+                              </>
+                            )}
                           </button>
                         </div>
                         <div className="audit-diff-grid">

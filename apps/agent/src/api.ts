@@ -19,7 +19,10 @@ export type StreamFrame = { event: string; data: string };
 
 export class BoardApi {
   readonly base: string;
-  constructor(private readonly cred: Credential, private readonly fetcher: typeof fetch = fetch) {
+  constructor(
+    private readonly cred: Credential,
+    private readonly fetcher: typeof fetch = fetch,
+  ) {
     this.base = cred.apiBase;
   }
 
@@ -142,8 +145,7 @@ export class BoardApi {
           res.setEncoding('utf8');
           res.on('data', chunk => {
             buf += chunk;
-            let idx: number;
-            while ((idx = buf.indexOf('\n\n')) >= 0) {
+            for (let idx = buf.indexOf('\n\n'); idx >= 0; idx = buf.indexOf('\n\n')) {
               const block = buf.slice(0, idx);
               buf = buf.slice(idx + 2);
               let event = 'message';

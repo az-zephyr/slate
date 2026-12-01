@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { type AgentInfo, type DriverType, driverLabels, type Project } from '@slate/contracts';
 import { Bot, KeyRound, Pause, Play, Plus, Star, Trash2, X } from 'lucide-react';
-import { driverLabels, type AgentInfo, type DriverType, type Project } from '@slate/contracts';
+import { type FormEvent, useState } from 'react';
 import { api } from './api';
 import { Select } from './Select';
 
@@ -118,7 +118,10 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
     setPending(true);
     setError('');
     try {
-      await api(`/agents/${agent.id}/login/${agent.loginRequest.id}/cancel`, { method: 'POST', body: JSON.stringify({}) });
+      await api(`/agents/${agent.id}/login/${agent.loginRequest.id}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : '取消失败');
@@ -129,7 +132,13 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
 
   return (
     <div className="drawer-overlay" onClick={onClose}>
-      <aside className="drawer-panel narrow" role="dialog" aria-modal="true" aria-label="本机 CLI Agent 管理" onClick={e => e.stopPropagation()}>
+      <aside
+        className="drawer-panel narrow"
+        role="dialog"
+        aria-modal="true"
+        aria-label="本机 CLI Agent 管理"
+        onClick={e => e.stopPropagation()}
+      >
         <header className="drawer-header">
           <div className="drawer-header-title">
             <Bot size={17} />
@@ -145,7 +154,13 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
             >
               <Plus size={14} /> 注册
             </button>
-            <button type="button" className="icon-btn has-tooltip tooltip-right" data-tooltip="关闭" onClick={onClose} aria-label="关闭">
+            <button
+              type="button"
+              className="icon-btn has-tooltip tooltip-right"
+              data-tooltip="关闭"
+              onClick={onClose}
+              aria-label="关闭"
+            >
               <X size={16} />
             </button>
           </div>
@@ -157,7 +172,9 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
           {newlyCreated && (
             <div className="banner info">
               已注册「{newlyCreated.name}」，终端运行：
-              <code>pnpm start:agent --driver {newlyCreated.driver} --name "{newlyCreated.name}"</code>
+              <code>
+                pnpm start:agent --driver {newlyCreated.driver} --name "{newlyCreated.name}"
+              </code>
             </div>
           )}
 
@@ -183,8 +200,12 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                 </label>
               </div>
               <div className="form-actions">
-                <button type="button" className="btn ghost xs" onClick={() => setCreating(false)}>取消</button>
-                <button type="submit" className="btn primary xs" disabled={pending}>确认</button>
+                <button type="button" className="btn ghost xs" onClick={() => setCreating(false)}>
+                  取消
+                </button>
+                <button type="submit" className="btn primary xs" disabled={pending}>
+                  确认
+                </button>
               </div>
             </form>
           )}
@@ -192,7 +213,9 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
           {agents.length === 0 ? (
             <div className="empty-state">
               <p>还没有已接入的本机 Agent。</p>
-              <p className="muted xs">运行 <code>pnpm start:local</code> 会自动探测并接入。</p>
+              <p className="muted xs">
+                运行 <code>pnpm start:local</code> 会自动探测并接入。
+              </p>
             </div>
           ) : (
             <div className="agent-cards">
@@ -201,7 +224,12 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                 const loginReq = agent.loginRequest;
                 const waitingLogin = loginReq && ['pending', 'starting', 'waiting_user'].includes(loginReq.status);
                 const authBad = agent.online && ['expired', 'logged_out', 'error'].includes(agent.loginState);
-                const authModeLabel = agent.authMode === 'device_flow' ? '设备授权' : agent.authMode === 'api_key' ? 'API Key' : '本机登录态';
+                const authModeLabel =
+                  agent.authMode === 'device_flow'
+                    ? '设备授权'
+                    : agent.authMode === 'api_key'
+                      ? 'API Key'
+                      : '本机登录态';
                 const dotClass = !agent.enabled
                   ? 'muted'
                   : !agent.online
@@ -213,12 +241,19 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                         : 'success';
 
                 return (
-                  <div key={agent.id} className={`agent-card balanced ${authBad ? 'is-auth-error' : agent.online ? 'is-online' : 'is-offline'}`}>
+                  <div
+                    key={agent.id}
+                    className={`agent-card balanced ${authBad ? 'is-auth-error' : agent.online ? 'is-online' : 'is-offline'}`}
+                  >
                     <div className="agent-card-top nowrap">
                       <div className="agent-card-id">
                         <span className={`dot ${dotClass}`} />
                         <strong className="agent-name">{agent.name}</strong>
-                        {isDefault && <span className="default-badge"><Star size={10} fill="currentColor" /> 默认主 Agent</span>}
+                        {isDefault && (
+                          <span className="default-badge">
+                            <Star size={10} fill="currentColor" /> 默认主 Agent
+                          </span>
+                        )}
                       </div>
                       <div className="agent-card-actions">
                         {currentProject && (
@@ -260,7 +295,9 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                       <span className={`status-chip ${agent.online ? 'ok' : 'warn'}`}>
                         {agent.online ? '在线' : '离线'}
                       </span>
-                      <span className={`status-chip ${authBad ? 'err' : agent.loginState === 'logged_in' ? 'ok' : 'neutral'}`}>
+                      <span
+                        className={`status-chip ${authBad ? 'err' : agent.loginState === 'logged_in' ? 'ok' : 'neutral'}`}
+                      >
                         {LOGIN_LABELS[agent.loginState]}
                       </span>
                       {!agent.enabled ? (
@@ -272,15 +309,16 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                       )}
                     </div>
 
-                    <div className="agent-sub-meta" title={[driverLabels[agent.driver], authModeLabel, agent.hostLabel].filter(Boolean).join(' · ')}>
+                    <div
+                      className="agent-sub-meta"
+                      title={[driverLabels[agent.driver], authModeLabel, agent.hostLabel].filter(Boolean).join(' · ')}
+                    >
                       <span className={`driver-badge xs ${agent.driver}`}>{driverLabels[agent.driver]}</span>
                       <span>· {authModeLabel}</span>
                       {agent.hostLabel && <span className="agent-host">· {agent.hostLabel}</span>}
                     </div>
 
-                    {authBad && agent.loginMessage && (
-                      <p className="agent-err-msg">{agent.loginMessage}</p>
-                    )}
+                    {authBad && agent.loginMessage && <p className="agent-err-msg">{agent.loginMessage}</p>}
 
                     {agent.activeCards.length > 0 && (
                       <div className="agent-active-list">
@@ -306,20 +344,37 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                       <div className="device-login-box">
                         <p>{loginReq.status === 'waiting_user' ? '请打开链接并输入验证码：' : '正在准备登录…'}</p>
                         {loginReq.verificationUri && (
-                          <a href={loginReq.verificationUri} target="_blank" rel="noreferrer">{loginReq.verificationUri}</a>
+                          <a href={loginReq.verificationUri} target="_blank" rel="noreferrer">
+                            {loginReq.verificationUri}
+                          </a>
                         )}
                         {loginReq.userCode && <div className="device-code">{loginReq.userCode}</div>}
-                        <button type="button" className="btn ghost xs" disabled={pending} onClick={() => void cancelDeviceLogin(agent)}>取消登录</button>
-                      </div>
-                    )}
-
-                    {agent.authMode === 'device_flow' && agent.online && !waitingLogin && agent.loginState !== 'logged_in' && (
-                      <div className="agent-login-footer">
-                        <button type="button" className="btn xs primary" disabled={pending} onClick={() => void startDeviceLogin(agent)}>
-                          <KeyRound size={12} /> 发起设备登录
+                        <button
+                          type="button"
+                          className="btn ghost xs"
+                          disabled={pending}
+                          onClick={() => void cancelDeviceLogin(agent)}
+                        >
+                          取消登录
                         </button>
                       </div>
                     )}
+
+                    {agent.authMode === 'device_flow' &&
+                      agent.online &&
+                      !waitingLogin &&
+                      agent.loginState !== 'logged_in' && (
+                        <div className="agent-login-footer">
+                          <button
+                            type="button"
+                            className="btn xs primary"
+                            disabled={pending}
+                            onClick={() => void startDeviceLogin(agent)}
+                          >
+                            <KeyRound size={12} /> 发起设备登录
+                          </button>
+                        </div>
+                      )}
                   </div>
                 );
               })}
@@ -327,7 +382,8 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
           )}
 
           <p className="drawer-foot-hint">
-            <code>pnpm start:local</code> 会自动探测本机已安装的 CLI；新装 CLI 后可运行 <code>pnpm start:agents</code> 补拉。
+            <code>pnpm start:local</code> 会自动探测本机已安装的 CLI；新装 CLI 后可运行 <code>pnpm start:agents</code>{' '}
+            补拉。
           </p>
         </div>
       </aside>

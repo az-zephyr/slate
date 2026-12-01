@@ -35,7 +35,13 @@ export const loginStateSchema = z.enum(['unknown', 'logged_in', 'logged_out', 'e
 export type LoginState = z.infer<typeof loginStateSchema>;
 
 export const loginRequestStatusSchema = z.enum([
-  'pending', 'starting', 'waiting_user', 'succeeded', 'failed', 'cancelled', 'expired',
+  'pending',
+  'starting',
+  'waiting_user',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'expired',
 ]);
 export type LoginRequestStatus = z.infer<typeof loginRequestStatusSchema>;
 
@@ -48,24 +54,33 @@ const tagSchema = z.string().trim().min(1).max(40);
 const pathText = z.string().trim().max(1000);
 const longText = z.string().trim().max(50000);
 
-export const checklistItemSchema = z.object({
-  id: z.string().trim().min(1).max(64),
-  text: z.string().trim().min(1).max(500),
-  done: z.boolean().default(false),
-  updatedBy: z.string().trim().max(200).optional(),
-}).strict();
+export const checklistItemSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    text: z.string().trim().min(1).max(500),
+    done: z.boolean().default(false),
+    updatedBy: z.string().trim().max(200).optional(),
+  })
+  .strict();
 export type ChecklistItem = z.infer<typeof checklistItemSchema>;
 
 const httpUrlSchema = (max: number) =>
-  z.string().trim().url().max(max).refine(v => /^https?:\/\//i.test(v), '仅支持 http/https 链接');
+  z
+    .string()
+    .trim()
+    .url()
+    .max(max)
+    .refine(v => /^https?:\/\//i.test(v), '仅支持 http/https 链接');
 
-export const cardOutputInputSchema = z.object({
-  label: shortText,
-  path: pathText.optional(),
-  branch: z.string().trim().max(200).optional(),
-  summary: z.string().trim().max(2000).optional(),
-  url: httpUrlSchema(2000).optional(),
-}).strict();
+export const cardOutputInputSchema = z
+  .object({
+    label: shortText,
+    path: pathText.optional(),
+    branch: z.string().trim().max(200).optional(),
+    summary: z.string().trim().max(2000).optional(),
+    url: httpUrlSchema(2000).optional(),
+  })
+  .strict();
 export type CardOutputInput = z.infer<typeof cardOutputInputSchema>;
 
 export interface CardOutput extends CardOutputInput {
@@ -77,22 +92,26 @@ export interface CardOutput extends CardOutputInput {
   createdAt: string;
 }
 
-export const projectCreateSchema = z.object({
-  name: shortText,
-  description: z.string().trim().max(2000).default(''),
-  rootPath: pathText.default(''),
-  defaultAgentId: z.string().uuid().nullable().optional(),
-  parallelMode: parallelModeSchema.default('auto'),
-}).strict();
+export const projectCreateSchema = z
+  .object({
+    name: shortText,
+    description: z.string().trim().max(2000).default(''),
+    rootPath: pathText.default(''),
+    defaultAgentId: z.string().uuid().nullable().optional(),
+    parallelMode: parallelModeSchema.default('auto'),
+  })
+  .strict();
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 
-export const projectUpdateSchema = z.object({
-  name: shortText.optional(),
-  description: z.string().trim().max(2000).optional(),
-  rootPath: pathText.optional(),
-  defaultAgentId: z.string().uuid().nullable().optional(),
-  parallelMode: parallelModeSchema.optional(),
-}).strict();
+export const projectUpdateSchema = z
+  .object({
+    name: shortText.optional(),
+    description: z.string().trim().max(2000).optional(),
+    rootPath: pathText.optional(),
+    defaultAgentId: z.string().uuid().nullable().optional(),
+    parallelMode: parallelModeSchema.optional(),
+  })
+  .strict();
 export type ProjectUpdateInput = z.infer<typeof projectUpdateSchema>;
 
 export interface Project {
@@ -105,40 +124,48 @@ export interface Project {
   createdAt: string;
 }
 
-export const agentRegisterSchema = z.object({
-  name: shortText,
-  driver: driverTypeSchema,
-  authMode: authModeSchema.optional(),
-  projectId: z.string().uuid().nullable().optional(),
-}).strict();
+export const agentRegisterSchema = z
+  .object({
+    name: shortText,
+    driver: driverTypeSchema,
+    authMode: authModeSchema.optional(),
+    projectId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
 export type AgentRegisterInput = z.infer<typeof agentRegisterSchema>;
 
-export const agentUpdateSchema = z.object({
-  name: shortText.optional(),
-  enabled: z.boolean().optional(),
-  projectId: z.string().uuid().nullable().optional(),
-}).strict();
+export const agentUpdateSchema = z
+  .object({
+    name: shortText.optional(),
+    enabled: z.boolean().optional(),
+    projectId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
 export type AgentUpdateInput = z.infer<typeof agentUpdateSchema>;
 
-export const agentPresenceReportSchema = z.object({
-  adapterInstanceId: z.string().trim().min(1).max(80),
-  hostLabel: z.string().trim().min(1).max(200),
-  sseConnected: z.boolean(),
-  lastEventCursor: z.string().regex(/^\d+$/),
-  driver: driverTypeSchema.optional(),
-  authMode: authModeSchema.optional(),
-  loginState: loginStateSchema,
-  loginMessage: z.string().trim().max(500).optional(),
-}).strict();
+export const agentPresenceReportSchema = z
+  .object({
+    adapterInstanceId: z.string().trim().min(1).max(80),
+    hostLabel: z.string().trim().min(1).max(200),
+    sseConnected: z.boolean(),
+    lastEventCursor: z.string().regex(/^\d+$/),
+    driver: driverTypeSchema.optional(),
+    authMode: authModeSchema.optional(),
+    loginState: loginStateSchema,
+    loginMessage: z.string().trim().max(500).optional(),
+  })
+  .strict();
 export type AgentPresenceReport = z.infer<typeof agentPresenceReportSchema>;
 
-export const agentLoginProgressSchema = z.object({
-  status: z.enum(['starting', 'waiting_user', 'succeeded', 'failed', 'cancelled', 'expired']),
-  verificationUri: httpUrlSchema(500).optional(),
-  userCode: z.string().trim().min(1).max(40).optional(),
-  expiresAt: z.string().trim().min(1).max(40).optional(),
-  message: z.string().trim().max(500).optional(),
-}).strict();
+export const agentLoginProgressSchema = z
+  .object({
+    status: z.enum(['starting', 'waiting_user', 'succeeded', 'failed', 'cancelled', 'expired']),
+    verificationUri: httpUrlSchema(500).optional(),
+    userCode: z.string().trim().min(1).max(40).optional(),
+    expiresAt: z.string().trim().min(1).max(40).optional(),
+    message: z.string().trim().max(500).optional(),
+  })
+  .strict();
 export type AgentLoginProgress = z.infer<typeof agentLoginProgressSchema>;
 
 export interface AgentLoginRequest {
@@ -184,56 +211,69 @@ export interface AgentInfo {
 
 export interface AgentPresenceAck {
   ok: true;
-  pendingLoginRequest: Pick<AgentLoginRequest, 'id' | 'status' | 'expiresAt' | 'message' | 'createdAt' | 'updatedAt'> | null;
+  pendingLoginRequest: Pick<
+    AgentLoginRequest,
+    'id' | 'status' | 'expiresAt' | 'message' | 'createdAt' | 'updatedAt'
+  > | null;
 }
 
-export const cardCreateSchema = z.object({
-  projectId: z.string().uuid(),
-  parentId: z.string().uuid().nullable().optional(),
-  title: shortText,
-  body: longText.default(''),
-  status: cardStatusSchema.default('todo'),
-  priority: prioritySchema.default('medium'),
-  tags: z.array(tagSchema).max(20).default([]),
-  checklist: z.array(checklistItemSchema).max(100).default([]),
-  mentions: z.array(z.string().uuid()).max(10).default([]),
-  skipDefaultAgent: z.boolean().default(false),
-}).strict();
+export const cardCreateSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    parentId: z.string().uuid().nullable().optional(),
+    title: shortText,
+    body: longText.default(''),
+    status: cardStatusSchema.default('todo'),
+    priority: prioritySchema.default('medium'),
+    tags: z.array(tagSchema).max(20).default([]),
+    checklist: z.array(checklistItemSchema).max(100).default([]),
+    mentions: z.array(z.string().uuid()).max(10).default([]),
+    skipDefaultAgent: z.boolean().default(false),
+  })
+  .strict();
 export type CardCreateInput = z.infer<typeof cardCreateSchema>;
 
-export const cardUpdateSchema = z.object({
-  title: shortText.optional(),
-  body: longText.optional(),
-  priority: prioritySchema.optional(),
-  tags: z.array(tagSchema).max(20).optional(),
-  checklist: z.array(checklistItemSchema).max(100).optional(),
-  parentId: z.string().uuid().nullable().optional(),
-  position: z.number().int().min(0).optional(),
-  summary: optionalShortText.optional(),
-}).strict();
+export const cardUpdateSchema = z
+  .object({
+    title: shortText.optional(),
+    body: longText.optional(),
+    priority: prioritySchema.optional(),
+    tags: z.array(tagSchema).max(20).optional(),
+    checklist: z.array(checklistItemSchema).max(100).optional(),
+    parentId: z.string().uuid().nullable().optional(),
+    position: z.number().int().min(0).optional(),
+    summary: optionalShortText.optional(),
+  })
+  .strict();
 export type CardUpdateInput = z.infer<typeof cardUpdateSchema>;
 
-export const cardStatusChangeSchema = z.object({
-  status: cardStatusSchema,
-  position: z.number().int().min(0).optional(),
-  note: z.string().trim().max(2000).optional(),
-}).strict();
+export const cardStatusChangeSchema = z
+  .object({
+    status: cardStatusSchema,
+    position: z.number().int().min(0).optional(),
+    note: z.string().trim().max(2000).optional(),
+  })
+  .strict();
 export type CardStatusChangeInput = z.infer<typeof cardStatusChangeSchema>;
 
-export const commentCreateSchema = z.object({
-  text: z.string().trim().min(1).max(20000),
-  mentions: z.array(z.string().uuid()).max(10).default([]),
-  replyTo: z.string().uuid().optional(),
-  relatesTo: z.string().uuid().optional(),
-}).strict();
+export const commentCreateSchema = z
+  .object({
+    text: z.string().trim().min(1).max(20000),
+    mentions: z.array(z.string().uuid()).max(10).default([]),
+    replyTo: z.string().uuid().optional(),
+    relatesTo: z.string().uuid().optional(),
+  })
+  .strict();
 export type CommentCreateInput = z.infer<typeof commentCreateSchema>;
 
-export const processingReportSchema = z.object({
-  eventId: z.string().uuid().optional(),
-  activityText: z.string().trim().max(300).default(''),
-  workDir: pathText.optional(),
-  branch: z.string().trim().max(200).optional(),
-}).strict();
+export const processingReportSchema = z
+  .object({
+    eventId: z.string().uuid().optional(),
+    activityText: z.string().trim().max(300).default(''),
+    workDir: pathText.optional(),
+    branch: z.string().trim().max(200).optional(),
+  })
+  .strict();
 export type ProcessingReportInput = z.infer<typeof processingReportSchema>;
 
 export interface CardParticipant {
@@ -272,31 +312,38 @@ export interface CardSummary {
   updatedAt: string;
 }
 
-export const decisionOptionSchema = z.object({
-  id: z.string().trim().min(1).max(64),
-  label: z.string().trim().min(1).max(120),
-  description: z.string().trim().max(400).optional(),
-  recommended: z.boolean().default(false),
-}).strict();
+export const decisionOptionSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    label: z.string().trim().min(1).max(120),
+    description: z.string().trim().max(400).optional(),
+    recommended: z.boolean().default(false),
+  })
+  .strict();
 export type DecisionOption = z.infer<typeof decisionOptionSchema>;
 
-export const cardDecisionCreateSchema = z.object({
-  question: z.string().trim().min(1).max(2000),
-  context: z.string().trim().max(2000).optional(),
-  options: z
-    .array(decisionOptionSchema)
-    .min(2)
-    .max(6)
-    .refine(opts => new Set(opts.map(o => o.id)).size === opts.length, '决策选项 ID 不能重复')
-    .optional(),
-}).strict();
+export const cardDecisionCreateSchema = z
+  .object({
+    question: z.string().trim().min(1).max(2000),
+    context: z.string().trim().max(2000).optional(),
+    options: z
+      .array(decisionOptionSchema)
+      .min(2)
+      .max(6)
+      .refine(opts => new Set(opts.map(o => o.id)).size === opts.length, '决策选项 ID 不能重复')
+      .optional(),
+  })
+  .strict();
 export type CardDecisionCreateInput = z.infer<typeof cardDecisionCreateSchema>;
 
-export const cardDecisionResolveSchema = z.object({
-  optionId: z.string().trim().min(1).max(64).optional(),
-  note: z.string().trim().max(4000).optional(),
-  wakeAgent: z.boolean().default(true),
-}).strict().refine(v => Boolean(v.optionId || v.note?.trim()), '请选择一个选项或填写回复内容');
+export const cardDecisionResolveSchema = z
+  .object({
+    optionId: z.string().trim().min(1).max(64).optional(),
+    note: z.string().trim().max(4000).optional(),
+    wakeAgent: z.boolean().default(true),
+  })
+  .strict()
+  .refine(v => Boolean(v.optionId || v.note?.trim()), '请选择一个选项或填写回复内容');
 export type CardDecisionResolveInput = z.infer<typeof cardDecisionResolveSchema>;
 
 export interface CardDecision {
@@ -425,100 +472,122 @@ export type AssistantPreset = z.infer<typeof assistantPresetSchema>;
 export const assistantRunStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
 export type AssistantRunStatus = z.infer<typeof assistantRunStatusSchema>;
 
-export const assistantRunOptionsSchema = z.object({
-  includeExistingCards: z.boolean().default(true),
-  readWorkspace: z.boolean().default(false),
-  allowMultipleCards: z.boolean().default(false),
-}).strict();
+export const assistantRunOptionsSchema = z
+  .object({
+    includeExistingCards: z.boolean().default(true),
+    readWorkspace: z.boolean().default(false),
+    allowMultipleCards: z.boolean().default(false),
+  })
+  .strict();
 export type AssistantRunOptions = z.infer<typeof assistantRunOptionsSchema>;
 
-export const assistantCardDraftSchema = z.object({
-  title: shortText,
-  body: longText.default(''),
-  status: agentAllowedStatusSchema.default('todo'),
-  priority: prioritySchema.default('medium'),
-  tags: z.array(tagSchema).max(20).default([]),
-  checklist: z.array(z.string().trim().min(1).max(500)).max(50).default([]),
-  suggestedAgentIds: z.array(z.string().uuid()).max(10).default([]),
-  parentId: z.string().uuid().nullable().optional(),
-  duplicateOfCardId: z.string().uuid().nullable().optional(),
-  duplicateReason: z.string().trim().max(500).optional(),
-}).strict();
+export const assistantCardDraftSchema = z
+  .object({
+    title: shortText,
+    body: longText.default(''),
+    status: agentAllowedStatusSchema.default('todo'),
+    priority: prioritySchema.default('medium'),
+    tags: z.array(tagSchema).max(20).default([]),
+    checklist: z.array(z.string().trim().min(1).max(500)).max(50).default([]),
+    suggestedAgentIds: z.array(z.string().uuid()).max(10).default([]),
+    parentId: z.string().uuid().nullable().optional(),
+    duplicateOfCardId: z.string().uuid().nullable().optional(),
+    duplicateReason: z.string().trim().max(500).optional(),
+  })
+  .strict();
 export type AssistantCardDraft = z.infer<typeof assistantCardDraftSchema>;
 
-export const assistantCardRefSchema = z.object({
-  cardId: z.string().uuid(),
-  title: shortText,
-  status: cardStatusSchema,
-  note: z.string().trim().max(200).optional(),
-}).strict();
+export const assistantCardRefSchema = z
+  .object({
+    cardId: z.string().uuid(),
+    title: shortText,
+    status: cardStatusSchema,
+    note: z.string().trim().max(200).optional(),
+  })
+  .strict();
 export type AssistantCardRef = z.infer<typeof assistantCardRefSchema>;
 
 export const assistantProposalActionSchema = z.discriminatedUnion('type', [
-  z.object({
-    id: z.string().trim().min(1).max(64),
-    type: z.literal('create_card'),
-    summary: shortText,
-    draft: assistantCardDraftSchema,
-    mentions: z.array(z.string().uuid()).max(10).default([]),
-    skipDefaultAgent: z.boolean().default(false),
-  }).strict(),
-  z.object({
-    id: z.string().trim().min(1).max(64),
-    type: z.literal('update_card'),
-    cardId: z.string().uuid(),
-    cardTitle: shortText,
-    summary: shortText,
-    patch: z.object({
-      title: shortText.optional(),
-      priority: prioritySchema.optional(),
-      tags: z.array(tagSchema).max(20).optional(),
-      status: cardStatusSchema.optional(),
-    }).strict(),
-  }).strict(),
-  z.object({
-    id: z.string().trim().min(1).max(64),
-    type: z.literal('archive_card'),
-    cardId: z.string().uuid(),
-    cardTitle: shortText,
-    summary: shortText,
-  }).strict(),
+  z
+    .object({
+      id: z.string().trim().min(1).max(64),
+      type: z.literal('create_card'),
+      summary: shortText,
+      draft: assistantCardDraftSchema,
+      mentions: z.array(z.string().uuid()).max(10).default([]),
+      skipDefaultAgent: z.boolean().default(false),
+    })
+    .strict(),
+  z
+    .object({
+      id: z.string().trim().min(1).max(64),
+      type: z.literal('update_card'),
+      cardId: z.string().uuid(),
+      cardTitle: shortText,
+      summary: shortText,
+      patch: z
+        .object({
+          title: shortText.optional(),
+          priority: prioritySchema.optional(),
+          tags: z.array(tagSchema).max(20).optional(),
+          status: cardStatusSchema.optional(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      id: z.string().trim().min(1).max(64),
+      type: z.literal('archive_card'),
+      cardId: z.string().uuid(),
+      cardTitle: shortText,
+      summary: shortText,
+    })
+    .strict(),
 ]);
 export type AssistantProposalAction = z.infer<typeof assistantProposalActionSchema>;
 
-export const assistantRunResultSchema = z.object({
-  reply: z.string().trim().max(50000).default(''),
-  clarifyQuestion: z.string().trim().max(1000).optional(),
-  splitSuggestion: z.string().trim().max(500).optional(),
-  cardRefs: z.array(assistantCardRefSchema).max(30).default([]),
-  drafts: z.array(assistantCardDraftSchema).max(20).default([]),
-  proposals: z.array(assistantProposalActionSchema).max(30).default([]),
-}).strict();
+export const assistantRunResultSchema = z
+  .object({
+    reply: z.string().trim().max(50000).default(''),
+    clarifyQuestion: z.string().trim().max(1000).optional(),
+    splitSuggestion: z.string().trim().max(500).optional(),
+    cardRefs: z.array(assistantCardRefSchema).max(30).default([]),
+    drafts: z.array(assistantCardDraftSchema).max(20).default([]),
+    proposals: z.array(assistantProposalActionSchema).max(30).default([]),
+  })
+  .strict();
 export type AssistantRunResult = z.infer<typeof assistantRunResultSchema>;
 
-export const assistantRunCreateSchema = z.object({
-  projectId: z.string().uuid(),
-  agentId: z.string().uuid(),
-  kind: assistantRunKindSchema,
-  prompt: z.string().trim().min(1).max(20000),
-  threadId: z.string().uuid().optional(),
-  preset: assistantPresetSchema.optional(),
-  options: assistantRunOptionsSchema.optional(),
-}).strict();
+export const assistantRunCreateSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    agentId: z.string().uuid(),
+    kind: assistantRunKindSchema,
+    prompt: z.string().trim().min(1).max(20000),
+    threadId: z.string().uuid().optional(),
+    preset: assistantPresetSchema.optional(),
+    options: assistantRunOptionsSchema.optional(),
+  })
+  .strict();
 export type AssistantRunCreateInput = z.infer<typeof assistantRunCreateSchema>;
 
-export const assistantRunProgressSchema = z.object({
-  status: z.enum(['running', 'succeeded', 'failed', 'cancelled']),
-  activityText: z.string().trim().max(300).optional(),
-  sessionId: z.string().trim().max(200).optional(),
-  result: assistantRunResultSchema.optional(),
-  errorMessage: z.string().trim().max(2000).optional(),
-}).strict();
+export const assistantRunProgressSchema = z
+  .object({
+    status: z.enum(['running', 'succeeded', 'failed', 'cancelled']),
+    activityText: z.string().trim().max(300).optional(),
+    sessionId: z.string().trim().max(200).optional(),
+    result: assistantRunResultSchema.optional(),
+    errorMessage: z.string().trim().max(2000).optional(),
+  })
+  .strict();
 export type AssistantRunProgressInput = z.infer<typeof assistantRunProgressSchema>;
 
-export const assistantProposalApplySchema = z.object({
-  actions: z.array(assistantProposalActionSchema).min(1).max(30),
-}).strict();
+export const assistantProposalApplySchema = z
+  .object({
+    actions: z.array(assistantProposalActionSchema).min(1).max(30),
+  })
+  .strict();
 export type AssistantProposalApplyInput = z.infer<typeof assistantProposalApplySchema>;
 
 export interface ProjectAssistantRun {

@@ -1,5 +1,5 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { createSlateCommand } from './slate-cli.mjs';
 
 test('slate CLI supports full card editing and status commands', async () => {

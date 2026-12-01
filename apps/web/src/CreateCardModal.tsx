@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { AlertTriangle, CheckSquare, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import {
-  driverLabels,
   type AgentInfo,
   type AssistantCardDraft,
   type CardStatus,
   type CardSummary,
+  driverLabels,
   type Priority,
   type Project,
   type ProjectAssistantRun,
 } from '@slate/contracts';
+import { AlertTriangle, CheckSquare, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Select } from './Select';
 
@@ -56,11 +56,8 @@ interface CreateCardModalProps {
 }
 
 function toEditableDraft(draft: AssistantCardDraft, fallbackAgentId: string | null): EditableDraft {
-  const mentions = draft.suggestedAgentIds.length > 0
-    ? draft.suggestedAgentIds
-    : fallbackAgentId
-      ? [fallbackAgentId]
-      : [];
+  const mentions =
+    draft.suggestedAgentIds.length > 0 ? draft.suggestedAgentIds : fallbackAgentId ? [fallbackAgentId] : [];
   return {
     checked: true,
     title: draft.title,
@@ -403,11 +400,7 @@ export function CreateCardModal({
                 </label>
                 {project?.rootPath && (
                   <label className="ai-check">
-                    <input
-                      type="checkbox"
-                      checked={readWorkspace}
-                      onChange={e => setReadWorkspace(e.target.checked)}
-                    />
+                    <input type="checkbox" checked={readWorkspace} onChange={e => setReadWorkspace(e.target.checked)} />
                     <span>只读参考仓库代码</span>
                   </label>
                 )}
@@ -428,7 +421,14 @@ export function CreateCardModal({
                   />
                 </div>
               ) : (
-                <button type="button" className="text-link xs" onClick={() => { onClose(); onOpenAgents(); }}>
+                <button
+                  type="button"
+                  className="text-link xs"
+                  onClick={() => {
+                    onClose();
+                    onOpenAgents();
+                  }}
+                >
                   无在线 Agent · 查看接入状态
                 </button>
               )}
@@ -439,7 +439,9 @@ export function CreateCardModal({
             </p>
 
             <div className="modal-actions">
-              <button type="button" className="btn ghost" onClick={onClose}>取消</button>
+              <button type="button" className="btn ghost" onClick={onClose}>
+                取消
+              </button>
               <button
                 type="button"
                 className="btn cobalt"
@@ -457,7 +459,10 @@ export function CreateCardModal({
           <div className="ai-stage draft-scroll-stage">
             {draftRun?.result?.clarifyQuestion && (
               <div className="draft-notice">
-                <p><strong>补充确认（可选）：</strong>{draftRun.result.clarifyQuestion}</p>
+                <p>
+                  <strong>补充确认（可选）：</strong>
+                  {draftRun.result.clarifyQuestion}
+                </p>
                 <div className="draft-clarify-row">
                   <input
                     value={clarifyAnswer}
@@ -518,9 +523,7 @@ export function CreateCardModal({
                     onClick={() =>
                       updateDraft(0, {
                         parentId:
-                          singleDraft.parentId === singleDraft.duplicateOfCardId
-                            ? null
-                            : singleDraft.duplicateOfCardId,
+                          singleDraft.parentId === singleDraft.duplicateOfCardId ? null : singleDraft.duplicateOfCardId,
                       })
                     }
                   >
@@ -541,11 +544,7 @@ export function CreateCardModal({
 
             <label className="field">
               <span>任务文档（Markdown）</span>
-              <textarea
-                rows={4}
-                value={singleDraft.body}
-                onChange={e => updateDraft(0, { body: e.target.value })}
-              />
+              <textarea rows={4} value={singleDraft.body} onChange={e => updateDraft(0, { body: e.target.value })} />
             </label>
 
             <div className="field">
@@ -566,9 +565,7 @@ export function CreateCardModal({
                       type="button"
                       className="icon-btn xs"
                       aria-label="删除清单项"
-                      onClick={() =>
-                        updateDraft(0, { checklist: singleDraft.checklist.filter((_, i) => i !== idx) })
-                      }
+                      onClick={() => updateDraft(0, { checklist: singleDraft.checklist.filter((_, i) => i !== idx) })}
                     >
                       <Trash2 size={12} />
                     </button>
@@ -652,8 +649,7 @@ export function CreateCardModal({
                           })
                         }
                       >
-                        <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
-                        @{a.name}
+                        <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />@{a.name}
                         <small>({driverLabels[a.driver]})</small>
                       </button>
                     );
@@ -686,9 +682,7 @@ export function CreateCardModal({
         {/* ===== AI Mode: Step 2 Multi-Card Draft Review (Opt-in Split) ===== */}
         {mode === 'ai' && showDraftReview && drafts.length > 1 && (
           <div className="ai-stage">
-            <p className="ai-hint">
-              已拆分为 {drafts.length} 张卡片草稿，可直接修改标题、取消勾选或调整唤醒对象。
-            </p>
+            <p className="ai-hint">已拆分为 {drafts.length} 张卡片草稿，可直接修改标题、取消勾选或调整唤醒对象。</p>
             <div className="draft-list">
               {drafts.map((d, idx) => {
                 const dupCard = d.duplicateOfCardId ? cardsById.get(d.duplicateOfCardId) : undefined;
@@ -733,9 +727,14 @@ export function CreateCardModal({
                     )}
                     <div className="draft-meta-row">
                       <div className="draft-tags">
-                        {d.tagsText.split(/[,，\s]+/).filter(Boolean).map(t => (
-                          <span key={t} className="tag-chip">{t}</span>
-                        ))}
+                        {d.tagsText
+                          .split(/[,，\s]+/)
+                          .filter(Boolean)
+                          .map(t => (
+                            <span key={t} className="tag-chip">
+                              {t}
+                            </span>
+                          ))}
                       </div>
                       {agents.length > 0 && (
                         <Select
@@ -823,11 +822,7 @@ export function CreateCardModal({
             </div>
             <label className="field">
               <span>标签（逗号或空格分隔）</span>
-              <input
-                value={manualTags}
-                onChange={e => setManualTags(e.target.value)}
-                placeholder="例如：前端 架构"
-              />
+              <input value={manualTags} onChange={e => setManualTags(e.target.value)} placeholder="例如：前端 架构" />
             </label>
             {agents.length > 0 && (
               <div className="field">
@@ -841,11 +836,12 @@ export function CreateCardModal({
                         type="button"
                         className={`picker-chip ${active ? 'active' : ''}`}
                         onClick={() =>
-                          setManualMentions(prev => (prev.includes(a.id) ? prev.filter(x => x !== a.id) : [...prev, a.id]))
+                          setManualMentions(prev =>
+                            prev.includes(a.id) ? prev.filter(x => x !== a.id) : [...prev, a.id],
+                          )
                         }
                       >
-                        <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
-                        @{a.name}
+                        <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />@{a.name}
                         <small>({driverLabels[a.driver]})</small>
                       </button>
                     );
@@ -854,8 +850,12 @@ export function CreateCardModal({
               </div>
             )}
             <div className="modal-actions">
-              <button type="button" className="btn ghost" onClick={onClose}>取消</button>
-              <button type="submit" className="btn primary" disabled={submitting}>创建卡片</button>
+              <button type="button" className="btn ghost" onClick={onClose}>
+                取消
+              </button>
+              <button type="submit" className="btn primary" disabled={submitting}>
+                创建卡片
+              </button>
             </div>
           </form>
         )}

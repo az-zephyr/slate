@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.0",
-  "engines": { "node": ">=22.18 <23", "pnpm": ">=9 <10" },
+  "engines": {
+    "node": ">=22.18 <23",
+    "pnpm": ">=9 <10"
+  },
   "scripts": {
     "start:local": "node scripts/dev-up.mjs",
     "start:agent": "pnpm --filter @slate/agent start",
@@ -13,12 +16,16 @@
     "db:up": "node scripts/db-up.mjs",
     "db:migrate": "pnpm --filter @slate/api db:migrate",
     "db:seed": "pnpm --filter @slate/api db:seed",
+    "lint": "biome check .",
+    "format": "biome check --write .",
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
     "test": "pnpm --filter @slate/api test && pnpm --filter @slate/agent test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
     "test:e2e": "node scripts/test-e2e.mjs"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@playwright/test": "^1.56.1",
     "concurrently": "^9.2.1",
     "typescript": "^5.9.3"

@@ -1,5 +1,5 @@
+import { type CardDecision, driverLabels } from '@slate/contracts';
 import { useMemo, useState } from 'react';
-import { driverLabels, type CardDecision } from '@slate/contracts';
 import { formatEventTime } from './utils';
 
 interface CardDecisionsSectionProps {
@@ -17,10 +17,7 @@ export function CardDecisionsSection({ decisions, pending, onResolve, onDismiss 
   const [selectedOptByDecision, setSelectedOptByDecision] = useState<Record<string, string>>({});
   const [noteByDecision, setNoteByDecision] = useState<Record<string, string>>({});
 
-  const pendingDecisions = useMemo(
-    () => decisions.filter(d => d.status === 'pending'),
-    [decisions],
-  );
+  const pendingDecisions = useMemo(() => decisions.filter(d => d.status === 'pending'), [decisions]);
 
   if (pendingDecisions.length === 0) return null;
 
@@ -53,12 +50,7 @@ export function CardDecisionsSection({ decisions, pending, onResolve, onDismiss 
                 <span className={`driver-badge xs ${d.driver}`}>{driverLabels[d.driver]}</span>
                 <time className="muted xs">{formatEventTime(d.createdAt)}</time>
               </div>
-              <button
-                type="button"
-                className="btn ghost xs"
-                disabled={pending}
-                onClick={() => void onDismiss(d.id)}
-              >
+              <button type="button" className="btn ghost xs" disabled={pending} onClick={() => void onDismiss(d.id)}>
                 忽略
               </button>
             </div>

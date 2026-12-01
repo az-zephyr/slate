@@ -1,6 +1,6 @@
+import { Check, ChevronDown } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown } from 'lucide-react';
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -29,7 +29,9 @@ export function Select<T extends string = string>({
 }: SelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number; placeAbove: boolean } | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number; placeAbove: boolean } | null>(
+    null,
+  );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -98,7 +100,10 @@ export function Select<T extends string = string>({
   function toggle() {
     if (disabled) return;
     if (!open) {
-      const idx = Math.max(0, options.findIndex(o => o.value === value));
+      const idx = Math.max(
+        0,
+        options.findIndex(o => o.value === value),
+      );
       setActiveIndex(idx);
       setOpen(true);
     } else {
@@ -126,57 +131,55 @@ export function Select<T extends string = string>({
         }}
       >
         <span className="ui-select-value">
-          {selected?.dotColor && (
-            <span className="ui-select-dot" style={{ backgroundColor: selected.dotColor }} />
-          )}
+          {selected?.dotColor && <span className="ui-select-dot" style={{ backgroundColor: selected.dotColor }} />}
           <span className="ui-select-text">{selected ? selected.label : placeholder}</span>
         </span>
         <ChevronDown size={14} className="ui-select-chevron" />
       </button>
 
-      {open && menuPos && createPortal(
-        <div
-          ref={menuRef}
-          role="listbox"
-          aria-label={ariaLabel}
-          className={`ui-select-menu ${menuPos.placeAbove ? 'above' : 'below'}`}
-          style={{
-            top: menuPos.top,
-            left: menuPos.left,
-            minWidth: menuPos.width,
-            transform: menuPos.placeAbove ? 'translateY(-100%)' : undefined,
-          }}
-          onMouseDown={e => e.stopPropagation()}
-        >
-          {options.map((opt, idx) => {
-            const isSelected = opt.value === value;
-            const isActive = idx === activeIndex;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                className={`ui-select-option ${isSelected ? 'selected' : ''} ${isActive ? 'active' : ''}`}
-                onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-              >
-                <span className="ui-select-option-left">
-                  {opt.dotColor && (
-                    <span className="ui-select-dot" style={{ backgroundColor: opt.dotColor }} />
-                  )}
-                  <span>{opt.label}</span>
-                </span>
-                {isSelected && <Check size={14} className="ui-select-check" />}
-              </button>
-            );
-          })}
-        </div>,
-        document.body,
-      )}
+      {open &&
+        menuPos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            aria-label={ariaLabel}
+            className={`ui-select-menu ${menuPos.placeAbove ? 'above' : 'below'}`}
+            style={{
+              top: menuPos.top,
+              left: menuPos.left,
+              minWidth: menuPos.width,
+              transform: menuPos.placeAbove ? 'translateY(-100%)' : undefined,
+            }}
+            onMouseDown={e => e.stopPropagation()}
+          >
+            {options.map((opt, idx) => {
+              const isSelected = opt.value === value;
+              const isActive = idx === activeIndex;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`ui-select-option ${isSelected ? 'selected' : ''} ${isActive ? 'active' : ''}`}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="ui-select-option-left">
+                    {opt.dotColor && <span className="ui-select-dot" style={{ backgroundColor: opt.dotColor }} />}
+                    <span>{opt.label}</span>
+                  </span>
+                  {isSelected && <Check size={14} className="ui-select-check" />}
+                </button>
+              );
+            })}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

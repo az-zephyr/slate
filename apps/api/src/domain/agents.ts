@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type {
-  AgentInfo,
   AgentIdentity,
+  AgentInfo,
   AgentLoginProgress,
   AgentLoginRequest,
   AgentPresenceAck,
@@ -12,8 +12,8 @@ import type {
   DriverType,
   LoginState,
 } from '@slate/contracts';
-import { transaction, type Client, type Pool } from '../db/pool.js';
 import { sha256 } from '../auth/context.js';
+import { type Client, type Pool, transaction } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
@@ -117,21 +117,23 @@ export async function listAgents(pool: Pool, projectId?: string): Promise<AgentI
     [projectId ?? null],
   );
 
-  const activeRows = (await pool.query<{
-    agent_id: string;
-    card_id: string;
-    title: string;
-    activity_text: string;
-    work_dir: string | null;
-    branch: string | null;
-    processing_until: string;
-  }>(
-    `SELECT cp.agent_id, cp.card_id, c.title, cp.activity_text, cp.work_dir, cp.branch, cp.processing_until
+  const activeRows = (
+    await pool.query<{
+      agent_id: string;
+      card_id: string;
+      title: string;
+      activity_text: string;
+      work_dir: string | null;
+      branch: string | null;
+      processing_until: string;
+    }>(
+      `SELECT cp.agent_id, cp.card_id, c.title, cp.activity_text, cp.work_dir, cp.branch, cp.processing_until
      FROM card_participants cp
      JOIN cards c ON c.id = cp.card_id
      WHERE cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
      ORDER BY cp.updated_at DESC`,
-  )).rows;
+    )
+  ).rows;
 
   const activeByAgent = new Map<string, AgentInfo['activeCards']>();
   for (const r of activeRows) {
@@ -164,18 +166,19 @@ export async function listAgents(pool: Pool, projectId?: string): Promise<AgentI
     loginMessage: row.login_message,
     loginReportedAt: row.login_reported_at ? iso(row.login_reported_at) : null,
     activeCards: activeByAgent.get(row.id) ?? [],
-    loginRequest: row.request_id && row.request_status && row.request_expires_at && row.request_created_at && row.request_updated_at
-      ? mapLogin({
-          id: row.request_id,
-          status: row.request_status,
-          verification_uri: row.request_verification_uri,
-          user_code: row.request_user_code,
-          expires_at: row.request_expires_at,
-          message: row.request_message,
-          created_at: row.request_created_at,
-          updated_at: row.request_updated_at,
-        })
-      : null,
+    loginRequest:
+      row.request_id && row.request_status && row.request_expires_at && row.request_created_at && row.request_updated_at
+        ? mapLogin({
+            id: row.request_id,
+            status: row.request_status,
+            verification_uri: row.request_verification_uri,
+            user_code: row.request_user_code,
+            expires_at: row.request_expires_at,
+            message: row.request_message,
+            created_at: row.request_created_at,
+            updated_at: row.request_updated_at,
+          })
+        : null,
     createdAt: iso(row.created_at),
   }));
 }
@@ -199,7 +202,11 @@ export async function registerAgent(
        VALUES($1, $2, $3, $4, $5, $6)`,
       [id, input.projectId ?? null, input.name, input.driver, authMode, sha256(token)],
     );
-    notifyAfterCommit(client, publish, { type: 'board_updated', projectId: input.projectId ?? undefined, reason: 'agent_registered' });
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: input.projectId ?? undefined,
+      reason: 'agent_registered',
+    });
   });
 
   const agents = await listAgents(pool);
@@ -256,20 +263,22 @@ export async function reportPresence(
   publish?: PublishNotification,
 ): Promise<AgentPresenceAck> {
   await transaction(pool, async client => {
-    const prev = (await client.query<{
-      online: number;
-      sse_connected: number;
-      login_state: LoginState;
-      login_message: string | null;
-      driver: DriverType;
-      auth_mode: AuthMode;
-    }>(
-      `SELECT
+    const prev = (
+      await client.query<{
+        online: number;
+        sse_connected: number;
+        login_state: LoginState;
+        login_message: string | null;
+        driver: DriverType;
+        auth_mode: AuthMode;
+      }>(
+        `SELECT
          (last_heartbeat_at IS NOT NULL AND last_heartbeat_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 seconds')) AS online,
          sse_connected, login_state, login_message, driver, auth_mode
        FROM agents WHERE id = $1`,
-      [agent.id],
-    )).rows[0];
+        [agent.id],
+      )
+    ).rows[0];
 
     await client.query(
       `UPDATE agents SET
@@ -310,22 +319,24 @@ export async function reportPresence(
     }
   });
 
-  const row = (await pool.query<{
-    id: string;
-    status: AgentLoginRequest['status'];
-    expires_at: string;
-    message: string | null;
-    created_at: string;
-    updated_at: string;
-  }>(
-    `SELECT id, status, expires_at, message, created_at, updated_at
+  const row = (
+    await pool.query<{
+      id: string;
+      status: AgentLoginRequest['status'];
+      expires_at: string;
+      message: string | null;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `SELECT id, status, expires_at, message, created_at, updated_at
      FROM agent_login_requests
      WHERE agent_id = $1
        AND (status IN ('pending', 'starting', 'waiting_user') OR updated_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-5 minutes'))
      ORDER BY (status IN ('pending', 'starting', 'waiting_user')) DESC, updated_at DESC, id
      LIMIT 1`,
-    [agent.id],
-  )).rows[0];
+      [agent.id],
+    )
+  ).rows[0];
 
   return {
     ok: true,
@@ -344,30 +355,36 @@ export async function reportPresence(
 
 export async function requestAgentLogin(pool: Pool, agentId: string, publish?: PublishNotification) {
   return transaction(pool, async client => {
-    const agent = (await client.query<{ id: string; auth_mode: AuthMode; online: number }>(
-      `SELECT id, auth_mode,
+    const agent = (
+      await client.query<{ id: string; auth_mode: AuthMode; online: number }>(
+        `SELECT id, auth_mode,
          (last_heartbeat_at IS NOT NULL AND last_heartbeat_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 seconds')) AS online
        FROM agents WHERE id = $1`,
-      [agentId],
-    )).rows[0];
+        [agentId],
+      )
+    ).rows[0];
     if (!agent) throw new HttpError(404, 'Agent 不存在');
     if (agent.auth_mode !== 'device_flow') throw new HttpError(409, '该执行器使用本机登录态，请在终端完成登录');
     if (!agent.online) throw new HttpError(409, '请先在本机启动该 Agent 接入进程');
 
     await expireLogins(client, agentId);
-    const existing = (await client.query<LoginRow>(
-      `SELECT * FROM agent_login_requests WHERE agent_id = $1 AND status IN ('pending', 'starting', 'waiting_user')`,
-      [agentId],
-    )).rows[0];
+    const existing = (
+      await client.query<LoginRow>(
+        `SELECT * FROM agent_login_requests WHERE agent_id = $1 AND status IN ('pending', 'starting', 'waiting_user')`,
+        [agentId],
+      )
+    ).rows[0];
     if (existing) return { created: false, request: mapLogin(existing) };
 
     const id = randomUUID();
-    const row = (await client.query<LoginRow>(
-      `INSERT INTO agent_login_requests(id, agent_id, status, expires_at)
+    const row = (
+      await client.query<LoginRow>(
+        `INSERT INTO agent_login_requests(id, agent_id, status, expires_at)
        VALUES($1, $2, 'pending', strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+16 minutes'))
        RETURNING *`,
-      [id, agentId],
-    )).rows[0]!;
+        [id, agentId],
+      )
+    ).rows[0]!;
 
     notifyAfterCommit(client, publish, { type: 'command', command: 'login-requested', agentId, requestId: id });
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'login_requested' });
@@ -378,18 +395,22 @@ export async function requestAgentLogin(pool: Pool, agentId: string, publish?: P
 export async function cancelAgentLogin(pool: Pool, agentId: string, requestId: string, publish?: PublishNotification) {
   await expireLogins(pool, agentId);
   return transaction(pool, async client => {
-    const row = (await client.query<LoginRow>(
-      'SELECT * FROM agent_login_requests WHERE agent_id = $1 AND id = $2',
-      [agentId, requestId],
-    )).rows[0];
+    const row = (
+      await client.query<LoginRow>('SELECT * FROM agent_login_requests WHERE agent_id = $1 AND id = $2', [
+        agentId,
+        requestId,
+      ])
+    ).rows[0];
     if (!row) throw new HttpError(404, '登录请求不存在');
     if (!ACTIVE_LOGIN_STATUSES.includes(row.status)) throw new HttpError(409, '登录请求已结束');
-    const updated = (await client.query<LoginRow>(
-      `UPDATE agent_login_requests
+    const updated = (
+      await client.query<LoginRow>(
+        `UPDATE agent_login_requests
        SET status = 'cancelled', message = '登录请求已取消', updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
        WHERE id = $1 RETURNING *`,
-      [requestId],
-    )).rows[0]!;
+        [requestId],
+      )
+    ).rows[0]!;
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'login_cancelled' });
     return mapLogin(updated);
   });
@@ -404,10 +425,12 @@ export async function reportLoginProgress(
 ) {
   await expireLogins(pool, agent.id);
   return transaction(pool, async client => {
-    const row = (await client.query<LoginRow>(
-      'SELECT * FROM agent_login_requests WHERE agent_id = $1 AND id = $2',
-      [agent.id, requestId],
-    )).rows[0];
+    const row = (
+      await client.query<LoginRow>('SELECT * FROM agent_login_requests WHERE agent_id = $1 AND id = $2', [
+        agent.id,
+        requestId,
+      ])
+    ).rows[0];
     if (!row) throw new HttpError(404, '登录请求不存在');
     const allowed: Record<string, string[]> = {
       pending: ['starting', 'cancelled', 'expired'],
@@ -417,8 +440,9 @@ export async function reportLoginProgress(
     if (!allowed[row.status]?.includes(body.status)) throw new HttpError(409, '不允许的登录状态转换');
     const uri = body.status === 'waiting_user' ? validateVerificationUri(agent.driver, body.verificationUri) : null;
     const expires = body.expiresAt ? new Date(body.expiresAt) : null;
-    const updated = (await client.query<LoginRow>(
-      `UPDATE agent_login_requests
+    const updated = (
+      await client.query<LoginRow>(
+        `UPDATE agent_login_requests
        SET status = $2,
            verification_uri = COALESCE($3, verification_uri),
            user_code = COALESCE($4, user_code),
@@ -426,15 +450,16 @@ export async function reportLoginProgress(
            message = $6,
            updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
        WHERE id = $1 RETURNING *`,
-      [
-        requestId,
-        body.status,
-        uri,
-        body.status === 'waiting_user' ? body.userCode ?? null : null,
-        expires && Number.isFinite(expires.getTime()) ? expires : null,
-        body.message ?? null,
-      ],
-    )).rows[0]!;
+        [
+          requestId,
+          body.status,
+          uri,
+          body.status === 'waiting_user' ? (body.userCode ?? null) : null,
+          expires && Number.isFinite(expires.getTime()) ? expires : null,
+          body.message ?? null,
+        ],
+      )
+    ).rows[0]!;
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'login_progress' });
     const { userCode: _u, verificationUri: _v, ...safe } = mapLogin(updated);
     return safe;

@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const ALLOWED_STATUSES = new Set(['todo', 'doing', 'review']);
 
@@ -67,7 +67,10 @@ export function createSlateCommand(request, defaults) {
       }
       if (!cardId) throw new Error('请提供 cardId');
       const note = inputObj && typeof inputObj.note === 'string' ? inputObj.note : undefined;
-      return request(`/cards/${cardId}/status`, { method: 'POST', body: { status: nextStatus, ...(note ? { note } : {}) } });
+      return request(`/cards/${cardId}/status`, {
+        method: 'POST',
+        body: { status: nextStatus, ...(note ? { note } : {}) },
+      });
     }
 
     if (command === 'comment') {
@@ -83,7 +86,9 @@ export function createSlateCommand(request, defaults) {
       const cardId = argv[0] ?? defaults.cardId;
       if (!cardId) throw new Error('请提供 cardId');
       if (!inputObj || typeof inputObj.label !== 'string' || !inputObj.label.trim()) {
-        throw new Error('output 需要从 stdin 传入 {"label":"...", "path?":"...", "branch?":"...", "summary?":"...", "url?":"..."}');
+        throw new Error(
+          'output 需要从 stdin 传入 {"label":"...", "path?":"...", "branch?":"...", "summary?":"...", "url?":"..."}',
+        );
       }
       return request(`/cards/${cardId}/outputs`, { method: 'POST', body: inputObj });
     }
@@ -92,11 +97,15 @@ export function createSlateCommand(request, defaults) {
       const cardId = argv[0] ?? defaults.cardId;
       if (!cardId) throw new Error('请提供 cardId');
       if (!inputObj || typeof inputObj.question !== 'string' || !inputObj.question.trim()) {
-        throw new Error('ask 需要从 stdin 传入 {"question":"...", "context?":"...", "options?":[{"id":"a","label":"...","description?":"...","recommended?":true}]}');
+        throw new Error(
+          'ask 需要从 stdin 传入 {"question":"...", "context?":"...", "options?":[{"id":"a","label":"...","description?":"...","recommended?":true}]}',
+        );
       }
       const payload = {
         question: inputObj.question.trim(),
-        ...(typeof inputObj.context === 'string' && inputObj.context.trim() ? { context: inputObj.context.trim() } : {}),
+        ...(typeof inputObj.context === 'string' && inputObj.context.trim()
+          ? { context: inputObj.context.trim() }
+          : {}),
       };
       if (Array.isArray(inputObj.options) && inputObj.options.length > 0) {
         payload.options = inputObj.options.map((opt, idx) =>
@@ -105,7 +114,9 @@ export function createSlateCommand(request, defaults) {
             : {
                 id: typeof opt.id === 'string' && opt.id.trim() ? opt.id.trim() : `opt-${idx + 1}`,
                 label: String(opt.label ?? '').trim(),
-                ...(typeof opt.description === 'string' && opt.description.trim() ? { description: opt.description.trim() } : {}),
+                ...(typeof opt.description === 'string' && opt.description.trim()
+                  ? { description: opt.description.trim() }
+                  : {}),
                 recommended: Boolean(opt.recommended),
               },
         );
@@ -113,7 +124,9 @@ export function createSlateCommand(request, defaults) {
       return request(`/cards/${cardId}/decisions`, { method: 'POST', body: payload });
     }
 
-    throw new Error(`未知 slate 子命令：${command}。可用命令：list, read, events, create, update, status, comment, output, ask`);
+    throw new Error(
+      `未知 slate 子命令：${command}。可用命令：list, read, events, create, update, status, comment, output, ask`,
+    );
   };
 }
 
@@ -135,7 +148,14 @@ export async function loadRuntime(configFile) {
   return { runtime, cred };
 }
 
-export async function main(configFile, argv = process.argv.slice(2), stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, fetcher = fetch) {
+export async function main(
+  configFile,
+  argv = process.argv.slice(2),
+  stdin = process.stdin,
+  stdout = process.stdout,
+  stderr = process.stderr,
+  fetcher = fetch,
+) {
   try {
     const [command, ...rest] = argv;
     if (!command || command === '--help' || command === '-h') {

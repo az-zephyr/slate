@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { z } from 'zod';
 import {
   agentLoginProgressSchema,
   agentPresenceReportSchema,
@@ -18,12 +16,24 @@ import {
   cardStatusSchema,
   cardUpdateSchema,
   commentCreateSchema,
+  type Project,
   processingReportSchema,
   projectCreateSchema,
   projectUpdateSchema,
-  type Project,
 } from '@slate/contracts';
-import { transaction, type Pool } from '../db/pool.js';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { type Pool, transaction } from '../db/pool.js';
+import {
+  cancelAgentLogin,
+  deleteAgent,
+  listAgents,
+  registerAgent,
+  reportLoginProgress,
+  reportPresence,
+  requestAgentLogin,
+  updateAgent,
+} from '../domain/agents.js';
 import {
   applyAssistantProposals,
   cancelAssistantRun,
@@ -52,16 +62,6 @@ import {
   stopCardAgent,
   updateCard,
 } from '../domain/cards.js';
-import {
-  cancelAgentLogin,
-  deleteAgent,
-  listAgents,
-  registerAgent,
-  reportLoginProgress,
-  reportPresence,
-  requestAgentLogin,
-  updateAgent,
-} from '../domain/agents.js';
 import { notifyAfterCommit } from '../domain/notifications.js';
 import { HttpError } from './errors.js';
 import type { BoardEventStreams } from './event-stream.js';
@@ -69,12 +69,17 @@ import type { BoardEventStreams } from './event-stream.js';
 const uuid = z.string().uuid();
 const idParam = (req: FastifyRequest, key = 'id') => uuid.parse((req.params as Record<string, string>)[key]);
 
-const eventQuery = z.object({
-  cursor: z.string().regex(/^(0|[1-9][0-9]{0,18})$/).default('0'),
-  limit: z.coerce.number().int().min(1).max(200).default(100),
-  projectId: uuid.optional(),
-  cardId: uuid.optional(),
-}).strict();
+const eventQuery = z
+  .object({
+    cursor: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .default('0'),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+    projectId: uuid.optional(),
+    cardId: uuid.optional(),
+  })
+  .strict();
 
 const optionalQueryBoolean = z.preprocess(value => {
   if (value === undefined || typeof value === 'boolean') return value;
@@ -86,15 +91,17 @@ const optionalQueryBoolean = z.preprocess(value => {
   return value;
 }, z.boolean().optional());
 
-const cardListQuery = z.object({
-  projectId: uuid.optional(),
-  status: cardStatusSchema.optional(),
-  search: z.string().max(200).optional(),
-  tag: z.string().max(40).optional(),
-  agentId: uuid.optional(),
-  parentId: uuid.optional(),
-  includeArchived: optionalQueryBoolean,
-}).strict();
+const cardListQuery = z
+  .object({
+    projectId: uuid.optional(),
+    status: cardStatusSchema.optional(),
+    search: z.string().max(200).optional(),
+    tag: z.string().max(40).optional(),
+    agentId: uuid.optional(),
+    parentId: uuid.optional(),
+    includeArchived: optionalQueryBoolean,
+  })
+  .strict();
 
 function requireHuman(req: FastifyRequest, action: string) {
   if (req.actor.kind !== 'human') throw new HttpError(403, `仅本机操作者可以${action}`);
@@ -148,16 +155,22 @@ export function registerRoutes(
     const id = randomUUID();
     const project = await transaction(pool, async client => {
       if (data.defaultAgentId) {
-        const ag = (await client.query<{ project_id: string | null }>('SELECT project_id FROM agents WHERE id = $1', [data.defaultAgentId])).rows[0];
+        const ag = (
+          await client.query<{ project_id: string | null }>('SELECT project_id FROM agents WHERE id = $1', [
+            data.defaultAgentId,
+          ])
+        ).rows[0];
         if (!ag) throw new HttpError(400, '默认主 Agent 不存在');
         if (ag.project_id) throw new HttpError(400, '该 Agent 已绑定其他项目');
       }
-      const row = (await client.query<Parameters<typeof mapProject>[0]>(
-        `INSERT INTO projects(id, name, description, root_path, default_agent_id, parallel_mode)
+      const row = (
+        await client.query<Parameters<typeof mapProject>[0]>(
+          `INSERT INTO projects(id, name, description, root_path, default_agent_id, parallel_mode)
          VALUES($1, $2, $3, $4, $5, $6)
          RETURNING id, name, description, root_path, default_agent_id, parallel_mode, created_at`,
-        [id, data.name, data.description, data.rootPath, data.defaultAgentId ?? null, data.parallelMode],
-      )).rows[0]!;
+          [id, data.name, data.description, data.rootPath, data.defaultAgentId ?? null, data.parallelMode],
+        )
+      ).rows[0]!;
       notifyAfterCommit(client, streams.publish, { type: 'board_updated', projectId: id, reason: 'project_created' });
       return mapProject(row);
     });
@@ -167,11 +180,13 @@ export function registerRoutes(
   app.get('/v1/projects/:id', async request => {
     const id = idParam(request);
     if (request.agent?.projectId && request.agent.projectId !== id) throw new HttpError(403, '该 Agent 无权访问此项目');
-    const row = (await pool.query<Parameters<typeof mapProject>[0]>(
-      `SELECT id, name, description, root_path, default_agent_id, parallel_mode, created_at
+    const row = (
+      await pool.query<Parameters<typeof mapProject>[0]>(
+        `SELECT id, name, description, root_path, default_agent_id, parallel_mode, created_at
        FROM projects WHERE id = $1`,
-      [id],
-    )).rows[0];
+        [id],
+      )
+    ).rows[0];
     if (!row) throw new HttpError(404, '项目不存在');
     return mapProject(row);
   });
@@ -184,12 +199,17 @@ export function registerRoutes(
       const existing = await client.query('SELECT 1 FROM projects WHERE id = $1', [id]);
       if (!existing.rowCount) throw new HttpError(404, '项目不存在');
       if (data.defaultAgentId) {
-        const ag = (await client.query<{ project_id: string | null }>('SELECT project_id FROM agents WHERE id = $1', [data.defaultAgentId])).rows[0];
+        const ag = (
+          await client.query<{ project_id: string | null }>('SELECT project_id FROM agents WHERE id = $1', [
+            data.defaultAgentId,
+          ])
+        ).rows[0];
         if (!ag) throw new HttpError(400, '默认主 Agent 不存在');
         if (ag.project_id && ag.project_id !== id) throw new HttpError(400, '该 Agent 不属于此项目');
       }
-      const row = (await client.query<Parameters<typeof mapProject>[0]>(
-        `UPDATE projects SET
+      const row = (
+        await client.query<Parameters<typeof mapProject>[0]>(
+          `UPDATE projects SET
            name = COALESCE($2, name),
            description = COALESCE($3, description),
            root_path = COALESCE($4, root_path),
@@ -197,16 +217,17 @@ export function registerRoutes(
            parallel_mode = COALESCE($7, parallel_mode)
          WHERE id = $1
          RETURNING id, name, description, root_path, default_agent_id, parallel_mode, created_at`,
-        [
-          id,
-          data.name ?? null,
-          data.description ?? null,
-          data.rootPath ?? null,
-          data.defaultAgentId !== undefined ? 1 : 0,
-          data.defaultAgentId ?? null,
-          data.parallelMode ?? null,
-        ],
-      )).rows[0]!;
+          [
+            id,
+            data.name ?? null,
+            data.description ?? null,
+            data.rootPath ?? null,
+            data.defaultAgentId !== undefined ? 1 : 0,
+            data.defaultAgentId ?? null,
+            data.parallelMode ?? null,
+          ],
+        )
+      ).rows[0]!;
       notifyAfterCommit(client, streams.publish, { type: 'board_updated', projectId: id, reason: 'project_updated' });
       return mapProject(row);
     });
@@ -268,7 +289,14 @@ export function registerRoutes(
   app.post('/v1/cards/:id/decisions/:decisionId/resolve', async request => {
     requireHuman(request, '确认决策');
     const data = cardDecisionResolveSchema.parse(request.body);
-    return resolveCardDecision(pool, request.actor, idParam(request), idParam(request, 'decisionId'), data, streams.publish);
+    return resolveCardDecision(
+      pool,
+      request.actor,
+      idParam(request),
+      idParam(request, 'decisionId'),
+      data,
+      streams.publish,
+    );
   });
 
   app.post('/v1/cards/:id/decisions/:decisionId/dismiss', async request => {
@@ -282,7 +310,10 @@ export function registerRoutes(
 
   app.post('/v1/cards/:id/archive', async request => {
     requireHuman(request, '归档卡片');
-    const body = z.object({ archived: z.boolean().default(true) }).strict().parse(request.body ?? {});
+    const body = z
+      .object({ archived: z.boolean().default(true) })
+      .strict()
+      .parse(request.body ?? {});
     return archiveCard(pool, idParam(request), body.archived, streams.publish);
   });
 
@@ -293,7 +324,9 @@ export function registerRoutes(
 
   app.post('/v1/cards/:id/agents/:agentId/stop', async (request, reply) => {
     requireHuman(request, '停止 Agent');
-    return reply.code(201).send(await stopCardAgent(pool, request.actor, idParam(request), idParam(request, 'agentId'), streams.publish));
+    return reply
+      .code(201)
+      .send(await stopCardAgent(pool, request.actor, idParam(request), idParam(request, 'agentId'), streams.publish));
   });
 
   app.post('/v1/cards/:id/processing', async request => {
@@ -385,12 +418,15 @@ export function registerRoutes(
   // ---- Project Assistant & AI Card Drafting ----
   app.get('/v1/assistant/runs', async request => {
     requireHuman(request, '查看项目助手记录');
-    const query = z.object({
-      projectId: uuid,
-      kind: assistantRunKindSchema.optional(),
-      threadId: uuid.optional(),
-      limit: z.coerce.number().int().min(1).max(100).optional(),
-    }).strict().parse(request.query);
+    const query = z
+      .object({
+        projectId: uuid,
+        kind: assistantRunKindSchema.optional(),
+        threadId: uuid.optional(),
+        limit: z.coerce.number().int().min(1).max(100).optional(),
+      })
+      .strict()
+      .parse(request.query);
     return { runs: await listAssistantRuns(pool, query) };
   });
 

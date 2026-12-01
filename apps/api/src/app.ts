@@ -1,11 +1,11 @@
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
-import type { Pool } from './db/pool.js';
 import { registerAuthContext } from './auth/context.js';
-import { registerRoutes } from './http/routes.js';
+import { config } from './config.js';
+import type { Pool } from './db/pool.js';
 import { HttpError } from './http/errors.js';
 import { BoardEventStreams } from './http/event-stream.js';
-import { config } from './config.js';
+import { registerRoutes } from './http/routes.js';
 
 export async function createApp(options: { pool: Pool; webOrigin?: string; sandboxRoot?: string; logger?: boolean }) {
   const app = Fastify({
@@ -15,8 +15,14 @@ export async function createApp(options: { pool: Pool; webOrigin?: string; sandb
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ZodError) return reply.code(400).send({ message: '请求参数不合法', issues: error.issues });
-    if (error instanceof HttpError) return reply.code(error.statusCode).send({ message: error.message, ...error.details });
-    if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number' && error.statusCode < 500) {
+    if (error instanceof HttpError)
+      return reply.code(error.statusCode).send({ message: error.message, ...error.details });
+    if (
+      error instanceof Error &&
+      'statusCode' in error &&
+      typeof error.statusCode === 'number' &&
+      error.statusCode < 500
+    ) {
       return reply.code(error.statusCode).send({ message: error.message });
     }
     if (request.routeOptions.url?.includes('/login') || request.routeOptions.url?.includes('/presence')) {

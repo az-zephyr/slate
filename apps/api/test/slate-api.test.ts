@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createTestDatabase } from './test-database.js';
 
@@ -25,38 +25,50 @@ describe('V2 Collaborative Kanban API', () => {
 
   it('supports projects with rootPath/defaultAgent, multi-CLI registration, @ routing, and parallel self-aware status', async () => {
     // 1. Register Codex, Claude Code, and Antigravity
-    const regCodex = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })).json();
-    const regClaude = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude Code', driver: 'claude-code' } })).json();
-    const regAgy = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })).json();
+    const regCodex = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const regClaude = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude Code', driver: 'claude-code' } })
+    ).json();
+    const regAgy = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
+    ).json();
 
     expect(regCodex.agent.authMode).toBe('device_flow');
     expect(regClaude.agent.authMode).toBe('local_session');
     expect(regAgy.agent.authMode).toBe('local_session');
 
     // 2. Create project with real rootPath + default primary agent = Codex
-    const project = (await app.inject({
-      method: 'POST',
-      url: '/v1/projects',
-      payload: { name: '核心应用', rootPath: sandboxDir, defaultAgentId: regCodex.agent.id, parallelMode: 'auto' },
-    })).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '核心应用', rootPath: sandboxDir, defaultAgentId: regCodex.agent.id, parallelMode: 'auto' },
+      })
+    ).json();
     expect(project.defaultAgentId).toBe(regCodex.agent.id);
     expect(project.rootPath).toBe(sandboxDir);
 
     // 3. Human creates a card WITHOUT @ -> routed to default primary agent (Codex)
-    const card1 = (await app.inject({
-      method: 'POST',
-      url: '/v1/cards',
-      payload: { projectId: project.id, title: '设计并实现登录页' },
-    })).json();
+    const card1 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '设计并实现登录页' },
+      })
+    ).json();
     expect(card1.events[0].data.targetActorIds).toEqual([regCodex.agent.id]);
     expect(card1.events[0].data.routingReason).toBe('default_agent');
 
     // 4. Human creates a card WITH @Claude Code and @Antigravity -> true parallel routing
-    const card2 = (await app.inject({
-      method: 'POST',
-      url: '/v1/cards',
-      payload: { projectId: project.id, title: '重构用户中心', mentions: [regClaude.agent.id, regAgy.agent.id] },
-    })).json();
+    const card2 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '重构用户中心', mentions: [regClaude.agent.id, regAgy.agent.id] },
+      })
+    ).json();
     expect(card2.events[0].data.targetActorIds).toEqual([regClaude.agent.id, regAgy.agent.id]);
     expect(card2.events[0].data.routingReason).toBe('mention');
 
@@ -65,17 +77,19 @@ describe('V2 Collaborative Kanban API', () => {
     const agyHeader = { authorization: `Bearer ${regAgy.token}` };
 
     // 5. Agents have full card edit power: edit body/checklist/tags, create child card, add output with file preview
-    const updated = (await app.inject({
-      method: 'PATCH',
-      url: `/v1/cards/${card2.id}`,
-      headers: claudeHeader,
-      payload: {
-        body: '## 方案\n- 拆分接口与页面\n- 并行推进',
-        tags: ['重构', '前端'],
-        checklist: [{ id: 'c1', text: '设计数据结构', done: true }],
-        summary: '补充了重构方案与清单',
-      },
-    })).json();
+    const updated = (
+      await app.inject({
+        method: 'PATCH',
+        url: `/v1/cards/${card2.id}`,
+        headers: claudeHeader,
+        payload: {
+          body: '## 方案\n- 拆分接口与页面\n- 并行推进',
+          tags: ['重构', '前端'],
+          checklist: [{ id: 'c1', text: '设计数据结构', done: true }],
+          summary: '补充了重构方案与清单',
+        },
+      })
+    ).json();
     expect(updated.body).toContain('拆分接口与页面');
     expect(updated.revisions).toHaveLength(1);
     expect(updated.revisions[0].actorName).toBe('Claude Code');
@@ -92,16 +106,20 @@ describe('V2 Collaborative Kanban API', () => {
 
     // Output + safe local file preview
     writeFileSync(path.join(sandboxDir, 'report.md'), '# 测试产出\n一切正常');
-    const outRes = (await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card2.id}/outputs`,
-      headers: claudeHeader,
-      payload: { label: '方案文档', path: 'report.md', branch: 'slate/test/claude' },
-    })).json();
-    const preview = (await app.inject({
-      method: 'GET',
-      url: `/v1/cards/${card2.id}/outputs/${outRes.output.id}/preview`,
-    })).json();
+    const outRes = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card2.id}/outputs`,
+        headers: claudeHeader,
+        payload: { label: '方案文档', path: 'report.md', branch: 'slate/test/claude' },
+      })
+    ).json();
+    const preview = (
+      await app.inject({
+        method: 'GET',
+        url: `/v1/cards/${card2.id}/outputs/${outRes.output.id}/preview`,
+      })
+    ).json();
     expect(preview.content).toContain('# 测试产出');
 
     // 6. Agent status transitions: allowed todo/doing/review, forbidden done
@@ -114,22 +132,26 @@ describe('V2 Collaborative Kanban API', () => {
     expect(doneAttempt.statusCode).toBe(403);
 
     // Claude moves card2 -> review
-    const review1 = (await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card2.id}/status`,
-      headers: claudeHeader,
-      payload: { status: 'review', note: '后端接口已完成' },
-    })).json();
+    const review1 = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card2.id}/status`,
+        headers: claudeHeader,
+        payload: { status: 'review', note: '后端接口已完成' },
+      })
+    ).json();
     expect(review1.changed).toBe(true);
     expect(review1.currentStatus).toBe('review');
 
     // Parallel Antigravity ALSO tries to move card2 -> review -> receives self-aware info instead of crash
-    const review2 = (await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card2.id}/status`,
-      headers: agyHeader,
-      payload: { status: 'review', note: '前端页面已完成' },
-    })).json();
+    const review2 = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card2.id}/status`,
+        headers: agyHeader,
+        payload: { status: 'review', note: '前端页面已完成' },
+      })
+    ).json();
     expect(review2.changed).toBe(false);
     expect(review2.currentStatus).toBe('review');
     expect(review2.lastStatusChange.actorName).toBe('Claude Code');
@@ -146,29 +168,35 @@ describe('V2 Collaborative Kanban API', () => {
     expect(agyComment.statusCode).toBe(201);
 
     // 7. Multi-participant comment WITHOUT @ -> silent public note (targetActorIds = [])
-    const silentNote = (await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card2.id}/comments`,
-      payload: { text: '记个备忘：明天发版前再复核一次' },
-    })).json();
+    const silentNote = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card2.id}/comments`,
+        payload: { text: '记个备忘：明天发版前再复核一次' },
+      })
+    ).json();
     expect(silentNote.data.targetActorIds).toEqual([]);
     expect(silentNote.data.routingReason).toBe('none');
 
     // Comment WITH @Codex -> wakes only Codex
-    const mentionCodex = (await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card2.id}/comments`,
-      payload: { text: '@Codex 顺便跑一下压测', mentions: [regCodex.agent.id] },
-    })).json();
+    const mentionCodex = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card2.id}/comments`,
+        payload: { text: '@Codex 顺便跑一下压测', mentions: [regCodex.agent.id] },
+      })
+    ).json();
     expect(mentionCodex.data.targetActorIds).toEqual([regCodex.agent.id]);
     expect(mentionCodex.data.routingReason).toBe('mention');
 
     // Reply to Antigravity comment -> routes only to Antigravity
-    const replyAgy = (await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card2.id}/comments`,
-      payload: { text: '收到，样式再微调一下', replyTo: agyComment.json().id },
-    })).json();
+    const replyAgy = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card2.id}/comments`,
+        payload: { text: '收到，样式再微调一下', replyTo: agyComment.json().id },
+      })
+    ).json();
     expect(replyAgy.data.targetActorIds).toEqual([regAgy.agent.id]);
     expect(replyAgy.data.routingReason).toBe('reply');
 
@@ -182,11 +210,13 @@ describe('V2 Collaborative Kanban API', () => {
     expect(revertAttempt.statusCode).toBe(404);
 
     // 9. Human completes card -> Agent gets 409 if trying to change status afterwards
-    const humanDone = (await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card2.id}/status`,
-      payload: { status: 'done' },
-    })).json();
+    const humanDone = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card2.id}/status`,
+        payload: { status: 'done' },
+      })
+    ).json();
     expect(humanDone.currentStatus).toBe('done');
 
     const agentAfterDone = await app.inject({
@@ -215,18 +245,24 @@ describe('V2 Collaborative Kanban API', () => {
   });
 
   it('supports project assistant runs, AI card drafting, session reuse, and proposal application', async () => {
-    const regCodex = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })).json();
+    const regCodex = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
     const codexHeader = { authorization: `Bearer ${regCodex.token}` };
-    const project = (await app.inject({
-      method: 'POST',
-      url: '/v1/projects',
-      payload: { name: 'Slate', rootPath: sandboxDir, defaultAgentId: regCodex.agent.id },
-    })).json();
-    const existingCard = (await app.inject({
-      method: 'POST',
-      url: '/v1/cards',
-      payload: { projectId: project.id, title: '旧版同步脚本清理', status: 'done' },
-    })).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: 'Slate', rootPath: sandboxDir, defaultAgentId: regCodex.agent.id },
+      })
+    ).json();
+    const existingCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '旧版同步脚本清理', status: 'done' },
+      })
+    ).json();
 
     // 1. Create an assistant_chat run and let Agent claim & complete it with proposals
     const runRes = await app.inject({
@@ -314,41 +350,51 @@ describe('V2 Collaborative Kanban API', () => {
     expect(newCard.events[0].data.targetActorIds).toEqual([regCodex.agent.id]);
 
     // 3. Follow-up run in same thread automatically reuses sessionId
-    const followUp = (await app.inject({
-      method: 'POST',
-      url: '/v1/assistant/runs',
-      payload: {
-        projectId: project.id,
-        agentId: regCodex.agent.id,
-        kind: 'assistant_chat',
-        threadId: run1.threadId,
-        prompt: '再帮我看一下优先级',
-      },
-    })).json();
+    const followUp = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: project.id,
+          agentId: regCodex.agent.id,
+          kind: 'assistant_chat',
+          threadId: run1.threadId,
+          prompt: '再帮我看一下优先级',
+        },
+      })
+    ).json();
     expect(followUp.sessionId).toBe('sess-assistant-1');
 
     // Cancel queued follow-up cleanly
-    const cancelled = (await app.inject({
-      method: 'POST',
-      url: `/v1/assistant/runs/${followUp.id}/cancel`,
-      payload: {},
-    })).json();
+    const cancelled = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/assistant/runs/${followUp.id}/cancel`,
+        payload: {},
+      })
+    ).json();
     expect(cancelled.status).toBe('cancelled');
   });
 
   it('supports structured agent decisions (slate ask), pending count badges, and one-click human resolution waking the agent', async () => {
-    const regClaude = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude Code', driver: 'claude-code' } })).json();
+    const regClaude = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude Code', driver: 'claude-code' } })
+    ).json();
     const claudeHeader = { authorization: `Bearer ${regClaude.token}` };
-    const project = (await app.inject({
-      method: 'POST',
-      url: '/v1/projects',
-      payload: { name: 'Slate', rootPath: sandboxDir },
-    })).json();
-    const card = (await app.inject({
-      method: 'POST',
-      url: '/v1/cards',
-      payload: { projectId: project.id, title: '登录失效交互改造', status: 'doing' },
-    })).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: 'Slate', rootPath: sandboxDir },
+      })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '登录失效交互改造', status: 'doing' },
+      })
+    ).json();
 
     // 1. Agent raises a structured decision
     const askRes = await app.inject({
@@ -394,12 +440,14 @@ describe('V2 Collaborative Kanban API', () => {
     expect(cardsAfter[0].pendingDecisionCount).toBe(0);
 
     // 3. Agent asks another question and human dismisses it
-    const ask2 = (await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card.id}/decisions`,
-      headers: claudeHeader,
-      payload: { question: '是否顺便改暗色主题？' },
-    })).json();
+    const ask2 = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/decisions`,
+        headers: claudeHeader,
+        payload: { question: '是否顺便改暗色主题？' },
+      })
+    ).json();
     const dismissRes = await app.inject({
       method: 'POST',
       url: `/v1/cards/${card.id}/decisions/${ask2.id}/dismiss`,
@@ -411,21 +459,27 @@ describe('V2 Collaborative Kanban API', () => {
   });
 
   it('parses includeArchived query booleans strictly without treating "false" or "0" as true', async () => {
-    const project = (await app.inject({
-      method: 'POST',
-      url: '/v1/projects',
-      payload: { name: '归档测试项目', rootPath: sandboxDir },
-    })).json();
-    const activeCard = (await app.inject({
-      method: 'POST',
-      url: '/v1/cards',
-      payload: { projectId: project.id, title: '活跃卡片' },
-    })).json();
-    const archivedCard = (await app.inject({
-      method: 'POST',
-      url: '/v1/cards',
-      payload: { projectId: project.id, title: '已归档卡片' },
-    })).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '归档测试项目', rootPath: sandboxDir },
+      })
+    ).json();
+    const activeCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '活跃卡片' },
+      })
+    ).json();
+    const archivedCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '已归档卡片' },
+      })
+    ).json();
     const archiveRes = await app.inject({
       method: 'POST',
       url: `/v1/cards/${archivedCard.id}/archive`,
@@ -442,7 +496,12 @@ describe('V2 Collaborative Kanban API', () => {
     for (const query of ['&includeArchived=true', '&includeArchived=1']) {
       const res = await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}${query}` });
       expect(res.statusCode).toBe(200);
-      expect(res.json().map((c: { id: string }) => c.id).sort()).toEqual([activeCard.id, archivedCard.id].sort());
+      expect(
+        res
+          .json()
+          .map((c: { id: string }) => c.id)
+          .sort(),
+      ).toEqual([activeCard.id, archivedCard.id].sort());
     }
 
     const invalidRes = await app.inject({
@@ -453,18 +512,24 @@ describe('V2 Collaborative Kanban API', () => {
   });
 
   it('rejects duplicate decision option IDs and non-http(s) device login verificationUri', async () => {
-    const regCodex = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })).json();
+    const regCodex = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
     const codexHeader = { authorization: `Bearer ${regCodex.token}` };
-    const project = (await app.inject({
-      method: 'POST',
-      url: '/v1/projects',
-      payload: { name: '合约校验项目', rootPath: sandboxDir },
-    })).json();
-    const card = (await app.inject({
-      method: 'POST',
-      url: '/v1/cards',
-      payload: { projectId: project.id, title: '校验决策与登录链接' },
-    })).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '合约校验项目', rootPath: sandboxDir },
+      })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '校验决策与登录链接' },
+      })
+    ).json();
 
     const dupOptionsRes = await app.inject({
       method: 'POST',
@@ -539,11 +604,13 @@ describe('V2 Collaborative Kanban API', () => {
   });
 
   it('enforces project deletion 404 vs 422 ordering and blocks cross-project defaultAgentId on creation', async () => {
-    const project1 = (await app.inject({
-      method: 'POST',
-      url: '/v1/projects',
-      payload: { name: '唯一项目', rootPath: sandboxDir },
-    })).json();
+    const project1 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '唯一项目', rootPath: sandboxDir },
+      })
+    ).json();
 
     // Deleting a non-existent project should return 404 even when only 1 project exists
     const missingDelete = await app.inject({
@@ -560,11 +627,13 @@ describe('V2 Collaborative Kanban API', () => {
     expect(soleDelete.statusCode).toBe(422);
 
     // Register an agent scoped to project1, then ensure a new project cannot claim it as defaultAgentId
-    const scopedAgent = (await app.inject({
-      method: 'POST',
-      url: '/v1/agents',
-      payload: { name: '项目专属 Codex', driver: 'codex', projectId: project1.id },
-    })).json();
+    const scopedAgent = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: '项目专属 Codex', driver: 'codex', projectId: project1.id },
+      })
+    ).json();
     const badCreate = await app.inject({
       method: 'POST',
       url: '/v1/projects',
@@ -573,11 +642,13 @@ describe('V2 Collaborative Kanban API', () => {
     expect(badCreate.statusCode).toBe(400);
 
     // Creating a second valid project allows deleting the first one
-    const project2 = (await app.inject({
-      method: 'POST',
-      url: '/v1/projects',
-      payload: { name: '第二个项目' },
-    })).json();
+    const project2 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '第二个项目' },
+      })
+    ).json();
     const okDelete = await app.inject({
       method: 'DELETE',
       url: `/v1/projects/${project2.id}`,

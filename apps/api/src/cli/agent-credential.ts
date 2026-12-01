@@ -2,13 +2,15 @@ import { mkdir, open } from 'node:fs/promises';
 import path from 'node:path';
 import { driverTypeSchema } from '@slate/contracts';
 import { config, repositoryRoot } from '../config.js';
-import { createPool } from '../db/pool.js';
 import { migrate } from '../db/migrate.js';
+import { createPool } from '../db/pool.js';
 import { registerAgent } from '../domain/agents.js';
 
 const [driverArg, nameArg, projectIdArg] = process.argv.slice(2);
 if (!driverArg || !nameArg) {
-  console.error('用法：pnpm --filter @slate/api agent:credential <codex|claude-code|antigravity> <显示名> [PROJECT_UUID]');
+  console.error(
+    '用法：pnpm --filter @slate/api agent:credential <codex|claude-code|antigravity> <显示名> [PROJECT_UUID]',
+  );
   process.exit(1);
 }
 

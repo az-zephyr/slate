@@ -10,7 +10,8 @@ export type Client = { query: Query; exec(sql: string): void; afterCommit(publis
 export const sqliteTimestamp = (value: Date) => value.toISOString().replace(/Z$/, '000Z');
 
 function bind(value: unknown): SQLInputValue {
-  if (value == null || typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint') return value ?? null;
+  if (value == null || typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint')
+    return value ?? null;
   if (typeof value === 'boolean') return Number(value);
   if (value instanceof Date) return sqliteTimestamp(value);
   if (typeof value === 'object') return JSON.stringify(value);
@@ -23,18 +24,29 @@ export class Pool {
 
   constructor(file: string) {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    try { closeSync(openSync(file, 'wx', 0o600)); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+    try {
+      closeSync(openSync(file, 'wx', 0o600));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
     const info = statSync(file);
-    if (!info.isFile() || (info.mode & 0o077)) throw new Error('SQLite 文件必须是普通文件，且不能允许组或其他用户访问（建议 chmod 600）');
+    if (!info.isFile() || info.mode & 0o077)
+      throw new Error('SQLite 文件必须是普通文件，且不能允许组或其他用户访问（建议 chmod 600）');
     this.db = new DatabaseSync(file, { enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: false });
-    try { this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA recursive_triggers=ON;'); }
-    catch (error) { this.db.close(); throw error; }
+    try {
+      this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA recursive_triggers=ON;');
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
   }
 
   private enqueue<T>(run: () => T | Promise<T>): Promise<T> {
     const result = this.tail.then(run);
-    this.tail = result.then(() => {}, () => {});
+    this.tail = result.then(
+      () => {},
+      () => {},
+    );
     return result;
   }
 
@@ -56,11 +68,22 @@ export class Pool {
     return this.enqueue(async () => {
       const pending: (() => void)[] = [];
       let active = true;
-      const assertActive = () => { if (!active) throw new Error('SQLite transaction is closed'); };
+      const assertActive = () => {
+        if (!active) throw new Error('SQLite transaction is closed');
+      };
       const client: Client = {
-        query: async <R>(sql: string, params?: readonly unknown[]) => { assertActive(); return this.run<R>(sql, params); },
-        exec: sql => { assertActive(); this.db.exec(sql); },
-        afterCommit: publish => { assertActive(); pending.push(publish); },
+        query: async <R>(sql: string, params?: readonly unknown[]) => {
+          assertActive();
+          return this.run<R>(sql, params);
+        },
+        exec: sql => {
+          assertActive();
+          this.db.exec(sql);
+        },
+        afterCommit: publish => {
+          assertActive();
+          pending.push(publish);
+        },
       };
       this.db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
       let result: T;
@@ -70,17 +93,25 @@ export class Pool {
       } catch (error) {
         if (this.db.isTransaction) this.db.exec('ROLLBACK');
         throw error;
-      } finally { active = false; }
+      } finally {
+        active = false;
+      }
       // Dispatch in commit order. Notification failure can't undo a commit, and
       // clients recover missed hints by reading the durable cursor log.
       for (const publish of pending) {
-        try { publish(); } catch { /* best effort */ }
+        try {
+          publish();
+        } catch {
+          /* best effort */
+        }
       }
       return result;
     });
   }
 
-  end() { return this.enqueue(() => this.db.close()); }
+  end() {
+    return this.enqueue(() => this.db.close());
+  }
 }
 
 export const createPool = (file: string) => new Pool(file);

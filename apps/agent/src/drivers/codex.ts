@@ -3,7 +3,15 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
-import { baseEnv, findExecutable, stripAnsi, type AuthCheckResult, type CliDriver, type DriverRunOptions, type DriverRunResult } from './types.js';
+import {
+  type AuthCheckResult,
+  baseEnv,
+  type CliDriver,
+  type DriverRunOptions,
+  type DriverRunResult,
+  findExecutable,
+  stripAnsi,
+} from './types.js';
 
 const DEFAULT_MODEL = process.env.CODEX_MODEL ?? 'gpt-6.1-sol';
 const DEFAULT_EFFORT = process.env.CODEX_REASONING_EFFORT ?? 'xhigh';
@@ -31,7 +39,8 @@ export function codexArgs(workDir: string, sessionId?: string) {
 export function parseCodexLoginStatus(output: string, code: number | null): AuthCheckResult {
   if (code !== 0) return { loginState: 'error', loginMessage: '无法检查 Codex 登录状态' };
   if (/expired|过期/i.test(output)) return { loginState: 'expired', loginMessage: 'Codex 登录已过期' };
-  if (/not logged in|logged out|未登录/i.test(output)) return { loginState: 'logged_out', loginMessage: 'Codex 尚未登录' };
+  if (/not logged in|logged out|未登录/i.test(output))
+    return { loginState: 'logged_out', loginMessage: 'Codex 尚未登录' };
   if (/logged in/i.test(output)) return { loginState: 'logged_in' };
   return { loginState: 'error', loginMessage: '无法识别 Codex 登录状态' };
 }
@@ -79,9 +88,13 @@ export function createCodexDriver(): CliDriver {
       let killTimer: NodeJS.Timeout | undefined;
       const stop = () => {
         if (!child.pid) return;
-        try { process.kill(-child.pid, 'SIGTERM'); } catch {}
+        try {
+          process.kill(-child.pid, 'SIGTERM');
+        } catch {}
         killTimer = setTimeout(() => {
-          try { process.kill(-child.pid!, 'SIGKILL'); } catch {}
+          try {
+            process.kill(-child.pid!, 'SIGKILL');
+          } catch {}
         }, 3_000);
       };
       signal.addEventListener('abort', stop, { once: true });
@@ -108,9 +121,13 @@ export function createCodexDriver(): CliDriver {
       const bin = resolveBin();
       if (!bin) return { loginState: 'error', loginMessage: '本机未找到 codex 可执行文件' };
       let output = '';
-      const res = await spawnLoginCmd(['login', 'status'], AbortSignal.any([signal, AbortSignal.timeout(8_000)]), chunk => {
-        output = (output + chunk).slice(-16_384);
-      });
+      const res = await spawnLoginCmd(
+        ['login', 'status'],
+        AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+        chunk => {
+          output = (output + chunk).slice(-16_384);
+        },
+      );
       return parseCodexLoginStatus(stripAnsi(output), res.code);
     },
 
@@ -159,9 +176,13 @@ export function createCodexDriver(): CliDriver {
           if (closed || result.aborted) return;
           result.aborted = true;
           if (!child.pid) return;
-          try { process.kill(-child.pid, 'SIGTERM'); } catch {}
+          try {
+            process.kill(-child.pid, 'SIGTERM');
+          } catch {}
           killTimer = setTimeout(() => {
-            try { process.kill(-child.pid!, 'SIGKILL'); } catch {}
+            try {
+              process.kill(-child.pid!, 'SIGKILL');
+            } catch {}
           }, 3_000);
         };
 
@@ -186,14 +207,15 @@ export function createCodexDriver(): CliDriver {
                 options.onActivity?.(item.text.replace(/\s+/g, ' ').slice(0, 120));
               }
             }
-          } catch { /* ignore non-json */ }
+          } catch {
+            /* ignore non-json */
+          }
         };
 
         options.signal.addEventListener('abort', stop, { once: true });
         child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
           buf += chunk;
-          let idx: number;
-          while ((idx = buf.indexOf('\n')) >= 0) {
+          for (let idx = buf.indexOf('\n'); idx >= 0; idx = buf.indexOf('\n')) {
             handleLine(buf.slice(0, idx));
             buf = buf.slice(idx + 1);
           }
@@ -202,7 +224,9 @@ export function createCodexDriver(): CliDriver {
         child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
           stderr = (stderr + chunk).slice(-8192);
         });
-        child.once('error', () => { spawnFailed = true; });
+        child.once('error', () => {
+          spawnFailed = true;
+        });
         child.once('close', (code, sig) => {
           if (buf.trim()) handleLine(buf);
           closed = true;
@@ -230,7 +254,9 @@ export function createCodexDriver(): CliDriver {
         child.stdin.end(options.prompt);
       });
 
-      try { await sessionSave; } finally {
+      try {
+        await sessionSave;
+      } finally {
         await atomicJson(options.recordFile, { ...result, args, startedAt, finishedAt: new Date().toISOString() });
       }
       return result;

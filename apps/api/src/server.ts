@@ -1,7 +1,7 @@
+import { createApp } from './app.js';
 import { config } from './config.js';
 import { createPool } from './db/pool.js';
 import { seed } from './db/seed.js';
-import { createApp } from './app.js';
 
 const pool = createPool(config.databasePath);
 await seed(pool);

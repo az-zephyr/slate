@@ -1,10 +1,10 @@
 import type { DriverType } from '@slate/contracts';
-import type { CliDriver } from './types.js';
-import { createCodexDriver } from './codex.js';
-import { createClaudeCodeDriver } from './claude-code.js';
 import { createAntigravityDriver } from './antigravity.js';
+import { createClaudeCodeDriver } from './claude-code.js';
+import { createCodexDriver } from './codex.js';
+import type { CliDriver } from './types.js';
 
-export type { CliDriver, DriverRunOptions, DriverRunResult, AuthCheckResult } from './types.js';
+export type { AuthCheckResult, CliDriver, DriverRunOptions, DriverRunResult } from './types.js';
 
 export function createDriver(type: DriverType): CliDriver {
   if (type === 'codex') return createCodexDriver();
