@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, CheckSquare, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import {
   driverLabels,
@@ -118,18 +118,26 @@ export function CreateCardModal({
   const [manualTags, setManualTags] = useState('');
   const [manualMentions, setManualMentions] = useState<string[]>([]);
 
+  const wasOpenRef = useRef(false);
+  const cardsById = useMemo(() => new Map(cards.map(c => [c.id, c])), [cards]);
+  const isRunning = draftRun?.status === 'queued' || draftRun?.status === 'running';
+  const showDraftReview = mode === 'ai' && draftRun?.status === 'succeeded' && drafts.length > 0;
+
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     setManualStatus(initialStatus);
     setManualMentions(project?.defaultAgentId ? [project.defaultAgentId] : []);
     setLocalError('');
-    if (!aiAgentId && defaultDraftAgentId) setAiAgentId(defaultDraftAgentId);
-    if (!draftRun) {
-      setMode(onlineAgents.length > 0 ? 'ai' : 'manual');
-    } else {
-      setMode('ai');
+    setMode(draftRun || onlineAgents.length > 0 ? 'ai' : 'manual');
+  }, [open, initialStatus, project?.defaultAgentId, onlineAgents.length, draftRun]);
+
+  useEffect(() => {
+    if (!aiAgentId || !onlineAgents.some(a => a.id === aiAgentId)) {
+      if (aiAgentId !== defaultDraftAgentId) setAiAgentId(defaultDraftAgentId);
     }
-  }, [open, initialStatus, project?.defaultAgentId, defaultDraftAgentId, onlineAgents.length, draftRun, aiAgentId]);
+  }, [aiAgentId, onlineAgents, defaultDraftAgentId]);
 
   useEffect(() => {
     if (draftRun?.status === 'succeeded' && draftRun.result && hydratedRunId !== draftRun.id) {
@@ -140,11 +148,19 @@ export function CreateCardModal({
     }
   }, [draftRun, hydratedRunId, project?.defaultAgentId]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      e.preventDefault();
+      if (isRunning || showDraftReview) onMinimize();
+      else onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, isRunning, showDraftReview, onMinimize, onClose]);
 
-  const cardsById = new Map(cards.map(c => [c.id, c]));
-  const isRunning = draftRun?.status === 'queued' || draftRun?.status === 'running';
-  const showDraftReview = mode === 'ai' && draftRun?.status === 'succeeded' && drafts.length > 0;
+  if (!open) return null;
 
   async function startAiDraft(promptText: string, allowMultipleCards = false) {
     if (!project) return;
