@@ -1,0 +1,431 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  AgentIdentity,
+  AssistantPreset,
+  AssistantProposalAction,
+  AssistantProposalApplyResult,
+  AssistantRunCreateInput,
+  AssistantRunKind,
+  AssistantRunOptions,
+  AssistantRunProgressInput,
+  AssistantRunResult,
+  AssistantRunStatus,
+  ClaimedAssistantRunPayload,
+  DriverType,
+  Project,
+  ProjectAssistantRun,
+} from '@slate/contracts';
+import { assistantRunOptionsSchema } from '@slate/contracts';
+import type { RequestActor } from '../auth/context.js';
+import { transaction, type Client, type Pool } from '../db/pool.js';
+import { HttpError } from '../http/errors.js';
+import { listAgents } from './agents.js';
+import { archiveCard, changeCardStatus, createCard, listCards, updateCard } from './cards.js';
+import { notifyAfterCommit, type PublishNotification } from './notifications.js';
+
+interface AssistantRunRow {
+  id: string;
+  project_id: string;
+  thread_id: string;
+  agent_id: string;
+  agent_name: string;
+  driver: DriverType;
+  kind: AssistantRunKind;
+  preset: AssistantPreset | null;
+  prompt: string;
+  options: string;
+  status: AssistantRunStatus;
+  activity_text: string;
+  session_id: string | null;
+  result: string | null;
+  applied_action_ids: string;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const RUN_SELECT = `
+  SELECT r.id, r.project_id, r.thread_id, r.agent_id, a.name AS agent_name, a.driver,
+         r.kind, r.preset, r.prompt, r.options, r.status, r.activity_text,
+         r.session_id, r.result, r.applied_action_ids, r.error_message,
+         r.created_at, r.updated_at
+  FROM project_assistant_runs r
+  JOIN agents a ON a.id = r.agent_id
+`;
+
+const iso = (v: string | Date) => (v instanceof Date ? v.toISOString() : v);
+
+function mapRun(row: AssistantRunRow): ProjectAssistantRun {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    threadId: row.thread_id,
+    agentId: row.agent_id,
+    agentName: row.agent_name,
+    driver: row.driver,
+    kind: row.kind,
+    preset: row.preset,
+    prompt: row.prompt,
+    options: assistantRunOptionsSchema.parse(JSON.parse(row.options || '{}')),
+    status: row.status,
+    activityText: row.activity_text,
+    sessionId: row.session_id,
+    result: row.result ? (JSON.parse(row.result) as AssistantRunResult) : null,
+    appliedActionIds: JSON.parse(row.applied_action_ids || '[]') as string[],
+    errorMessage: row.error_message,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+async function readRunRow(db: Pool | Client, id: string): Promise<AssistantRunRow> {
+  const row = (await db.query<AssistantRunRow>(`${RUN_SELECT} WHERE r.id = $1`, [id])).rows[0];
+  if (!row) throw new HttpError(404, '助手任务不存在');
+  return row;
+}
+
+export async function createAssistantRun(
+  pool: Pool,
+  input: AssistantRunCreateInput,
+  publish?: PublishNotification,
+): Promise<ProjectAssistantRun> {
+  const id = randomUUID();
+  const threadId = input.threadId ?? randomUUID();
+  const options: AssistantRunOptions = assistantRunOptionsSchema.parse(input.options ?? {});
+
+  await transaction(pool, async client => {
+    const project = (await client.query<{ id: string }>('SELECT id FROM projects WHERE id = $1', [input.projectId])).rows[0];
+    if (!project) throw new HttpError(404, '项目不存在');
+
+    const agent = (
+      await client.query<{ id: string; project_id: string | null; enabled: number }>(
+        'SELECT id, project_id, enabled FROM agents WHERE id = $1',
+        [input.agentId],
+      )
+    ).rows[0];
+    if (!agent) throw new HttpError(404, '指定的 Agent 不存在');
+    if (!agent.enabled) throw new HttpError(400, '指定的 Agent 已停用');
+    if (agent.project_id && agent.project_id !== input.projectId) {
+      throw new HttpError(403, '该 Agent 未绑定到此项目');
+    }
+
+    // Reuse previous CLI sessionId when continuing the same assistant_chat thread with the same Agent.
+    let priorSessionId: string | null = null;
+    if (input.kind === 'assistant_chat' && input.threadId) {
+      const prev = (
+        await client.query<{ session_id: string }>(
+          `SELECT session_id FROM project_assistant_runs
+           WHERE thread_id = $1 AND agent_id = $2 AND session_id IS NOT NULL
+           ORDER BY created_at DESC LIMIT 1`,
+          [threadId, input.agentId],
+        )
+      ).rows[0];
+      priorSessionId = prev?.session_id ?? null;
+    }
+
+    await client.query(
+      `INSERT INTO project_assistant_runs(
+         id, project_id, thread_id, agent_id, kind, preset, prompt, options, status, activity_text, session_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', $9, $10)`,
+      [
+        id,
+        input.projectId,
+        threadId,
+        input.agentId,
+        input.kind,
+        input.preset ?? null,
+        input.prompt,
+        JSON.stringify(options),
+        input.kind === 'card_draft' ? '正在等待本机 Agent 整理草稿…' : '正在等待本机 Agent 响应…',
+        priorSessionId,
+      ],
+    );
+
+    notifyAfterCommit(client, publish, {
+      type: 'command',
+      command: 'assistant-run',
+      agentId: input.agentId,
+      runId: id,
+    });
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: input.projectId,
+      reason: 'assistant_run_created',
+    });
+  });
+
+  return mapRun(await readRunRow(pool, id));
+}
+
+export async function listAssistantRuns(
+  pool: Pool,
+  filters: { projectId: string; kind?: AssistantRunKind; threadId?: string; limit?: number },
+): Promise<ProjectAssistantRun[]> {
+  const conditions = ['r.project_id = $1'];
+  const params: unknown[] = [filters.projectId];
+  const push = (val: unknown) => {
+    params.push(val);
+    return `$${params.length}`;
+  };
+  if (filters.kind) conditions.push(`r.kind = ${push(filters.kind)}`);
+  if (filters.threadId) conditions.push(`r.thread_id = ${push(filters.threadId)}`);
+  const limitParam = push(Math.min(Math.max(filters.limit ?? 30, 1), 100));
+
+  const order = filters.threadId ? 'ASC' : 'DESC';
+  const rows = (
+    await pool.query<AssistantRunRow>(
+      `${RUN_SELECT} WHERE ${conditions.join(' AND ')} ORDER BY r.created_at ${order} LIMIT ${limitParam}`,
+      params,
+    )
+  ).rows;
+  return rows.map(mapRun);
+}
+
+export async function getAssistantRun(pool: Pool, id: string): Promise<ProjectAssistantRun> {
+  return mapRun(await readRunRow(pool, id));
+}
+
+export async function claimNextAssistantRun(
+  pool: Pool,
+  agent: AgentIdentity,
+  publish?: PublishNotification,
+): Promise<ClaimedAssistantRunPayload | null> {
+  const claimed = await transaction(pool, async client => {
+    const next = (
+      await client.query<{ id: string; project_id: string }>(
+        `SELECT id, project_id FROM project_assistant_runs
+         WHERE agent_id = $1 AND status = 'queued'
+         ORDER BY created_at ASC LIMIT 1`,
+        [agent.id],
+      )
+    ).rows[0];
+    if (!next) return null;
+
+    await client.query(
+      `UPDATE project_assistant_runs
+       SET status = 'running',
+           activity_text = '正在读取项目看板上下文…',
+           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id = $1`,
+      [next.id],
+    );
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: next.project_id,
+      reason: 'assistant_run_running',
+    });
+    return next;
+  });
+
+  if (!claimed) return null;
+
+  const run = mapRun(await readRunRow(pool, claimed.id));
+  const projRow = (
+    await pool.query<{
+      id: string;
+      name: string;
+      description: string;
+      root_path: string;
+      default_agent_id: string | null;
+      parallel_mode: Project['parallelMode'];
+      created_at: string;
+    }>(
+      `SELECT id, name, description, root_path, default_agent_id, parallel_mode, created_at
+       FROM projects WHERE id = $1`,
+      [run.projectId],
+    )
+  ).rows[0];
+  if (!projRow) throw new HttpError(404, '项目不存在');
+
+  const project: Project = {
+    id: projRow.id,
+    name: projRow.name,
+    description: projRow.description,
+    rootPath: projRow.root_path,
+    defaultAgentId: projRow.default_agent_id,
+    parallelMode: projRow.parallel_mode,
+    createdAt: iso(projRow.created_at),
+  };
+
+  const actor: RequestActor = {
+    kind: 'agent',
+    id: agent.id,
+    name: agent.name,
+    driver: agent.driver,
+    projectId: agent.projectId,
+  };
+  const cards = run.options.includeExistingCards
+    ? await listCards(pool, actor, { projectId: run.projectId, includeArchived: false })
+    : [];
+  const allAgents = await listAgents(pool, run.projectId);
+  const agents = allAgents.map(a => ({
+    id: a.id,
+    name: a.name,
+    driver: a.driver,
+    online: a.online,
+    enabled: a.enabled,
+  }));
+
+  return { run, project, cards, agents };
+}
+
+export async function reportAssistantRunProgress(
+  pool: Pool,
+  agent: AgentIdentity,
+  runId: string,
+  input: AssistantRunProgressInput,
+  publish?: PublishNotification,
+): Promise<ProjectAssistantRun> {
+  await transaction(pool, async client => {
+    const current = await readRunRow(client, runId);
+    if (current.agent_id !== agent.id) throw new HttpError(403, '无权更新其他 Agent 的助手任务');
+    if (['succeeded', 'failed', 'cancelled'].includes(current.status)) {
+      return;
+    }
+
+    await client.query(
+      `UPDATE project_assistant_runs
+       SET status = $2,
+           activity_text = COALESCE($3, activity_text),
+           session_id = COALESCE($4, session_id),
+           result = COALESCE($5, result),
+           error_message = COALESCE($6, error_message),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id = $1`,
+      [
+        runId,
+        input.status,
+        input.activityText ?? null,
+        input.sessionId ?? null,
+        input.result ? JSON.stringify(input.result) : null,
+        input.errorMessage ?? null,
+      ],
+    );
+
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: current.project_id,
+      reason: `assistant_run_${input.status}`,
+    });
+  });
+
+  return mapRun(await readRunRow(pool, runId));
+}
+
+export async function cancelAssistantRun(
+  pool: Pool,
+  runId: string,
+  publish?: PublishNotification,
+): Promise<ProjectAssistantRun> {
+  await transaction(pool, async client => {
+    const current = await readRunRow(client, runId);
+    if (['succeeded', 'failed', 'cancelled'].includes(current.status)) return;
+
+    await client.query(
+      `UPDATE project_assistant_runs
+       SET status = 'cancelled',
+           activity_text = '已取消',
+           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id = $1`,
+      [runId],
+    );
+    if (current.status === 'running') {
+      notifyAfterCommit(client, publish, {
+        type: 'command',
+        command: 'stop-assistant-run',
+        agentId: current.agent_id,
+        runId,
+      });
+    }
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: current.project_id,
+      reason: 'assistant_run_cancelled',
+    });
+  });
+
+  return mapRun(await readRunRow(pool, runId));
+}
+
+export async function applyAssistantProposals(
+  pool: Pool,
+  actor: RequestActor,
+  runId: string,
+  actions: AssistantProposalAction[],
+  publish?: PublishNotification,
+): Promise<AssistantProposalApplyResult> {
+  const run = mapRun(await readRunRow(pool, runId));
+  const createdCardIds: string[] = [];
+  const updatedCardIds: string[] = [];
+  const archivedCardIds: string[] = [];
+  const appliedIds: string[] = [];
+
+  for (const action of actions) {
+    if (action.type === 'create_card') {
+      const created = await createCard(
+        pool,
+        actor,
+        {
+          projectId: run.projectId,
+          parentId: action.draft.parentId ?? null,
+          title: action.draft.title,
+          body: action.draft.body,
+          status: action.draft.status,
+          priority: action.draft.priority,
+          tags: action.draft.tags,
+          checklist: action.draft.checklist.map((text, idx) => ({
+            id: `c-${idx + 1}-${randomUUID().slice(0, 6)}`,
+            text,
+            done: false,
+          })),
+          mentions: action.mentions,
+          skipDefaultAgent: action.skipDefaultAgent,
+        },
+        publish,
+      );
+      createdCardIds.push(created.id);
+      appliedIds.push(action.id);
+    } else if (action.type === 'update_card') {
+      const { status, ...rest } = action.patch;
+      if (rest.title !== undefined || rest.priority !== undefined || rest.tags !== undefined) {
+        await updateCard(
+          pool,
+          actor,
+          action.cardId,
+          {
+            ...rest,
+            summary: action.summary,
+          },
+          publish,
+        );
+      }
+      if (status !== undefined) {
+        await changeCardStatus(pool, actor, action.cardId, { status, note: action.summary }, publish);
+      }
+      updatedCardIds.push(action.cardId);
+      appliedIds.push(action.id);
+    } else if (action.type === 'archive_card') {
+      await archiveCard(pool, action.cardId, true, publish);
+      archivedCardIds.push(action.cardId);
+      appliedIds.push(action.id);
+    }
+  }
+
+  const mergedApplied = Array.from(new Set([...run.appliedActionIds, ...appliedIds]));
+  await transaction(pool, async client => {
+    await client.query(
+      `UPDATE project_assistant_runs
+       SET applied_action_ids = $2,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id = $1`,
+      [runId, JSON.stringify(mergedApplied)],
+    );
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: run.projectId,
+      reason: 'assistant_proposals_applied',
+    });
+  });
+
+  return { appliedIds, createdCardIds, updatedCardIds, archivedCardIds };
+}

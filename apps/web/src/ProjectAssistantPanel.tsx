@@ -1,0 +1,426 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
+import {
+  cardStatusLabels,
+  driverLabels,
+  type AgentInfo,
+  type AssistantPreset,
+  type AssistantProposalAction,
+  type Project,
+  type ProjectAssistantRun,
+} from '@slate/contracts';
+import { api } from './api';
+import { Select } from './Select';
+
+const QUICK_PRESETS: { id: AssistantPreset; label: string; prompt: string }[] = [
+  { id: 'focus', label: '今日聚焦', prompt: '结合当前所有未完成卡片，挑出今天最该先处理的 3 张卡片（优先待验收和阻塞项），说明理由。' },
+  { id: 'risk', label: '风险与阻塞', prompt: '扫描当前看板中的风险、卡住较久的进行中任务或异常项，如有需要调整优先级或拆分补救请给出提案。' },
+  { id: 'cleanup', label: '去重与清理', prompt: '检查看板上有没有重复卡片、已完成很久待归档的卡片或空壳待办，把建议归档/整理的项列成待确认清单。' },
+  { id: 'summary', label: '进展汇总', prompt: '按已完成、待验收、进行中、待办汇总当前项目阶段进展与下一步重点。' },
+];
+
+interface ProjectAssistantPanelProps {
+  open: boolean;
+  project: Project | null;
+  agents: AgentInfo[];
+  refreshTick: number;
+  onClose: () => void;
+  onOpenCard: (cardId: string) => void;
+  onOpenAgents: () => void;
+  onBoardChanged: () => Promise<void>;
+  onToast: (msg: string) => void;
+}
+
+export function ProjectAssistantPanel({
+  open,
+  project,
+  agents,
+  refreshTick,
+  onClose,
+  onOpenCard,
+  onOpenAgents,
+  onBoardChanged,
+  onToast,
+}: ProjectAssistantPanelProps) {
+  const onlineAgents = useMemo(() => agents.filter(a => a.enabled && a.online), [agents]);
+  const defaultAgentId = useMemo(() => {
+    if (project?.defaultAgentId && onlineAgents.some(a => a.id === project.defaultAgentId)) {
+      return project.defaultAgentId;
+    }
+    return onlineAgents[0]?.id ?? '';
+  }, [project?.defaultAgentId, onlineAgents]);
+
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [runs, setRuns] = useState<ProjectAssistantRun[]>([]);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [applyingRunId, setApplyingRunId] = useState<string | null>(null);
+  const [checkedByRun, setCheckedByRun] = useState<Record<string, Record<string, boolean>>>({});
+  const [error, setError] = useState('');
+  const streamRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!selectedAgentId && defaultAgentId) setSelectedAgentId(defaultAgentId);
+  }, [selectedAgentId, defaultAgentId]);
+
+  // Reset thread when switching projects
+  useEffect(() => {
+    setThreadId(null);
+    setRuns([]);
+    setCheckedByRun({});
+    setError('');
+  }, [project?.id]);
+
+  const loadRuns = useCallback(async () => {
+    if (!project || !open) return;
+    try {
+      const qs = new URLSearchParams({ projectId: project.id, kind: 'assistant_chat', limit: '30' });
+      if (threadId) qs.set('threadId', threadId);
+      const res = await api<{ runs: ProjectAssistantRun[] }>(`/assistant/runs?${qs.toString()}`);
+      if (!threadId) {
+        if (res.runs.length > 0) {
+          const latestThread = res.runs[0]!.threadId;
+          setThreadId(latestThread);
+          const sameThread = res.runs.filter(r => r.threadId === latestThread).reverse();
+          setRuns(sameThread);
+        } else {
+          setRuns([]);
+        }
+      } else {
+        setRuns(res.runs);
+      }
+    } catch {
+      // Keep existing state on transient error
+    }
+  }, [project, open, threadId]);
+
+  useEffect(() => {
+    void loadRuns();
+  }, [loadRuns, refreshTick]);
+
+  // Initialize default checked boxes when new proposals arrive
+  useEffect(() => {
+    setCheckedByRun(prev => {
+      let changed = false;
+      const next = { ...prev };
+      for (const run of runs) {
+        if (!run.result?.proposals.length || next[run.id]) continue;
+        const map: Record<string, boolean> = {};
+        for (const p of run.result.proposals) {
+          map[p.id] = !run.appliedActionIds.includes(p.id);
+        }
+        next[run.id] = map;
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [runs]);
+
+  useEffect(() => {
+    if (!open || !streamRef.current) return;
+    streamRef.current.scrollTop = streamRef.current.scrollHeight;
+  }, [runs.length, open]);
+
+  if (!open) return null;
+
+  async function sendPrompt(promptText: string, preset?: AssistantPreset) {
+    if (!project) return;
+    const agentId = selectedAgentId || defaultAgentId;
+    if (!agentId) {
+      setError('当前没有在线的本机 CLI Agent，请先确认 Agent 在线。');
+      return;
+    }
+    if (!promptText.trim()) return;
+    setError('');
+    setSending(true);
+    try {
+      const created = await api<ProjectAssistantRun>('/assistant/runs', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId: project.id,
+          agentId,
+          kind: 'assistant_chat',
+          prompt: promptText.trim(),
+          ...(threadId ? { threadId } : {}),
+          ...(preset ? { preset } : {}),
+          options: {
+            includeExistingCards: true,
+            readWorkspace: false,
+            allowMultipleCards: true,
+          },
+        }),
+      });
+      if (!threadId) setThreadId(created.threadId);
+      setInput('');
+      setRuns(prev => [...prev, created]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '发送失败');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function cancelRun(runId: string) {
+    try {
+      await api(`/assistant/runs/${runId}/cancel`, { method: 'POST', body: JSON.stringify({}) });
+      await loadRuns();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '取消失败');
+    }
+  }
+
+  async function applyProposals(run: ProjectAssistantRun) {
+    const proposals = run.result?.proposals ?? [];
+    const map = checkedByRun[run.id] ?? {};
+    const selected: AssistantProposalAction[] = proposals.filter(
+      p => map[p.id] && !run.appliedActionIds.includes(p.id),
+    );
+    if (selected.length === 0) return;
+
+    setApplyingRunId(run.id);
+    setError('');
+    try {
+      const res = await api<{
+        appliedIds: string[];
+        createdCardIds: string[];
+        updatedCardIds: string[];
+        archivedCardIds: string[];
+      }>(`/assistant/runs/${run.id}/apply`, {
+        method: 'POST',
+        body: JSON.stringify({ actions: selected }),
+      });
+      await Promise.all([loadRuns(), onBoardChanged()]);
+      const summaryParts: string[] = [];
+      if (res.createdCardIds.length) summaryParts.push(`新建 ${res.createdCardIds.length} 张`);
+      if (res.updatedCardIds.length) summaryParts.push(`更新 ${res.updatedCardIds.length} 张`);
+      if (res.archivedCardIds.length) summaryParts.push(`归档 ${res.archivedCardIds.length} 张`);
+      onToast(`已执行提案：${summaryParts.join('、') || `${res.appliedIds.length} 项`}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '执行提案失败');
+    } finally {
+      setApplyingRunId(null);
+    }
+  }
+
+  function startNewThread() {
+    setThreadId(crypto.randomUUID());
+    setRuns([]);
+    setCheckedByRun({});
+    setError('');
+  }
+
+  const activeRun = runs.find(r => r.status === 'queued' || r.status === 'running');
+
+  return (
+    <aside className="assistant-panel" aria-label="项目助手">
+      <div className="assistant-head">
+        <div className="assistant-head-left">
+          <Sparkles size={15} className="assistant-sparkle" />
+          <span>项目助手</span>
+        </div>
+        <div className="assistant-head-right">
+          {onlineAgents.length > 0 ? (
+            <Select
+              aria-label="选择项目助手 Agent"
+              value={selectedAgentId || defaultAgentId}
+              onChange={setSelectedAgentId}
+              className="meta-select"
+              options={onlineAgents.map(a => ({
+                value: a.id,
+                label: `${a.name}`,
+                dotColor: '#06d6a0',
+              }))}
+            />
+          ) : (
+            <button type="button" className="text-link xs" onClick={onOpenAgents}>
+              无在线 Agent
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-btn"
+            title="开启新会话"
+            aria-label="开启新会话"
+            onClick={startNewThread}
+          >
+            <RotateCcw size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="收起助手 (⌘K)"
+            aria-label="收起助手"
+            onClick={onClose}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      </div>
+
+      <div className="assistant-chips">
+        {QUICK_PRESETS.map(p => (
+          <button
+            key={p.id}
+            type="button"
+            className="quick-chip"
+            disabled={sending || Boolean(activeRun) || onlineAgents.length === 0}
+            onClick={() => void sendPrompt(p.prompt, p.id)}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="banner danger mx-sm">{error}</div>}
+
+      <div className="assistant-stream" ref={streamRef}>
+        {runs.length === 0 ? (
+          <div className="assistant-empty">
+            <p className="assistant-empty-title">跨卡分析与批量整理</p>
+            <p className="assistant-empty-desc">
+              点上方快捷芯片一键盘点看板，或直接粘贴会议纪要 / 需求文档让我拆出多张卡片提案。只读分析自由做，写操作都会先给你勾选确认。
+            </p>
+          </div>
+        ) : (
+          runs.map(run => {
+            const proposals = run.result?.proposals ?? [];
+            const checkMap = checkedByRun[run.id] ?? {};
+            const pendingCount = proposals.filter(
+              p => checkMap[p.id] && !run.appliedActionIds.includes(p.id),
+            ).length;
+            const allApplied = proposals.length > 0 && proposals.every(p => run.appliedActionIds.includes(p.id));
+
+            return (
+              <div key={run.id} className="assistant-turn">
+                <div className="msg-user">{run.prompt}</div>
+
+                {(run.status === 'queued' || run.status === 'running') && (
+                  <div className="msg-running">
+                    <span className="pulse-dot" />
+                    <span className="msg-running-text">{run.activityText || `${run.agentName} 正在分析…`}</span>
+                    <button
+                      type="button"
+                      className="btn ghost xs"
+                      onClick={() => void cancelRun(run.id)}
+                    >
+                      <Square size={11} /> 停止
+                    </button>
+                  </div>
+                )}
+
+                {run.status === 'cancelled' && <div className="muted xs">已取消本轮分析</div>}
+
+                {run.status === 'failed' && (
+                  <div className="banner danger">{run.errorMessage || '本轮分析执行失败'}</div>
+                )}
+
+                {run.status === 'succeeded' && run.result && (
+                  <div className="msg-ai">
+                    <div className="msg-ai-meta">
+                      <span>{run.agentName}</span>
+                      <span className="driver-badge xs">{driverLabels[run.driver]}</span>
+                    </div>
+                    {run.result.reply && <p className="msg-ai-reply">{run.result.reply}</p>}
+
+                    {run.result.cardRefs.length > 0 && (
+                      <div className="card-ref-list">
+                        {run.result.cardRefs.map(ref => (
+                          <button
+                            key={ref.cardId}
+                            type="button"
+                            className="card-ref-pill"
+                            onClick={() => onOpenCard(ref.cardId)}
+                          >
+                            <span className="card-ref-left">
+                              <span className={`status-dot tiny ${ref.status}`} />
+                              <span className="card-ref-title">{ref.title}</span>
+                            </span>
+                            <small>{ref.note || cardStatusLabels[ref.status]}</small>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {proposals.length > 0 && (
+                      <div className="proposal-box">
+                        <div className="proposal-head">
+                          <span>待确认行动清单</span>
+                          <span>{proposals.length} 项</span>
+                        </div>
+                        <div className="proposal-items">
+                          {proposals.map(action => {
+                            const applied = run.appliedActionIds.includes(action.id);
+                            return (
+                              <label key={action.id} className={`proposal-row ${applied ? 'applied' : ''}`}>
+                                <input
+                                  type="checkbox"
+                                  disabled={applied}
+                                  checked={applied ? true : Boolean(checkMap[action.id])}
+                                  onChange={e =>
+                                    setCheckedByRun(prev => ({
+                                      ...prev,
+                                      [run.id]: { ...(prev[run.id] ?? {}), [action.id]: e.target.checked },
+                                    }))
+                                  }
+                                />
+                                <span>{action.summary}</span>
+                                {applied && <CheckCircle2 size={13} className="proposal-applied-icon" />}
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <div className="proposal-foot">
+                          {allApplied ? (
+                            <span className="proposal-done-inline">✓ 已全部执行</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn cobalt xs"
+                              disabled={pendingCount === 0 || applyingRunId === run.id}
+                              onClick={() => void applyProposals(run)}
+                            >
+                              {applyingRunId === run.id ? '执行中…' : `执行已选 (${pendingCount})`}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div className="assistant-composer">
+        <div className="composer-box">
+          <textarea
+            rows={2}
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={e => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !sending && !activeRun) {
+                e.preventDefault();
+                void sendPrompt(input);
+              }
+            }}
+            placeholder="提问看板进展，或粘贴需求让我生成批量建卡/整理提案…"
+          />
+          <div className="composer-foot">
+            <span>⌘Enter 发送 · 写操作先确认后执行</span>
+            <button
+              type="button"
+              className="btn cobalt xs"
+              disabled={sending || Boolean(activeRun) || !input.trim() || onlineAgents.length === 0}
+              onClick={() => void sendPrompt(input)}
+            >
+              <Send size={12} /> 发送
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}

@@ -1,0 +1,39 @@
+import Fastify from 'fastify';
+import { ZodError } from 'zod';
+import type { Pool } from './db/pool.js';
+import { registerAuthContext } from './auth/context.js';
+import { registerRoutes } from './http/routes.js';
+import { HttpError } from './http/errors.js';
+import { BoardEventStreams } from './http/event-stream.js';
+import { config } from './config.js';
+
+export async function createApp(options: { pool: Pool; webOrigin?: string; sandboxRoot?: string; logger?: boolean }) {
+  const app = Fastify({
+    logger: options.logger ? { level: 'warn', redact: ['req.headers.authorization'] } : false,
+    bodyLimit: 256 * 1024,
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ZodError) return reply.code(400).send({ message: '请求参数不合法', issues: error.issues });
+    if (error instanceof HttpError) return reply.code(error.statusCode).send({ message: error.message, ...error.details });
+    if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number' && error.statusCode < 500) {
+      return reply.code(error.statusCode).send({ message: error.message });
+    }
+    if (request.routeOptions.url?.includes('/login') || request.routeOptions.url?.includes('/presence')) {
+      app.log.error('Agent 状态或登录请求失败');
+    } else {
+      app.log.error({ err: error }, '请求失败');
+    }
+    return reply.code(500).send({ message: '服务器内部错误' });
+  });
+
+  await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin);
+  const streams = new BoardEventStreams();
+  app.addHook('preClose', async () => streams.close());
+  registerRoutes(app, options.pool, streams, { sandboxRoot: options.sandboxRoot ?? config.sandboxRoot });
+  app.get('/health', async () => {
+    await options.pool.query('SELECT 1');
+    return { ok: true, version: 'v2' };
+  });
+  return app;
+}

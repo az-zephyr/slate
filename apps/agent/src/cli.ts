@@ -1,0 +1,121 @@
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { driverTypeSchema, type DriverType } from '@slate/contracts';
+import { ensureCredential, local, processLock } from './local.js';
+import { BoardApi } from './api.js';
+import { AssistantRunner } from './assistant.js';
+import { createDriver } from './drivers/index.js';
+import { AgentLoop } from './loop.js';
+import { AgentPresenceReporter } from './presence.js';
+import { watchEvents } from './watch.js';
+
+export async function runAgentProcess(options: {
+  driver: DriverType;
+  name?: string;
+  apiBase?: string;
+  credentialFile?: string;
+  cardId?: string;
+  signal?: AbortSignal;
+}) {
+  await mkdir(local, { recursive: true, mode: 0o700 });
+  const { file, credential } = await ensureCredential({
+    driver: options.driver,
+    name: options.name,
+    apiBase: options.apiBase,
+    explicitFile: options.credentialFile,
+  });
+
+  const release = await processLock(credential.agentId);
+  const recordsDir = path.join(local, 'agent-runs');
+  await mkdir(recordsDir, { recursive: true, mode: 0o700 });
+
+  const driver = createDriver(credential.driver);
+  const api = new BoardApi(credential);
+  let presence: AgentPresenceReporter | undefined;
+  const loop = new AgentLoop(api, driver, {
+    agentId: credential.agentId,
+    agentName: credential.name,
+    credentialFile: file,
+    cursorFile: path.join(local, `agent-cursor-${credential.agentId}.json`),
+    sessionsFile: path.join(local, `agent-sessions-${credential.agentId}.json`),
+    recordsDir,
+    cardId: options.cardId,
+    onAuthChanged: () => {
+      void presence?.report();
+    },
+    log: console.log,
+  });
+
+  presence = new AgentPresenceReporter(api, driver, loop, msg => console.log(`[${credential.name}] ${msg}`));
+  const assistant = new AssistantRunner(api, driver, {
+    agentId: credential.agentId,
+    agentName: credential.name,
+    recordsDir,
+    onAuthChanged: () => {
+      void presence?.report();
+    },
+    log: console.log,
+  });
+  const internalStop = new AbortController();
+  const stopSignal = options.signal ? AbortSignal.any([options.signal, internalStop.signal]) : internalStop.signal;
+
+  const onExitSignal = () => internalStop.abort();
+  if (!options.signal) {
+    process.on('SIGINT', onExitSignal);
+    process.on('SIGTERM', onExitSignal);
+  }
+
+  try {
+    await loop.init();
+    await presence.start();
+    const bin = driver.binaryPath() ?? '未找到可执行文件';
+    console.log(`[${credential.name}] 已接入看板 (${credential.driver}) · CLI=${bin} · 凭据=${path.basename(file)}`);
+    await watchEvents(
+      loop,
+      api.eventStream.bind(api),
+      stopSignal,
+      msg => console.log(`[${credential.name}] ${msg}`),
+      presence,
+      assistant,
+    );
+  } finally {
+    if (!options.signal) {
+      process.off('SIGINT', onExitSignal);
+      process.off('SIGTERM', onExitSignal);
+    }
+    await assistant.stop().catch(() => {});
+    await presence.stop().catch(() => {});
+    await loop.stop().catch(() => {});
+    await release();
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const rawArgs = process.argv.slice(2);
+  const cleanArgs = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
+  const { values } = parseArgs({
+    args: cleanArgs,
+    options: {
+      driver: { type: 'string', default: 'codex' },
+      name: { type: 'string' },
+      api: { type: 'string' },
+      credential: { type: 'string' },
+      card: { type: 'string' },
+    },
+    strict: true,
+  });
+
+  try {
+    await runAgentProcess({
+      driver: driverTypeSchema.parse(values.driver),
+      name: values.name,
+      apiBase: values.api,
+      credentialFile: values.credential,
+      cardId: values.card,
+    });
+  } catch (err) {
+    console.error(`Agent 启动失败：${err instanceof Error ? err.message : String(err)}`);
+    process.exitCode = 1;
+  }
+}

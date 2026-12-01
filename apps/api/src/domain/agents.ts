@@ -1,0 +1,442 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import type {
+  AgentInfo,
+  AgentIdentity,
+  AgentLoginProgress,
+  AgentLoginRequest,
+  AgentPresenceAck,
+  AgentPresenceReport,
+  AgentRegisterInput,
+  AgentUpdateInput,
+  AuthMode,
+  DriverType,
+  LoginState,
+} from '@slate/contracts';
+import { transaction, type Client, type Pool } from '../db/pool.js';
+import { sha256 } from '../auth/context.js';
+import { HttpError } from '../http/errors.js';
+import { notifyAfterCommit, type PublishNotification } from './notifications.js';
+
+const ACTIVE_LOGIN_STATUSES = ['pending', 'starting', 'waiting_user'];
+const iso = (value: string) => new Date(value).toISOString();
+
+type LoginRow = {
+  id: string;
+  status: AgentLoginRequest['status'];
+  verification_uri: string | null;
+  user_code: string | null;
+  expires_at: string;
+  message: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+function mapLogin(row: LoginRow): AgentLoginRequest {
+  return {
+    id: row.id,
+    status: row.status,
+    expiresAt: iso(row.expires_at),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+    ...(row.message ? { message: row.message } : {}),
+    ...(row.verification_uri ? { verificationUri: row.verification_uri } : {}),
+    ...(row.user_code ? { userCode: row.user_code } : {}),
+  };
+}
+
+export function defaultAuthModeForDriver(driver: DriverType): AuthMode {
+  return driver === 'codex' ? 'device_flow' : 'local_session';
+}
+
+export function validateVerificationUri(driver: DriverType, value?: string): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    if (driver === 'codex') return url.pathname.endsWith('/codex/device') ? url.href : null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+async function expireLogins(db: Pool | Client, agentId?: string) {
+  await db.query(
+    `UPDATE agent_login_requests
+     SET status = 'expired', message = '登录请求已过期', updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+     WHERE ($1 IS NULL OR agent_id = $1)
+       AND status IN ('pending', 'starting', 'waiting_user')
+       AND expires_at <= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
+    [agentId ?? null],
+  );
+}
+
+export async function listAgents(pool: Pool, projectId?: string): Promise<AgentInfo[]> {
+  await expireLogins(pool);
+  const { rows } = await pool.query<{
+    id: string;
+    name: string;
+    driver: DriverType;
+    auth_mode: AuthMode;
+    project_id: string | null;
+    enabled: number;
+    host_label: string | null;
+    adapter_instance_id: string | null;
+    last_heartbeat_at: string | null;
+    online: number;
+    sse_connected: number;
+    last_event_cursor: string | null;
+    login_state: LoginState;
+    login_message: string | null;
+    login_reported_at: string | null;
+    created_at: string;
+    request_id: string | null;
+    request_status: AgentLoginRequest['status'] | null;
+    request_verification_uri: string | null;
+    request_user_code: string | null;
+    request_expires_at: string | null;
+    request_message: string | null;
+    request_created_at: string | null;
+    request_updated_at: string | null;
+  }>(
+    `SELECT a.*,
+       (a.last_heartbeat_at IS NOT NULL AND a.last_heartbeat_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 seconds')) AS online,
+       lr.id AS request_id, lr.status AS request_status, lr.verification_uri AS request_verification_uri,
+       lr.user_code AS request_user_code, lr.expires_at AS request_expires_at, lr.message AS request_message,
+       lr.created_at AS request_created_at, lr.updated_at AS request_updated_at
+     FROM agents a
+     LEFT JOIN agent_login_requests lr ON lr.id = (
+       SELECT r.id FROM agent_login_requests r
+       WHERE r.agent_id = a.id
+         AND (r.status IN ('pending', 'starting', 'waiting_user') OR r.updated_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-5 minutes'))
+       ORDER BY (r.status IN ('pending', 'starting', 'waiting_user')) DESC, r.updated_at DESC, r.id
+       LIMIT 1
+     )
+     WHERE ($1 IS NULL OR a.project_id IS NULL OR a.project_id = $1)
+     ORDER BY a.created_at, a.name, a.id`,
+    [projectId ?? null],
+  );
+
+  const activeRows = (await pool.query<{
+    agent_id: string;
+    card_id: string;
+    title: string;
+    activity_text: string;
+    work_dir: string | null;
+    branch: string | null;
+    processing_until: string;
+  }>(
+    `SELECT cp.agent_id, cp.card_id, c.title, cp.activity_text, cp.work_dir, cp.branch, cp.processing_until
+     FROM card_participants cp
+     JOIN cards c ON c.id = cp.card_id
+     WHERE cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+     ORDER BY cp.updated_at DESC`,
+  )).rows;
+
+  const activeByAgent = new Map<string, AgentInfo['activeCards']>();
+  for (const r of activeRows) {
+    const list = activeByAgent.get(r.agent_id) ?? [];
+    list.push({
+      cardId: r.card_id,
+      title: r.title,
+      activityText: r.activity_text,
+      workDir: r.work_dir,
+      branch: r.branch,
+      leaseUntil: iso(r.processing_until),
+    });
+    activeByAgent.set(r.agent_id, list);
+  }
+
+  return rows.map(row => ({
+    id: row.id,
+    name: row.name,
+    driver: row.driver,
+    authMode: row.auth_mode,
+    projectId: row.project_id,
+    enabled: !!row.enabled,
+    online: !!row.online,
+    sseConnected: !!row.sse_connected,
+    hostLabel: row.host_label,
+    adapterInstanceId: row.adapter_instance_id,
+    lastHeartbeatAt: row.last_heartbeat_at ? iso(row.last_heartbeat_at) : null,
+    lastEventCursor: row.last_event_cursor,
+    loginState: row.login_state,
+    loginMessage: row.login_message,
+    loginReportedAt: row.login_reported_at ? iso(row.login_reported_at) : null,
+    activeCards: activeByAgent.get(row.id) ?? [],
+    loginRequest: row.request_id && row.request_status && row.request_expires_at && row.request_created_at && row.request_updated_at
+      ? mapLogin({
+          id: row.request_id,
+          status: row.request_status,
+          verification_uri: row.request_verification_uri,
+          user_code: row.request_user_code,
+          expires_at: row.request_expires_at,
+          message: row.request_message,
+          created_at: row.request_created_at,
+          updated_at: row.request_updated_at,
+        })
+      : null,
+    createdAt: iso(row.created_at),
+  }));
+}
+
+export async function registerAgent(
+  pool: Pool,
+  input: AgentRegisterInput,
+  publish?: PublishNotification,
+): Promise<{ agent: AgentInfo; token: string }> {
+  const id = randomUUID();
+  const token = randomBytes(32).toString('base64url');
+  const authMode = input.authMode ?? defaultAuthModeForDriver(input.driver);
+
+  await transaction(pool, async client => {
+    if (input.projectId) {
+      const exists = await client.query('SELECT 1 FROM projects WHERE id = $1', [input.projectId]);
+      if (!exists.rowCount) throw new HttpError(404, '项目不存在');
+    }
+    await client.query(
+      `INSERT INTO agents(id, project_id, name, driver, auth_mode, token_hash)
+       VALUES($1, $2, $3, $4, $5, $6)`,
+      [id, input.projectId ?? null, input.name, input.driver, authMode, sha256(token)],
+    );
+    notifyAfterCommit(client, publish, { type: 'board_updated', projectId: input.projectId ?? undefined, reason: 'agent_registered' });
+  });
+
+  const agents = await listAgents(pool);
+  return { agent: agents.find(a => a.id === id)!, token };
+}
+
+export async function updateAgent(
+  pool: Pool,
+  agentId: string,
+  input: AgentUpdateInput,
+  publish?: PublishNotification,
+): Promise<AgentInfo> {
+  await transaction(pool, async client => {
+    const existing = (await client.query<{ id: string }>('SELECT id FROM agents WHERE id = $1', [agentId])).rows[0];
+    if (!existing) throw new HttpError(404, 'Agent 不存在');
+    if (input.projectId) {
+      const proj = await client.query('SELECT 1 FROM projects WHERE id = $1', [input.projectId]);
+      if (!proj.rowCount) throw new HttpError(404, '项目不存在');
+    }
+    await client.query(
+      `UPDATE agents SET
+         name = COALESCE($2, name),
+         enabled = COALESCE($3, enabled),
+         project_id = CASE WHEN $4 = 1 THEN $5 ELSE project_id END
+       WHERE id = $1`,
+      [
+        agentId,
+        input.name ?? null,
+        input.enabled === undefined ? null : Number(input.enabled),
+        input.projectId !== undefined ? 1 : 0,
+        input.projectId ?? null,
+      ],
+    );
+    notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_updated' });
+  });
+  const agents = await listAgents(pool);
+  return agents.find(a => a.id === agentId)!;
+}
+
+export async function deleteAgent(pool: Pool, agentId: string, publish?: PublishNotification) {
+  await transaction(pool, async client => {
+    const res = await client.query('DELETE FROM agents WHERE id = $1', [agentId]);
+    if (!res.rowCount) throw new HttpError(404, 'Agent 不存在');
+    await client.query('UPDATE projects SET default_agent_id = NULL WHERE default_agent_id = $1', [agentId]);
+    notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_deleted' });
+  });
+  return { ok: true as const };
+}
+
+export async function reportPresence(
+  pool: Pool,
+  agent: AgentIdentity,
+  report: AgentPresenceReport,
+  publish?: PublishNotification,
+): Promise<AgentPresenceAck> {
+  await transaction(pool, async client => {
+    const prev = (await client.query<{
+      online: number;
+      sse_connected: number;
+      login_state: LoginState;
+      login_message: string | null;
+      driver: DriverType;
+      auth_mode: AuthMode;
+    }>(
+      `SELECT
+         (last_heartbeat_at IS NOT NULL AND last_heartbeat_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 seconds')) AS online,
+         sse_connected, login_state, login_message, driver, auth_mode
+       FROM agents WHERE id = $1`,
+      [agent.id],
+    )).rows[0];
+
+    await client.query(
+      `UPDATE agents SET
+         adapter_instance_id = $2,
+         host_label = $3,
+         sse_connected = $4,
+         last_event_cursor = $5,
+         driver = COALESCE($6, driver),
+         auth_mode = COALESCE($7, auth_mode),
+         login_state = $8,
+         login_message = $9,
+         login_reported_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),
+         last_heartbeat_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id = $1`,
+      [
+        agent.id,
+        report.adapterInstanceId,
+        report.hostLabel,
+        Number(report.sseConnected),
+        report.lastEventCursor,
+        report.driver ?? null,
+        report.authMode ?? null,
+        report.loginState,
+        report.loginMessage ?? null,
+      ],
+    );
+    await expireLogins(client, agent.id);
+    const changed =
+      !prev ||
+      !prev.online ||
+      Boolean(prev.sse_connected) !== report.sseConnected ||
+      prev.login_state !== report.loginState ||
+      (prev.login_message ?? null) !== (report.loginMessage ?? null) ||
+      (report.driver !== undefined && prev.driver !== report.driver) ||
+      (report.authMode !== undefined && prev.auth_mode !== report.authMode);
+    if (changed) {
+      notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_presence' });
+    }
+  });
+
+  const row = (await pool.query<{
+    id: string;
+    status: AgentLoginRequest['status'];
+    expires_at: string;
+    message: string | null;
+    created_at: string;
+    updated_at: string;
+  }>(
+    `SELECT id, status, expires_at, message, created_at, updated_at
+     FROM agent_login_requests
+     WHERE agent_id = $1
+       AND (status IN ('pending', 'starting', 'waiting_user') OR updated_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-5 minutes'))
+     ORDER BY (status IN ('pending', 'starting', 'waiting_user')) DESC, updated_at DESC, id
+     LIMIT 1`,
+    [agent.id],
+  )).rows[0];
+
+  return {
+    ok: true,
+    pendingLoginRequest: row
+      ? {
+          id: row.id,
+          status: row.status,
+          expiresAt: iso(row.expires_at),
+          ...(row.message ? { message: row.message } : {}),
+          createdAt: iso(row.created_at),
+          updatedAt: iso(row.updated_at),
+        }
+      : null,
+  };
+}
+
+export async function requestAgentLogin(pool: Pool, agentId: string, publish?: PublishNotification) {
+  return transaction(pool, async client => {
+    const agent = (await client.query<{ id: string; auth_mode: AuthMode; online: number }>(
+      `SELECT id, auth_mode,
+         (last_heartbeat_at IS NOT NULL AND last_heartbeat_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 seconds')) AS online
+       FROM agents WHERE id = $1`,
+      [agentId],
+    )).rows[0];
+    if (!agent) throw new HttpError(404, 'Agent 不存在');
+    if (agent.auth_mode !== 'device_flow') throw new HttpError(409, '该执行器使用本机登录态，请在终端完成登录');
+    if (!agent.online) throw new HttpError(409, '请先在本机启动该 Agent 接入进程');
+
+    await expireLogins(client, agentId);
+    const existing = (await client.query<LoginRow>(
+      `SELECT * FROM agent_login_requests WHERE agent_id = $1 AND status IN ('pending', 'starting', 'waiting_user')`,
+      [agentId],
+    )).rows[0];
+    if (existing) return { created: false, request: mapLogin(existing) };
+
+    const id = randomUUID();
+    const row = (await client.query<LoginRow>(
+      `INSERT INTO agent_login_requests(id, agent_id, status, expires_at)
+       VALUES($1, $2, 'pending', strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+16 minutes'))
+       RETURNING *`,
+      [id, agentId],
+    )).rows[0]!;
+
+    notifyAfterCommit(client, publish, { type: 'command', command: 'login-requested', agentId, requestId: id });
+    notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'login_requested' });
+    return { created: true, request: mapLogin(row) };
+  });
+}
+
+export async function cancelAgentLogin(pool: Pool, agentId: string, requestId: string, publish?: PublishNotification) {
+  await expireLogins(pool, agentId);
+  return transaction(pool, async client => {
+    const row = (await client.query<LoginRow>(
+      'SELECT * FROM agent_login_requests WHERE agent_id = $1 AND id = $2',
+      [agentId, requestId],
+    )).rows[0];
+    if (!row) throw new HttpError(404, '登录请求不存在');
+    if (!ACTIVE_LOGIN_STATUSES.includes(row.status)) throw new HttpError(409, '登录请求已结束');
+    const updated = (await client.query<LoginRow>(
+      `UPDATE agent_login_requests
+       SET status = 'cancelled', message = '登录请求已取消', updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id = $1 RETURNING *`,
+      [requestId],
+    )).rows[0]!;
+    notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'login_cancelled' });
+    return mapLogin(updated);
+  });
+}
+
+export async function reportLoginProgress(
+  pool: Pool,
+  agent: AgentIdentity,
+  requestId: string,
+  body: AgentLoginProgress,
+  publish?: PublishNotification,
+) {
+  await expireLogins(pool, agent.id);
+  return transaction(pool, async client => {
+    const row = (await client.query<LoginRow>(
+      'SELECT * FROM agent_login_requests WHERE agent_id = $1 AND id = $2',
+      [agent.id, requestId],
+    )).rows[0];
+    if (!row) throw new HttpError(404, '登录请求不存在');
+    const allowed: Record<string, string[]> = {
+      pending: ['starting', 'cancelled', 'expired'],
+      starting: ['starting', 'waiting_user', 'failed', 'cancelled', 'expired'],
+      waiting_user: ['waiting_user', 'succeeded', 'failed', 'cancelled', 'expired'],
+    };
+    if (!allowed[row.status]?.includes(body.status)) throw new HttpError(409, '不允许的登录状态转换');
+    const uri = body.status === 'waiting_user' ? validateVerificationUri(agent.driver, body.verificationUri) : null;
+    const expires = body.expiresAt ? new Date(body.expiresAt) : null;
+    const updated = (await client.query<LoginRow>(
+      `UPDATE agent_login_requests
+       SET status = $2,
+           verification_uri = COALESCE($3, verification_uri),
+           user_code = COALESCE($4, user_code),
+           expires_at = MIN(expires_at, COALESCE($5, expires_at)),
+           message = $6,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id = $1 RETURNING *`,
+      [
+        requestId,
+        body.status,
+        uri,
+        body.status === 'waiting_user' ? body.userCode ?? null : null,
+        expires && Number.isFinite(expires.getTime()) ? expires : null,
+        body.message ?? null,
+      ],
+    )).rows[0]!;
+    notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'login_progress' });
+    const { userCode: _u, verificationUri: _v, ...safe } = mapLogin(updated);
+    return safe;
+  });
+}

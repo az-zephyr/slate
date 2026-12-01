@@ -1,0 +1,412 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { createApp } from '../src/app.js';
+import { createTestDatabase } from './test-database.js';
+
+describe('V2 Collaborative Kanban API', () => {
+  let db: Awaited<ReturnType<typeof createTestDatabase>>;
+  let app: FastifyInstance;
+  let sandboxDir: string;
+
+  beforeEach(async () => {
+    db = await createTestDatabase('v2');
+    sandboxDir = mkdtempSync(path.join(tmpdir(), 'wb-v2-sandbox-'));
+    app = await createApp({ pool: db.pool, sandboxRoot: sandboxDir });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    await db.cleanup();
+    rmSync(sandboxDir, { recursive: true, force: true });
+  });
+
+  it('supports projects with rootPath/defaultAgent, multi-CLI registration, @ routing, and parallel self-aware status', async () => {
+    // 1. Register Codex, Claude Code, and Antigravity
+    const regCodex = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })).json();
+    const regClaude = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude Code', driver: 'claude-code' } })).json();
+    const regAgy = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })).json();
+
+    expect(regCodex.agent.authMode).toBe('device_flow');
+    expect(regClaude.agent.authMode).toBe('local_session');
+    expect(regAgy.agent.authMode).toBe('local_session');
+
+    // 2. Create project with real rootPath + default primary agent = Codex
+    const project = (await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      payload: { name: '核心应用', rootPath: sandboxDir, defaultAgentId: regCodex.agent.id, parallelMode: 'auto' },
+    })).json();
+    expect(project.defaultAgentId).toBe(regCodex.agent.id);
+    expect(project.rootPath).toBe(sandboxDir);
+
+    // 3. Human creates a card WITHOUT @ -> routed to default primary agent (Codex)
+    const card1 = (await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: { projectId: project.id, title: '设计并实现登录页' },
+    })).json();
+    expect(card1.events[0].data.targetActorIds).toEqual([regCodex.agent.id]);
+    expect(card1.events[0].data.routingReason).toBe('default_agent');
+
+    // 4. Human creates a card WITH @Claude Code and @Antigravity -> true parallel routing
+    const card2 = (await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: { projectId: project.id, title: '重构用户中心', mentions: [regClaude.agent.id, regAgy.agent.id] },
+    })).json();
+    expect(card2.events[0].data.targetActorIds).toEqual([regClaude.agent.id, regAgy.agent.id]);
+    expect(card2.events[0].data.routingReason).toBe('mention');
+
+    const codexHeader = { authorization: `Bearer ${regCodex.token}` };
+    const claudeHeader = { authorization: `Bearer ${regClaude.token}` };
+    const agyHeader = { authorization: `Bearer ${regAgy.token}` };
+
+    // 5. Agents have full card edit power: edit body/checklist/tags, create child card, add output with file preview
+    const updated = (await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${card2.id}`,
+      headers: claudeHeader,
+      payload: {
+        body: '## 方案\n- 拆分接口与页面\n- 并行推进',
+        tags: ['重构', '前端'],
+        checklist: [{ id: 'c1', text: '设计数据结构', done: true }],
+        summary: '补充了重构方案与清单',
+      },
+    })).json();
+    expect(updated.body).toContain('拆分接口与页面');
+    expect(updated.revisions).toHaveLength(1);
+    expect(updated.revisions[0].actorName).toBe('Claude Code');
+
+    // Child card created by Agent
+    const childRes = await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      headers: claudeHeader,
+      payload: { projectId: project.id, parentId: card2.id, title: '子任务：补单元测试' },
+    });
+    expect(childRes.statusCode).toBe(201);
+    expect(childRes.json().parentId).toBe(card2.id);
+
+    // Output + safe local file preview
+    writeFileSync(path.join(sandboxDir, 'report.md'), '# 测试产出\n一切正常');
+    const outRes = (await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/outputs`,
+      headers: claudeHeader,
+      payload: { label: '方案文档', path: 'report.md', branch: 'slate/test/claude' },
+    })).json();
+    const preview = (await app.inject({
+      method: 'GET',
+      url: `/v1/cards/${card2.id}/outputs/${outRes.output.id}/preview`,
+    })).json();
+    expect(preview.content).toContain('# 测试产出');
+
+    // 6. Agent status transitions: allowed todo/doing/review, forbidden done
+    const doneAttempt = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/status`,
+      headers: claudeHeader,
+      payload: { status: 'done' },
+    });
+    expect(doneAttempt.statusCode).toBe(403);
+
+    // Claude moves card2 -> review
+    const review1 = (await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/status`,
+      headers: claudeHeader,
+      payload: { status: 'review', note: '后端接口已完成' },
+    })).json();
+    expect(review1.changed).toBe(true);
+    expect(review1.currentStatus).toBe('review');
+
+    // Parallel Antigravity ALSO tries to move card2 -> review -> receives self-aware info instead of crash
+    const review2 = (await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/status`,
+      headers: agyHeader,
+      payload: { status: 'review', note: '前端页面已完成' },
+    })).json();
+    expect(review2.changed).toBe(false);
+    expect(review2.currentStatus).toBe('review');
+    expect(review2.lastStatusChange.actorName).toBe('Claude Code');
+    expect(review2.recentOutputs).toHaveLength(1);
+    expect(review2.hint).toContain('slate comment');
+
+    // Antigravity adds an extra comment after getting the info
+    const agyComment = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/comments`,
+      headers: agyHeader,
+      payload: { text: '已看到 Claude Code 推到待验收，这里补充前端联调说明。' },
+    });
+    expect(agyComment.statusCode).toBe(201);
+
+    // 7. Multi-participant comment WITHOUT @ -> silent public note (targetActorIds = [])
+    const silentNote = (await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/comments`,
+      payload: { text: '记个备忘：明天发版前再复核一次' },
+    })).json();
+    expect(silentNote.data.targetActorIds).toEqual([]);
+    expect(silentNote.data.routingReason).toBe('none');
+
+    // Comment WITH @Codex -> wakes only Codex
+    const mentionCodex = (await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/comments`,
+      payload: { text: '@Codex 顺便跑一下压测', mentions: [regCodex.agent.id] },
+    })).json();
+    expect(mentionCodex.data.targetActorIds).toEqual([regCodex.agent.id]);
+    expect(mentionCodex.data.routingReason).toBe('mention');
+
+    // Reply to Antigravity comment -> routes only to Antigravity
+    const replyAgy = (await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/comments`,
+      payload: { text: '收到，样式再微调一下', replyTo: agyComment.json().id },
+    })).json();
+    expect(replyAgy.data.targetActorIds).toEqual([regAgy.agent.id]);
+    expect(replyAgy.data.routingReason).toBe('reply');
+
+    // 8. Revisions remain read-only audit snapshots (no destructive revert endpoint)
+    expect(updated.revisions[0].beforeSnapshot.body).toBe('');
+    expect(updated.revisions[0].afterSnapshot.body).toContain('拆分接口与页面');
+    const revertAttempt = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/revisions/${updated.revisions[0].id}/revert`,
+    });
+    expect(revertAttempt.statusCode).toBe(404);
+
+    // 9. Human completes card -> Agent gets 409 if trying to change status afterwards
+    const humanDone = (await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/status`,
+      payload: { status: 'done' },
+    })).json();
+    expect(humanDone.currentStatus).toBe('done');
+
+    const agentAfterDone = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card2.id}/status`,
+      headers: codexHeader,
+      payload: { status: 'doing' },
+    });
+    expect(agentAfterDone.statusCode).toBe(409);
+
+    // 10. Presence + device login restriction
+    await app.inject({
+      method: 'POST',
+      url: '/v1/agents/presence',
+      headers: claudeHeader,
+      payload: {
+        adapterInstanceId: 'inst-1',
+        hostLabel: 'MacBook',
+        sseConnected: true,
+        lastEventCursor: '0',
+        loginState: 'logged_in',
+      },
+    });
+    const loginClaude = await app.inject({ method: 'POST', url: `/v1/agents/${regClaude.agent.id}/login` });
+    expect(loginClaude.statusCode).toBe(409); // local_session does not use device flow
+  });
+
+  it('supports project assistant runs, AI card drafting, session reuse, and proposal application', async () => {
+    const regCodex = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })).json();
+    const codexHeader = { authorization: `Bearer ${regCodex.token}` };
+    const project = (await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      payload: { name: 'Slate', rootPath: sandboxDir, defaultAgentId: regCodex.agent.id },
+    })).json();
+    const existingCard = (await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: { projectId: project.id, title: '旧版同步脚本清理', status: 'done' },
+    })).json();
+
+    // 1. Create an assistant_chat run and let Agent claim & complete it with proposals
+    const runRes = await app.inject({
+      method: 'POST',
+      url: '/v1/assistant/runs',
+      payload: {
+        projectId: project.id,
+        agentId: regCodex.agent.id,
+        kind: 'assistant_chat',
+        preset: 'cleanup',
+        prompt: '清理已完成旧卡并补充一张鉴权单卡',
+      },
+    });
+    expect(runRes.statusCode).toBe(201);
+    const run1 = runRes.json();
+    expect(run1.status).toBe('queued');
+
+    const claimRes = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/assistant-runs/claim',
+      headers: codexHeader,
+      payload: {},
+    });
+    expect(claimRes.statusCode).toBe(200);
+    const claimed = claimRes.json().claimed;
+    expect(claimed.run.id).toBe(run1.id);
+    expect(claimed.run.status).toBe('running');
+    expect(claimed.cards).toHaveLength(1);
+
+    const progressRes = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/assistant-runs/${run1.id}/progress`,
+      headers: codexHeader,
+      payload: {
+        status: 'succeeded',
+        sessionId: 'sess-assistant-1',
+        result: {
+          reply: '发现 1 张可归档卡片，并整理好 1 张带清单的新卡提案。',
+          cardRefs: [{ cardId: existingCard.id, title: existingCard.title, status: 'done' }],
+          drafts: [],
+          proposals: [
+            {
+              id: 'p1',
+              type: 'archive_card',
+              cardId: existingCard.id,
+              cardTitle: existingCard.title,
+              summary: '归档已完成卡片《旧版同步脚本清理》',
+            },
+            {
+              id: 'p2',
+              type: 'create_card',
+              summary: '新建《登录态拦截与弹窗统一》',
+              draft: {
+                title: '登录态拦截与弹窗统一',
+                body: '统一 401 拦截器与登录提示。',
+                status: 'todo',
+                priority: 'high',
+                tags: ['前端', '鉴权'],
+                checklist: ['统一 401 拦截', '补充单测'],
+                suggestedAgentIds: [regCodex.agent.id],
+              },
+              mentions: [regCodex.agent.id],
+              skipDefaultAgent: false,
+            },
+          ],
+        },
+      },
+    });
+    expect(progressRes.statusCode).toBe(200);
+    expect(progressRes.json().status).toBe('succeeded');
+
+    // 2. Human applies proposals -> archives old card & creates new card with checklist
+    const applyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/assistant/runs/${run1.id}/apply`,
+      payload: { actions: progressRes.json().result.proposals },
+    });
+    expect(applyRes.statusCode).toBe(200);
+    const applied = applyRes.json();
+    expect(applied.archivedCardIds).toEqual([existingCard.id]);
+    expect(applied.createdCardIds).toHaveLength(1);
+
+    const newCard = (await app.inject({ method: 'GET', url: `/v1/cards/${applied.createdCardIds[0]}` })).json();
+    expect(newCard.checklist).toHaveLength(2);
+    expect(newCard.events[0].data.targetActorIds).toEqual([regCodex.agent.id]);
+
+    // 3. Follow-up run in same thread automatically reuses sessionId
+    const followUp = (await app.inject({
+      method: 'POST',
+      url: '/v1/assistant/runs',
+      payload: {
+        projectId: project.id,
+        agentId: regCodex.agent.id,
+        kind: 'assistant_chat',
+        threadId: run1.threadId,
+        prompt: '再帮我看一下优先级',
+      },
+    })).json();
+    expect(followUp.sessionId).toBe('sess-assistant-1');
+
+    // Cancel queued follow-up cleanly
+    const cancelled = (await app.inject({
+      method: 'POST',
+      url: `/v1/assistant/runs/${followUp.id}/cancel`,
+      payload: {},
+    })).json();
+    expect(cancelled.status).toBe('cancelled');
+  });
+
+  it('supports structured agent decisions (slate ask), pending count badges, and one-click human resolution waking the agent', async () => {
+    const regClaude = (await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude Code', driver: 'claude-code' } })).json();
+    const claudeHeader = { authorization: `Bearer ${regClaude.token}` };
+    const project = (await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      payload: { name: 'Slate', rootPath: sandboxDir },
+    })).json();
+    const card = (await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: { projectId: project.id, title: '登录失效交互改造', status: 'doing' },
+    })).json();
+
+    // 1. Agent raises a structured decision
+    const askRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/decisions`,
+      headers: claudeHeader,
+      payload: {
+        question: '登录失效后采用哪种重登交互？',
+        context: '两种方案改动量不同，请拍板。',
+        options: [
+          { id: 'modal', label: '页内弹窗重登', description: '不丢当前输入', recommended: true },
+          { id: 'redirect', label: '跳转独立登录页' },
+        ],
+      },
+    });
+    expect(askRes.statusCode).toBe(201);
+    const decision = askRes.json();
+    expect(decision.status).toBe('pending');
+    expect(decision.options).toHaveLength(2);
+
+    // Card summary & detail surface pendingDecisionCount = 1 and pinned decision
+    const cardsList = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
+    expect(cardsList[0].pendingDecisionCount).toBe(1);
+    const detailBefore = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detailBefore.decisions).toHaveLength(1);
+    expect(detailBefore.decisions[0].question).toContain('登录失效后');
+
+    // 2. Human resolves decision with one click -> wakes Claude Code via comment event
+    const resolveRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/decisions/${decision.id}/resolve`,
+      payload: { optionId: 'modal', note: '按推荐方案直接改' },
+    });
+    expect(resolveRes.statusCode).toBe(200);
+    const resolved = resolveRes.json();
+    expect(resolved.decision.status).toBe('resolved');
+    expect(resolved.decision.selectedOptionLabel).toBe('页内弹窗重登');
+    expect(resolved.event.data.targetActorIds).toEqual([regClaude.agent.id]);
+    expect(resolved.event.data.text).toContain('页内弹窗重登');
+
+    // Pending decision count drops back to 0
+    const cardsAfter = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
+    expect(cardsAfter[0].pendingDecisionCount).toBe(0);
+
+    // 3. Agent asks another question and human dismisses it
+    const ask2 = (await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/decisions`,
+      headers: claudeHeader,
+      payload: { question: '是否顺便改暗色主题？' },
+    })).json();
+    const dismissRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/decisions/${ask2.id}/dismiss`,
+      payload: {},
+    });
+    expect(dismissRes.statusCode).toBe(200);
+    const cardsFinal = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
+    expect(cardsFinal[0].pendingDecisionCount).toBe(0);
+  });
+});

@@ -1,0 +1,21 @@
+{
+  "name": "@slate/agent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/cli.ts",
+    "start:multi": "tsx src/multi.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run && node --test ../../scripts/slate-cli.test.mjs"
+  },
+  "dependencies": {
+    "@slate/contracts": "workspace:*",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

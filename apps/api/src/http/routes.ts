@@ -1,0 +1,418 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import {
+  agentLoginProgressSchema,
+  agentPresenceReportSchema,
+  agentRegisterSchema,
+  agentUpdateSchema,
+  assistantProposalApplySchema,
+  assistantRunCreateSchema,
+  assistantRunKindSchema,
+  assistantRunProgressSchema,
+  cardCreateSchema,
+  cardDecisionCreateSchema,
+  cardDecisionResolveSchema,
+  cardOutputInputSchema,
+  cardStatusChangeSchema,
+  cardStatusSchema,
+  cardUpdateSchema,
+  commentCreateSchema,
+  processingReportSchema,
+  projectCreateSchema,
+  projectUpdateSchema,
+  type Project,
+} from '@slate/contracts';
+import { transaction, type Pool } from '../db/pool.js';
+import {
+  applyAssistantProposals,
+  cancelAssistantRun,
+  claimNextAssistantRun,
+  createAssistantRun,
+  getAssistantRun,
+  listAssistantRuns,
+  reportAssistantRunProgress,
+} from '../domain/assistant.js';
+import {
+  addCardOutput,
+  addComment,
+  archiveCard,
+  changeCardStatus,
+  clearProcessing,
+  createCard,
+  createCardDecision,
+  deleteCard,
+  dismissCardDecision,
+  getCardDetail,
+  listCards,
+  listEvents,
+  previewOutputFile,
+  reportProcessing,
+  resolveCardDecision,
+  stopCardAgent,
+  updateCard,
+} from '../domain/cards.js';
+import {
+  cancelAgentLogin,
+  deleteAgent,
+  listAgents,
+  registerAgent,
+  reportLoginProgress,
+  reportPresence,
+  requestAgentLogin,
+  updateAgent,
+} from '../domain/agents.js';
+import { notifyAfterCommit } from '../domain/notifications.js';
+import { HttpError } from './errors.js';
+import type { BoardEventStreams } from './event-stream.js';
+
+const uuid = z.string().uuid();
+const idParam = (req: FastifyRequest, key = 'id') => uuid.parse((req.params as Record<string, string>)[key]);
+
+const eventQuery = z.object({
+  cursor: z.string().regex(/^(0|[1-9][0-9]{0,18})$/).default('0'),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  projectId: uuid.optional(),
+  cardId: uuid.optional(),
+}).strict();
+
+const cardListQuery = z.object({
+  projectId: uuid.optional(),
+  status: cardStatusSchema.optional(),
+  search: z.string().max(200).optional(),
+  tag: z.string().max(40).optional(),
+  agentId: uuid.optional(),
+  parentId: uuid.optional(),
+  includeArchived: z.coerce.boolean().optional(),
+}).strict();
+
+function requireHuman(req: FastifyRequest, action: string) {
+  if (req.actor.kind !== 'human') throw new HttpError(403, `仅本机操作者可以${action}`);
+}
+
+function requireAgent(req: FastifyRequest) {
+  if (!req.agent || req.actor.kind !== 'agent') throw new HttpError(403, '需要有效的 Agent 凭据');
+  return { agent: req.agent, actor: req.actor };
+}
+
+function mapProject(row: {
+  id: string;
+  name: string;
+  description: string;
+  root_path: string;
+  default_agent_id: string | null;
+  parallel_mode: Project['parallelMode'];
+  created_at: string;
+}): Project {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    rootPath: row.root_path,
+    defaultAgentId: row.default_agent_id,
+    parallelMode: row.parallel_mode,
+    createdAt: new Date(row.created_at).toISOString(),
+  };
+}
+
+export function registerRoutes(
+  app: FastifyInstance,
+  pool: Pool,
+  streams: BoardEventStreams,
+  options: { sandboxRoot: string },
+) {
+  // ---- Projects ----
+  app.get('/v1/projects', async request => {
+    const projectId = request.agent?.projectId ?? null;
+    const { rows } = await pool.query<Parameters<typeof mapProject>[0]>(
+      `SELECT id, name, description, root_path, default_agent_id, parallel_mode, created_at
+       FROM projects WHERE ($1 IS NULL OR id = $1) ORDER BY created_at ASC, id ASC`,
+      [projectId],
+    );
+    return rows.map(mapProject);
+  });
+
+  app.post('/v1/projects', async (request, reply) => {
+    requireHuman(request, '创建项目');
+    const data = projectCreateSchema.parse(request.body);
+    const id = randomUUID();
+    const project = await transaction(pool, async client => {
+      if (data.defaultAgentId) {
+        const exists = await client.query('SELECT 1 FROM agents WHERE id = $1', [data.defaultAgentId]);
+        if (!exists.rowCount) throw new HttpError(400, '默认主 Agent 不存在');
+      }
+      const row = (await client.query<Parameters<typeof mapProject>[0]>(
+        `INSERT INTO projects(id, name, description, root_path, default_agent_id, parallel_mode)
+         VALUES($1, $2, $3, $4, $5, $6)
+         RETURNING id, name, description, root_path, default_agent_id, parallel_mode, created_at`,
+        [id, data.name, data.description, data.rootPath, data.defaultAgentId ?? null, data.parallelMode],
+      )).rows[0]!;
+      notifyAfterCommit(client, streams.publish, { type: 'board_updated', projectId: id, reason: 'project_created' });
+      return mapProject(row);
+    });
+    return reply.code(201).send(project);
+  });
+
+  app.get('/v1/projects/:id', async request => {
+    const id = idParam(request);
+    if (request.agent?.projectId && request.agent.projectId !== id) throw new HttpError(403, '该 Agent 无权访问此项目');
+    const row = (await pool.query<Parameters<typeof mapProject>[0]>(
+      `SELECT id, name, description, root_path, default_agent_id, parallel_mode, created_at
+       FROM projects WHERE id = $1`,
+      [id],
+    )).rows[0];
+    if (!row) throw new HttpError(404, '项目不存在');
+    return mapProject(row);
+  });
+
+  app.patch('/v1/projects/:id', async request => {
+    requireHuman(request, '修改项目设置');
+    const id = idParam(request);
+    const data = projectUpdateSchema.parse(request.body);
+    return transaction(pool, async client => {
+      const existing = await client.query('SELECT 1 FROM projects WHERE id = $1', [id]);
+      if (!existing.rowCount) throw new HttpError(404, '项目不存在');
+      if (data.defaultAgentId) {
+        const ag = (await client.query<{ project_id: string | null }>('SELECT project_id FROM agents WHERE id = $1', [data.defaultAgentId])).rows[0];
+        if (!ag) throw new HttpError(400, '默认主 Agent 不存在');
+        if (ag.project_id && ag.project_id !== id) throw new HttpError(400, '该 Agent 不属于此项目');
+      }
+      const row = (await client.query<Parameters<typeof mapProject>[0]>(
+        `UPDATE projects SET
+           name = COALESCE($2, name),
+           description = COALESCE($3, description),
+           root_path = COALESCE($4, root_path),
+           default_agent_id = CASE WHEN $5 = 1 THEN $6 ELSE default_agent_id END,
+           parallel_mode = COALESCE($7, parallel_mode)
+         WHERE id = $1
+         RETURNING id, name, description, root_path, default_agent_id, parallel_mode, created_at`,
+        [
+          id,
+          data.name ?? null,
+          data.description ?? null,
+          data.rootPath ?? null,
+          data.defaultAgentId !== undefined ? 1 : 0,
+          data.defaultAgentId ?? null,
+          data.parallelMode ?? null,
+        ],
+      )).rows[0]!;
+      notifyAfterCommit(client, streams.publish, { type: 'board_updated', projectId: id, reason: 'project_updated' });
+      return mapProject(row);
+    });
+  });
+
+  app.delete('/v1/projects/:id', async request => {
+    requireHuman(request, '删除项目');
+    const id = idParam(request);
+    await transaction(pool, async client => {
+      const count = (await client.query<{ c: number }>('SELECT COUNT(*) AS c FROM projects')).rows[0]!.c;
+      if (count <= 1) throw new HttpError(422, '至少需要保留一个项目');
+      const res = await client.query('DELETE FROM projects WHERE id = $1', [id]);
+      if (!res.rowCount) throw new HttpError(404, '项目不存在');
+      notifyAfterCommit(client, streams.publish, { type: 'board_updated', reason: 'project_deleted' });
+    });
+    return { ok: true };
+  });
+
+  // ---- Cards ----
+  app.get('/v1/cards', async request => {
+    const query = cardListQuery.parse(request.query);
+    return listCards(pool, request.actor, query);
+  });
+
+  app.post('/v1/cards', async (request, reply) => {
+    const data = cardCreateSchema.parse(request.body);
+    return reply.code(201).send(await createCard(pool, request.actor, data, streams.publish));
+  });
+
+  app.get('/v1/cards/:id', async request => getCardDetail(pool, request.actor, idParam(request)));
+
+  app.patch('/v1/cards/:id', async request => {
+    const data = cardUpdateSchema.parse(request.body);
+    return updateCard(pool, request.actor, idParam(request), data, streams.publish);
+  });
+
+  app.post('/v1/cards/:id/status', async request => {
+    const data = cardStatusChangeSchema.parse(request.body);
+    return changeCardStatus(pool, request.actor, idParam(request), data, streams.publish);
+  });
+
+  app.post('/v1/cards/:id/comments', async (request, reply) => {
+    const data = commentCreateSchema.parse(request.body);
+    return reply.code(201).send(await addComment(pool, request.actor, idParam(request), data, streams.publish));
+  });
+
+  app.post('/v1/cards/:id/outputs', async (request, reply) => {
+    const data = cardOutputInputSchema.parse(request.body);
+    return reply.code(201).send(await addCardOutput(pool, request.actor, idParam(request), data, streams.publish));
+  });
+
+  app.post('/v1/cards/:id/decisions', async (request, reply) => {
+    const { actor } = requireAgent(request);
+    const data = cardDecisionCreateSchema.parse(request.body);
+    return reply.code(201).send(await createCardDecision(pool, actor, idParam(request), data, streams.publish));
+  });
+
+  app.post('/v1/cards/:id/decisions/:decisionId/resolve', async request => {
+    requireHuman(request, '确认决策');
+    const data = cardDecisionResolveSchema.parse(request.body);
+    return resolveCardDecision(pool, request.actor, idParam(request), idParam(request, 'decisionId'), data, streams.publish);
+  });
+
+  app.post('/v1/cards/:id/decisions/:decisionId/dismiss', async request => {
+    requireHuman(request, '忽略待确认项');
+    return dismissCardDecision(pool, idParam(request), idParam(request, 'decisionId'), streams.publish);
+  });
+
+  app.get('/v1/cards/:id/outputs/:outputId/preview', async request => {
+    return previewOutputFile(pool, idParam(request), idParam(request, 'outputId'), options.sandboxRoot);
+  });
+
+  app.post('/v1/cards/:id/archive', async request => {
+    requireHuman(request, '归档卡片');
+    const body = z.object({ archived: z.boolean().default(true) }).strict().parse(request.body ?? {});
+    return archiveCard(pool, idParam(request), body.archived, streams.publish);
+  });
+
+  app.delete('/v1/cards/:id', async request => {
+    requireHuman(request, '删除卡片');
+    return deleteCard(pool, idParam(request), streams.publish);
+  });
+
+  app.post('/v1/cards/:id/agents/:agentId/stop', async (request, reply) => {
+    requireHuman(request, '停止 Agent');
+    return reply.code(201).send(await stopCardAgent(pool, request.actor, idParam(request), idParam(request, 'agentId'), streams.publish));
+  });
+
+  app.post('/v1/cards/:id/processing', async request => {
+    const { actor } = requireAgent(request);
+    const data = processingReportSchema.parse(request.body ?? {});
+    return reportProcessing(pool, actor, idParam(request), data, streams.publish);
+  });
+
+  app.post('/v1/cards/:id/processing/clear', async request => {
+    const { actor } = requireAgent(request);
+    return clearProcessing(pool, actor, idParam(request), streams.publish);
+  });
+
+  // ---- Events & SSE ----
+  app.get('/v1/events', async request => {
+    const query = eventQuery.parse(request.query);
+    return listEvents(pool, request.actor, query);
+  });
+
+  app.get('/v1/events/stream', async (request, reply) => {
+    const { projectId } = z.object({ projectId: uuid.optional() }).strict().parse(request.query);
+    const effectiveProject = projectId ?? request.agent?.projectId ?? undefined;
+    if (request.agent?.projectId && effectiveProject && request.agent.projectId !== effectiveProject) {
+      throw new HttpError(403, '该 Agent 无权订阅此项目事件流');
+    }
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'x-accel-buffering': 'no',
+    });
+    if (!streams.subscribe(reply.raw, { projectId: effectiveProject, agentId: request.agent?.id })) {
+      reply.raw.end();
+    }
+  });
+
+  // ---- Agents ----
+  app.get('/v1/agents', async request => {
+    const { projectId } = z.object({ projectId: uuid.optional() }).strict().parse(request.query);
+    return { agents: await listAgents(pool, projectId) };
+  });
+
+  app.get('/v1/agents/me', async request => {
+    const { agent } = requireAgent(request);
+    return agent;
+  });
+
+  app.post('/v1/agents', async (request, reply) => {
+    requireHuman(request, '注册 Agent');
+    const data = agentRegisterSchema.parse(request.body);
+    return reply.code(201).send(await registerAgent(pool, data, streams.publish));
+  });
+
+  app.patch('/v1/agents/:id', async request => {
+    requireHuman(request, '更新 Agent 设置');
+    const data = agentUpdateSchema.parse(request.body);
+    return updateAgent(pool, idParam(request), data, streams.publish);
+  });
+
+  app.delete('/v1/agents/:id', async request => {
+    requireHuman(request, '删除 Agent');
+    return deleteAgent(pool, idParam(request), streams.publish);
+  });
+
+  app.post('/v1/agents/presence', async request => {
+    const { agent } = requireAgent(request);
+    const data = agentPresenceReportSchema.parse(request.body);
+    return reportPresence(pool, agent, data, streams.publish);
+  });
+
+  app.post('/v1/agents/:id/login', async (request, reply) => {
+    requireHuman(request, '发起设备登录');
+    const res = await requestAgentLogin(pool, idParam(request), streams.publish);
+    return reply.code(res.created ? 201 : 200).send(res.request);
+  });
+
+  app.post('/v1/agents/:id/login/:requestId/cancel', async request => {
+    requireHuman(request, '取消设备登录');
+    return cancelAgentLogin(pool, idParam(request), idParam(request, 'requestId'), streams.publish);
+  });
+
+  app.post('/v1/agents/login/:requestId/progress', async request => {
+    const { agent } = requireAgent(request);
+    const data = agentLoginProgressSchema.parse(request.body);
+    return reportLoginProgress(pool, agent, idParam(request, 'requestId'), data, streams.publish);
+  });
+
+  // ---- Project Assistant & AI Card Drafting ----
+  app.get('/v1/assistant/runs', async request => {
+    requireHuman(request, '查看项目助手记录');
+    const query = z.object({
+      projectId: uuid,
+      kind: assistantRunKindSchema.optional(),
+      threadId: uuid.optional(),
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+    }).strict().parse(request.query);
+    return { runs: await listAssistantRuns(pool, query) };
+  });
+
+  app.post('/v1/assistant/runs', async (request, reply) => {
+    requireHuman(request, '发起项目助手任务');
+    const data = assistantRunCreateSchema.parse(request.body);
+    return reply.code(201).send(await createAssistantRun(pool, data, streams.publish));
+  });
+
+  app.get('/v1/assistant/runs/:id', async request => {
+    requireHuman(request, '查看助手任务详情');
+    return getAssistantRun(pool, idParam(request));
+  });
+
+  app.post('/v1/assistant/runs/:id/cancel', async request => {
+    requireHuman(request, '取消助手任务');
+    return cancelAssistantRun(pool, idParam(request), streams.publish);
+  });
+
+  app.post('/v1/assistant/runs/:id/apply', async request => {
+    requireHuman(request, '执行助手提案');
+    const data = assistantProposalApplySchema.parse(request.body);
+    return applyAssistantProposals(pool, request.actor, idParam(request), data.actions, streams.publish);
+  });
+
+  app.post('/v1/agents/assistant-runs/claim', async request => {
+    const { agent } = requireAgent(request);
+    const claimed = await claimNextAssistantRun(pool, agent, streams.publish);
+    return { claimed };
+  });
+
+  app.post('/v1/agents/assistant-runs/:id/progress', async request => {
+    const { agent } = requireAgent(request);
+    const data = assistantRunProgressSchema.parse(request.body);
+    return reportAssistantRunProgress(pool, agent, idParam(request), data, streams.publish);
+  });
+}

@@ -1,0 +1,26 @@
+{
+  "name": "slate",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "engines": { "node": ">=22.18 <23", "pnpm": ">=9 <10" },
+  "scripts": {
+    "start:local": "node scripts/dev-up.mjs",
+    "start:agent": "pnpm --filter @slate/agent start",
+    "start:agents": "pnpm --filter @slate/agent start:multi",
+    "test:agent": "pnpm --filter @slate/agent test",
+    "dev": "concurrently -k -n api,web -c green,cyan 'pnpm --filter @slate/api dev' 'pnpm --filter @slate/web dev'",
+    "db:up": "node scripts/db-up.mjs",
+    "db:migrate": "pnpm --filter @slate/api db:migrate",
+    "db:seed": "pnpm --filter @slate/api db:seed",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build",
+    "test": "pnpm --filter @slate/api test && pnpm --filter @slate/agent test",
+    "test:e2e": "node scripts/test-e2e.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  }
+}

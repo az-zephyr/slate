@@ -1,0 +1,17 @@
+node_modules/
+.pnpm-store/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+coverage/
+playwright-report/
+test-results/
+.local/
+data/
+*.dump
+*.sql.gz
+*.tsbuildinfo
+_previews/
