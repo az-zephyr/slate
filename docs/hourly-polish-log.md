@@ -28,10 +28,10 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则的“为抽而抽”样板重构。
 
-- [ ] **端到端测试（高优）**：修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu`、自定义 `Select` 及最新看板生命周期的旧定位器（`heading` / `toHaveValue` 以及看板 `<h3>` 与抽屉 `<h2>` 标题严格模式冲突），并运行 `pnpm test:e2e` 验证完整人机协同主链路
 - [ ] **真实链路与边界（高优）**：加固 `scripts/slate-cli.mjs` 中 `ask` 命令对非对象/`null`/空 `label` 选项与非法 `list --status` 参数的本地校验，避免运行时抛 `TypeError` 并补充 `scripts/slate-cli.test.mjs` 单测
 - [ ] **真实链路与边界（高优）**：修复 `apps/api/src/domain/cards/decisions.ts` 中 `resolveCardDecision`（`wakeAgent: true`）与 `apps/api/src/domain/cards/shared.ts` 中 `resolveMentionAgents` 对已停用/跨项目 Agent 的校验缺口，避免评论中残留永久 `pending` 响应状态并补单测
 - [ ] **真实链路与边界（高优）**：修复 `apps/agent/src/local.ts` 中 `ensureCredential` 复用本地凭据时未校验 `options.projectId` 匹配的问题，避免带 `--project` 启动时误复用其他项目或全局凭据
+- [ ] **端到端测试**：在 `tests/e2e/slate.spec.ts` 补充结构化决策（`slate ask` 待确认角标与一键拍板）及移回待办自动停止 Agent 的端到端用例覆盖
 - [ ] **真实链路与边界**：为 `apps/agent/src/watch.ts` 的 `watchEvents`（SSE 断线重连、指令路由与 stale 定时器清理）与 `apps/agent/src/presence.ts` 的 `AgentPresenceReporter` 补齐核心单测
 - [ ] **UI 与交互**：修复 `apps/web/src/CardDrawer.tsx` 中 `saveTitle` / `saveBody` 在请求前退出编辑态导致保存失败时丢失草稿的问题，并补充 `patchCard` / `runCardMutation` 的卡片切换序号防竞态保护
 - [ ] **UI 与交互**：优化 `apps/web/src/App.tsx` 看板拖拽 `moveCard` 跳过同列投放的冗余请求，并为搜索框补充 `Escape` 快速清空与错误横幅重试防连点状态
@@ -48,6 +48,7 @@
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
 | 2026-12-03 00:09 | 代码结构重构与性能优化 | 将 `apps/agent/src/assistant.ts`（711→244 行）按职责扁平拆出 `assistant/prompt.ts` 与 `assistant/parser.ts`（保留原入口导出兼容）；为 `AssistantRunner.drain()` 补齐单飞 `drainPromise` 串行锁与 `stop()` 拉取竞态取消兜底，并新增 `apps/agent/test/assistant-runner.test.ts` 单测 | `pnpm check` / `pnpm build` 全通过 | `refactor(agent): split assistant prompt and parser modules and serialize drain loop` |
+| 2026-12-03 02:51 | 端到端与核心契约测试 | 修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu`、手动建卡表单、自定义 `Select` 组合框及评论区占位文案的定位器并消除看板/抽屉标题严格模式冲突；补齐「待办→点击执行唤醒默认 Agent→待验收 SSE 同步→@ 自动补全响应状态→自定义 Select 验收完成」完整人机协同主链路断言 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `test(e2e): align kanban collaboration spec with current UI and lifecycle` |
 
 ---
 
