@@ -9,7 +9,7 @@
 3. **优先方向**（按轮次均衡推进）：
    - 功能细节打磨与边界 Bug 修复（`apps/api`、`apps/agent`、`scripts/slate-cli.mjs`）
    - UI 与交互体验优化（`apps/web`：键盘操作、空态/错误态、反馈细节、排版与无障碍）
-   - 代码结构重构与性能优化（去重、模块拆分、渲染/查询/轮询效率）
+   - 代码结构重构与性能优化（按业务职责扁平拆分超长文件、优化渲染/查询/轮询效率；遵循 `AGENTS.md` 局部性优先原则，不为少量样板做跨文件过度抽象）
    - 类型安全与工程/文档完善（`packages/contracts`、严格类型收窄、单测补充、`README.md` / `docs/architecture.md` 同步）
 4. **质量门禁**：提交前必须全部通过：
    - `pnpm check`（依次执行 Biome `lint` + `typecheck` + `test`）
