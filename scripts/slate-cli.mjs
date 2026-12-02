@@ -3,6 +3,55 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ALLOWED_STATUSES = new Set(['todo', 'doing', 'review']);
+const LIST_STATUSES = new Set(['todo', 'doing', 'review', 'done']);
+
+function normalizeAskOptions(rawOptions) {
+  if (rawOptions === undefined) return undefined;
+  if (!Array.isArray(rawOptions)) {
+    throw new Error('ask 的 options 必须是数组（可省略，提供时为 2～6 个选项）');
+  }
+  if (rawOptions.length === 0) return undefined;
+  if (rawOptions.length < 2 || rawOptions.length > 6) {
+    throw new Error('ask 的 options 数量必须为 2～6 项（或省略作开放式提问）');
+  }
+
+  const normalized = [];
+  const seenIds = new Set();
+  for (let idx = 0; idx < rawOptions.length; idx += 1) {
+    const opt = rawOptions[idx];
+    let item;
+    if (typeof opt === 'string') {
+      const label = opt.trim();
+      if (!label) {
+        throw new Error(`ask 第 ${idx + 1} 个选项不能为空`);
+      }
+      item = { id: `opt-${idx + 1}`, label, recommended: idx === 0 };
+    } else if (opt && typeof opt === 'object' && !Array.isArray(opt)) {
+      if (typeof opt.label !== 'string' || !opt.label.trim()) {
+        throw new Error(`ask 第 ${idx + 1} 个选项缺少非空 label`);
+      }
+      const id = typeof opt.id === 'string' && opt.id.trim() ? opt.id.trim() : `opt-${idx + 1}`;
+      item = {
+        id,
+        label: opt.label.trim(),
+        ...(typeof opt.description === 'string' && opt.description.trim()
+          ? { description: opt.description.trim() }
+          : {}),
+        recommended: Boolean(opt.recommended),
+      };
+    } else {
+      throw new Error(`ask 第 ${idx + 1} 个选项必须是字符串或对象`);
+    }
+
+    if (seenIds.has(item.id)) {
+      throw new Error(`ask 的选项 id 重复：${item.id}`);
+    }
+    seenIds.add(item.id);
+    normalized.push(item);
+  }
+
+  return normalized;
+}
 
 export function createSlateCommand(request, defaults) {
   return async (command, argv = [], inputObj = undefined) => {
@@ -13,8 +62,12 @@ export function createSlateCommand(request, defaults) {
         const flag = argv[i];
         const val = argv[i + 1];
         if (!val) throw new Error(`参数 ${flag} 缺少值`);
-        if (flag === '--status') qs.set('status', val);
-        else if (flag === '--search') qs.set('search', val);
+        if (flag === '--status') {
+          if (!LIST_STATUSES.has(val)) {
+            throw new Error('list --status 仅支持 todo|doing|review|done');
+          }
+          qs.set('status', val);
+        } else if (flag === '--search') qs.set('search', val);
         else if (flag === '--tag') qs.set('tag', val);
         else if (flag === '--parent') qs.set('parentId', val);
         else throw new Error(`不支持的 list 参数：${flag}`);
@@ -96,7 +149,13 @@ export function createSlateCommand(request, defaults) {
     if (command === 'ask') {
       const cardId = argv[0] ?? defaults.cardId;
       if (!cardId) throw new Error('请提供 cardId');
-      if (!inputObj || typeof inputObj.question !== 'string' || !inputObj.question.trim()) {
+      if (
+        !inputObj ||
+        typeof inputObj !== 'object' ||
+        Array.isArray(inputObj) ||
+        typeof inputObj.question !== 'string' ||
+        !inputObj.question.trim()
+      ) {
         throw new Error(
           'ask 需要从 stdin 传入 {"question":"...", "context?":"...", "options?":[{"id":"a","label":"...","description?":"...","recommended?":true}]}',
         );
@@ -107,19 +166,9 @@ export function createSlateCommand(request, defaults) {
           ? { context: inputObj.context.trim() }
           : {}),
       };
-      if (Array.isArray(inputObj.options) && inputObj.options.length > 0) {
-        payload.options = inputObj.options.map((opt, idx) =>
-          typeof opt === 'string'
-            ? { id: `opt-${idx + 1}`, label: opt.trim(), recommended: idx === 0 }
-            : {
-                id: typeof opt.id === 'string' && opt.id.trim() ? opt.id.trim() : `opt-${idx + 1}`,
-                label: String(opt.label ?? '').trim(),
-                ...(typeof opt.description === 'string' && opt.description.trim()
-                  ? { description: opt.description.trim() }
-                  : {}),
-                recommended: Boolean(opt.recommended),
-              },
-        );
+      const options = normalizeAskOptions(inputObj.options);
+      if (options) {
+        payload.options = options;
       }
       return request(`/cards/${cardId}/decisions`, { method: 'POST', body: payload });
     }
