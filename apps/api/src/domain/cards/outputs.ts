@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { open, realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import type { CardDetail, CardOutput, CardOutputInput, OutputPreview } from '@slate/contracts';
 import type { RequestActor } from '../../auth/context.js';
@@ -12,6 +13,24 @@ import { appendEvent, assertAgentProjectAccess, readCardRow, touchParticipant } 
 
 const MAX_PREVIEW_BYTES = 64 * 1024;
 
+function expandTilde(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (trimmed === '~') return homedir();
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    return path.join(homedir(), trimmed.slice(2));
+  }
+  return trimmed;
+}
+
+function resolveUserPath(rawPath: string): string {
+  return path.resolve(expandTilde(rawPath));
+}
+
+function isPathInsideRoot(root: string, target: string): boolean {
+  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+  return target === root || target.startsWith(prefix);
+}
+
 async function readBoundedFile(filePath: string, maxBytes: number): Promise<{ content: string; truncated: boolean }> {
   const handle = await open(filePath, 'r');
   try {
@@ -23,7 +42,10 @@ async function readBoundedFile(filePath: string, maxBytes: number): Promise<{ co
       offset += bytesRead;
     }
     const truncated = offset > maxBytes;
-    const content = buf.subarray(0, truncated ? maxBytes : offset).toString('utf8');
+    const slice = buf.subarray(0, truncated ? maxBytes : offset);
+    const content = truncated
+      ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(slice, { stream: true })
+      : slice.toString('utf8');
     return { content, truncated };
   } finally {
     await handle.close();
@@ -79,7 +101,7 @@ export async function previewOutputFile(
   const outputs = JSON.parse(row.outputs) as CardOutput[];
   const output = outputs.find(o => o.id === outputId);
   if (!output) throw new HttpError(404, '产出记录不存在');
-  if (!output.path) throw new HttpError(400, '该产出没有关联本地文件路径');
+  if (!output.path?.trim()) throw new HttpError(400, '该产出没有关联本地文件路径');
 
   const proj = (
     await pool.query<{ root_path: string }>('SELECT root_path FROM projects WHERE id = $1', [row.project_id])
@@ -88,14 +110,15 @@ export async function previewOutputFile(
   for (const candidate of [proj?.root_path, sandboxRoot]) {
     if (!candidate?.trim()) continue;
     try {
-      allowedRoots.push(await realpath(path.resolve(candidate)));
+      allowedRoots.push(await realpath(resolveUserPath(candidate)));
     } catch {
       /* directory may not exist yet */
     }
   }
 
-  const baseDir = proj?.root_path?.trim() ? path.resolve(proj.root_path) : path.resolve(sandboxRoot);
-  const rawPath = path.isAbsolute(output.path) ? output.path : path.resolve(baseDir, output.path);
+  const baseDir = proj?.root_path?.trim() ? resolveUserPath(proj.root_path) : resolveUserPath(sandboxRoot);
+  const expandedOutputPath = expandTilde(output.path);
+  const rawPath = path.isAbsolute(expandedOutputPath) ? expandedOutputPath : path.resolve(baseDir, expandedOutputPath);
   let actualPath: string;
   try {
     actualPath = await realpath(rawPath);
@@ -103,7 +126,7 @@ export async function previewOutputFile(
     throw new HttpError(404, `找不到本地文件：${output.path}`);
   }
 
-  const inAllowed = allowedRoots.some(root => actualPath === root || actualPath.startsWith(root + path.sep));
+  const inAllowed = allowedRoots.some(root => isPathInsideRoot(root, actualPath));
   if (!inAllowed) throw new HttpError(403, '仅允许预览项目工作目录或沙箱目录内的产出文件');
 
   const info = await stat(actualPath);

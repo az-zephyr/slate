@@ -1,0 +1,293 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { ClaimedAssistantRunPayload, ProjectAssistantRun } from '@slate/contracts';
+import { describe, expect, it } from 'vitest';
+import { AssistantRunner } from '../src/assistant.js';
+import type { CliDriver } from '../src/drivers/index.js';
+
+const AGENT_ID = '11111111-1111-4111-8111-111111111111';
+const PROJECT_ID = '44444444-4444-4444-8444-444444444444';
+
+function makePayload(runId: string, prompt: string): ClaimedAssistantRunPayload {
+  const now = new Date().toISOString();
+  return {
+    run: {
+      id: runId,
+      projectId: PROJECT_ID,
+      threadId: '77777777-7777-4777-8777-777777777777',
+      agentId: AGENT_ID,
+      agentName: 'Codex',
+      driver: 'codex',
+      kind: 'assistant_chat',
+      preset: null,
+      prompt,
+      attachmentIds: [],
+      options: { includeExistingCards: false, readWorkspace: false, allowMultipleCards: false },
+      status: 'running',
+      activityText: '',
+      sessionId: null,
+      result: null,
+      appliedActionIds: [],
+      errorMessage: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    project: {
+      id: PROJECT_ID,
+      name: 'Slate',
+      description: '',
+      rootPath: '',
+      defaultAgentId: AGENT_ID,
+      parallelMode: 'auto',
+      createdAt: now,
+    },
+    cards: [],
+    agents: [{ id: AGENT_ID, name: 'Codex', driver: 'codex', online: true, enabled: true }],
+    attachments: [],
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(r => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+describe('AssistantRunner', () => {
+  it('serializes claims and executions when triggered repeatedly during claim and active run', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-serial-'));
+    try {
+      const runA = makePayload('66666666-6666-4666-8666-666666666601', '任务 A');
+      const runB = makePayload('66666666-6666-4666-8666-666666666602', '任务 B');
+      const queue = [runA, runB];
+
+      const firstClaimGate = deferred<void>();
+      const firstRunGate = deferred<void>();
+      const allDone = deferred<void>();
+
+      let inFlightClaims = 0;
+      let maxConcurrentClaims = 0;
+      let inFlightRuns = 0;
+      let maxConcurrentRuns = 0;
+      let claimCount = 0;
+      const completedOrder: string[] = [];
+
+      const driver: CliDriver = {
+        type: 'codex',
+        authMode: 'device_flow',
+        binaryPath: () => '/usr/local/bin/codex',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async opts => {
+          inFlightRuns += 1;
+          maxConcurrentRuns = Math.max(maxConcurrentRuns, inFlightRuns);
+          try {
+            if (opts.prompt.includes('任务 A')) {
+              await firstRunGate.promise;
+            }
+            return {
+              driver: 'codex',
+              sessionId: 'sess-serial',
+              outerExit: 0,
+              signal: null,
+              completed: true,
+              aborted: false,
+              finalOutput: '完成分析。\n```slate-json\n{"cardRefs":[],"proposals":[]}\n```',
+            };
+          } finally {
+            inFlightRuns -= 1;
+          }
+        },
+      };
+
+      const runner = new AssistantRunner(
+        {
+          claimAssistantRun: async () => {
+            inFlightClaims += 1;
+            maxConcurrentClaims = Math.max(maxConcurrentClaims, inFlightClaims);
+            claimCount += 1;
+            try {
+              if (claimCount === 1) {
+                await firstClaimGate.promise;
+              }
+              const next = queue.shift() ?? null;
+              if (!next) allDone.resolve();
+              return { claimed: next };
+            } finally {
+              inFlightClaims -= 1;
+            }
+          },
+          reportAssistantRunProgress: async (runId, body) => {
+            if (body.status === 'succeeded') {
+              completedOrder.push(runId);
+            }
+            return runA.run as ProjectAssistantRun;
+          },
+        },
+        driver,
+        { agentId: AGENT_ID, agentName: 'Codex', recordsDir: tmp },
+      );
+
+      // Rapid triggers while the first claim is still pending must not overlap claims
+      runner.trigger();
+      runner.trigger();
+      runner.trigger();
+      expect(inFlightClaims).toBe(1);
+
+      firstClaimGate.resolve();
+      // Wait for run A to enter driver.run, then trigger again while run A is active
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(inFlightRuns).toBe(1);
+      runner.trigger();
+      runner.trigger();
+
+      firstRunGate.resolve();
+      await allDone.promise;
+      await runner.stop();
+
+      expect(maxConcurrentClaims).toBe(1);
+      expect(maxConcurrentRuns).toBe(1);
+      expect(completedOrder).toEqual([runA.run.id, runB.run.id]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('cancels a run claimed right as stop() is called without invoking the driver', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-stop-'));
+    try {
+      const runA = makePayload('66666666-6666-4666-8666-666666666603', '停止前拉取');
+      const claimGate = deferred<void>();
+      let driverCalls = 0;
+      const reported: Array<{ runId: string; status: string }> = [];
+
+      const driver: CliDriver = {
+        type: 'codex',
+        authMode: 'device_flow',
+        binaryPath: () => '/usr/local/bin/codex',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async () => {
+          driverCalls += 1;
+          return {
+            driver: 'codex',
+            sessionId: null,
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+            finalOutput: '',
+          };
+        },
+      };
+
+      const runner = new AssistantRunner(
+        {
+          claimAssistantRun: async () => {
+            await claimGate.promise;
+            return { claimed: runA };
+          },
+          reportAssistantRunProgress: async (runId, body) => {
+            reported.push({ runId, status: body.status });
+            return runA.run as ProjectAssistantRun;
+          },
+        },
+        driver,
+        { agentId: AGENT_ID, agentName: 'Codex', recordsDir: tmp },
+      );
+
+      runner.trigger();
+      const stopPromise = runner.stop();
+      claimGate.resolve();
+      await stopPromise;
+
+      expect(driverCalls).toBe(0);
+      expect(reported).toEqual([{ runId: runA.run.id, status: 'cancelled' }]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('aborts only the matching active run and continues draining queued runs', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-abort-'));
+    try {
+      const runA = makePayload('66666666-6666-4666-8666-666666666604', '需要取消的任务');
+      const runB = makePayload('66666666-6666-4666-8666-666666666605', '后续任务');
+      const queue = [runA, runB];
+
+      const runAStarted = deferred<void>();
+      const drained = deferred<void>();
+      const statuses: Array<{ runId: string; status: string }> = [];
+
+      const driver: CliDriver = {
+        type: 'codex',
+        authMode: 'device_flow',
+        binaryPath: () => '/usr/local/bin/codex',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async opts => {
+          if (opts.prompt.includes('需要取消的任务')) {
+            runAStarted.resolve();
+            await new Promise<void>(resolve => {
+              if (opts.signal.aborted) return resolve();
+              opts.signal.addEventListener('abort', () => resolve(), { once: true });
+            });
+            return {
+              driver: 'codex',
+              sessionId: null,
+              outerExit: null,
+              signal: 'SIGTERM',
+              completed: false,
+              aborted: true,
+            };
+          }
+          return {
+            driver: 'codex',
+            sessionId: 'sess-b',
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+            finalOutput: '后续完成。\n```slate-json\n{"cardRefs":[],"proposals":[]}\n```',
+          };
+        },
+      };
+
+      const runner = new AssistantRunner(
+        {
+          claimAssistantRun: async () => {
+            const next = queue.shift() ?? null;
+            if (!next) drained.resolve();
+            return { claimed: next };
+          },
+          reportAssistantRunProgress: async (runId, body) => {
+            if (body.status === 'cancelled' || body.status === 'succeeded') {
+              statuses.push({ runId, status: body.status });
+            }
+            return runA.run as ProjectAssistantRun;
+          },
+        },
+        driver,
+        { agentId: AGENT_ID, agentName: 'Codex', recordsDir: tmp },
+      );
+
+      runner.trigger();
+      await runAStarted.promise;
+
+      // Non-matching runId is ignored
+      runner.abortRun('00000000-0000-4000-8000-000000000000');
+      expect(statuses).toEqual([]);
+
+      runner.abortRun(runA.run.id);
+      await drained.promise;
+      await runner.stop();
+
+      expect(statuses).toEqual([
+        { runId: runA.run.id, status: 'cancelled' },
+        { runId: runB.run.id, status: 'succeeded' },
+      ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
