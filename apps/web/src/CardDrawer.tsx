@@ -696,10 +696,10 @@ export function CardDrawer({
                 <div className="meta-strip">
                   <div className="tags-section">
                     <div className="tags-bar">
-                      <Tag size={12} className="muted" />
+                      <Tag size={13} className="tags-icon" aria-hidden="true" />
                       {card.tags.map(t => (
                         <span key={t} className="tag-chip">
-                          {t}
+                          <span>{t}</span>
                           <button
                             type="button"
                             className="has-tooltip"
@@ -708,7 +708,7 @@ export function CardDrawer({
                             onClick={() => void removeTag(t)}
                             aria-label={`移除标签 ${t}`}
                           >
-                            ×
+                            <X size={11} aria-hidden="true" />
                           </button>
                         </span>
                       ))}

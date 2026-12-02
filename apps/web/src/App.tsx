@@ -6,7 +6,7 @@ import type {
   Project,
   ProjectAssistantRun,
 } from '@slate/contracts';
-import { Plus, Search, Sparkles, X } from 'lucide-react';
+import { Plus, Search, SquareTerminal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentDrawer } from './AgentDrawer';
 import { api, subscribeBoardStream } from './api';
@@ -556,7 +556,7 @@ export function App() {
                 aria-pressed={assistantOpen}
                 onClick={() => setAssistantOpen(v => !v)}
               >
-                <Sparkles size={14} />
+                <SquareTerminal size={14} />
                 <span className="assistant-trigger-label">助手</span>
               </button>
               <button type="button" className="btn primary small" onClick={() => openCreateCardModal('todo')}>
