@@ -16,9 +16,9 @@
    - `pnpm build`
    若修改涉及核心交互或路由，视情况补充或运行相关测试；若门禁失败且无法在当轮修复，回滚代码改动并仅在下方“阻塞/待人工确认”中记录原因。
 5. **提交规范**：遵循根目录 `AGENTS.md`，使用**英文 Conventional Commits**（例如 `fix(web): clear input draft when closing card drawer`），并同步更新本文件的“已完成日志”与“候选清单”。
-6. **日志瘦身与滚动归档**：为避免本文件持续膨胀影响上下文：
+6. **日志瘦身与按天归档**：为避免本文件持续膨胀影响上下文：
    - **候选优化池仅保留未完成项（`- [ ]`）**：每轮完成后直接从候选池移除对应条目，不再堆积 `- [x]`；
-   - **已完成日志保留最近 10～15 条且精简摘要**：每条“优化内容”控制在 1～2 句核心改动即可（细节由代码与 Git 历史承载）；当日志超过 15 条时，将最旧的若干条追加迁入 `docs/hourly-polish-archive.md`（日常巡检无需读取归档文件）。
+   - **已完成日志仅保留当日（`Asia/Shanghai`）记录且精简摘要**：每条“优化内容”控制在 1～2 句核心改动即可（细节由代码与 Git 历史承载）；若表格中存在早于当日的历史记录，将其按日期（`YYYY-MM-DD`）整天迁入 `docs/hourly-polish-archive/YYYY-MM-DD.md`（若对应日期文件已存在则追加去重），日常巡检无需读取 `docs/hourly-polish-archive/` 目录。
 7. **禁止事项**：不得修改 `.env`、`.local/`、`_previews/`，不得引入不必要的第三方依赖，不得改动已有数据库迁移文件的历史 SQL（如需变更应按约定处理或记录待人工确认）。
 
 ---
@@ -47,10 +47,14 @@
 
 ---
 
-## 已完成优化日志（最近 10～15 条，更早记录见 `docs/hourly-polish-archive.md`）
+## 已完成优化日志（仅保留当日记录，历史按天归档于 `docs/hourly-polish-archive/YYYY-MM-DD.md`）
 
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-12-02 00:29 | UI 与交互体验优化 | 为 `AgentDrawer.tsx` 补齐分层 `Escape` 关闭（兼容 `ConfirmDialog`/`Select`/注册表单与 IME）及关闭态重置；为 `ProjectAssistantPanel.tsx` 补齐不抢占模态弹窗/外部输入框的 `Escape` 收起、`selectedAgentId` 离线/切项目自动回退、`loadRuns`/`sendPrompt` 防竞态中止与去重、取消运行 `pending` 态及 `⌘+Enter` IME 保护 | `pnpm lint` / `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(web): 完善 Agent 抽屉与项目助手快捷键、状态重置及防竞态回退` |
+| 2026-12-02 09:12 | 类型安全与工程/文档完善 | 清理全仓 16 条 Biome 告警与 2 条 info 达成零告警：收紧 `pool.ts` 默认查询泛型、为 `CreateCardModal.tsx` 引入稳定客户端 ID 键与清单回车 IME 保护、补全前端 Hook 依赖与 `AbortController` 追踪并收紧可选链/模板字符串 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `refactor: tighten db query typing and resolve all Biome lint diagnostics` |
+| 2026-12-02 09:24 | 功能细节与边界 Bug 修复 | 修复 `apps/api/src/domain/assistant.ts`：`cancelAssistantRun` 与 `reportAssistantRunProgress` 终态清理 `activeRunMeta` 缓存；`applyAssistantProposals` 补齐幂等去重、跨项目预校验与安全落盘；`createAssistantRun` 复用会话增加 `project_id` 隔离并补单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): evict assistant stream cache on cancel and harden proposal apply` |
+| 2026-12-02 09:32 | 代码结构重构与性能优化 | 将 `apps/api/src/domain/cards.ts`（1402→458 行）拆分为 `cards/` 下 5 个无环子模块；`previewOutputFile` 改为 64 KiB 有界读取，`getCardDetail` 响应判定降至 $O(E+T)$，`resolveMentionAgents` 改为 `IN` 批量查询并补单测 | `pnpm check` / `pnpm build` 全通过 | `refactor(api): split cards domain into submodules and optimize detail and preview IO` |
 | 2026-12-02 09:47 | UI 与交互体验优化 | 为 `App.tsx` 项目弹窗与 `StatusBarProjectControls.tsx` 补齐分层 `Escape`/IME 保护、保存防重提交禁用态、内联错误提示、当前项目可用 Agent 过滤与清空默认 Agent 操作 | `pnpm check` / `pnpm build` 全通过 | `fix(web): harden project modal and status bar controls keyboard and error states` |
 | 2026-12-02 09:56 | 功能细节与边界 Bug 修复 | `updateCard` 增加多层父子环检测与缺失父卡 404、`changeCardStatus` 同列重排保 `completed_at`/`version`、`archiveCard` 幂等、`dismissCardDecision` 区分 404/409，并补齐产出/停止/回复/默认 Agent 跨项目与停用隔离 | `pnpm check` / `pnpm build` 全通过 | `fix(api): prevent multi-level parent cycles and harden card domain boundaries` |
 | 2026-12-02 10:50 | 类型安全与工程/文档完善 | 为 `packages/contracts` 补齐 `checklist` 项 ID 唯一性校验与独立合约单测套件（接入 `pnpm test`），并同步更新 `README.md` 补全项目助手、`slate ask` 与 `pnpm check` 门禁说明 | `pnpm check` / `pnpm build` 全通过 | `feat(contracts): enforce unique checklist IDs with contract tests and sync README` |
