@@ -11,6 +11,7 @@ import {
 import { CheckCircle2, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
+import { collectTerminalRunIds } from './board-state';
 import { Select } from './Select';
 
 const QUICK_PRESETS: { id: AssistantPreset; label: string; desc: string; prompt: string }[] = [
@@ -46,6 +47,7 @@ interface ProjectAssistantPanelProps {
   agents: AgentInfo[];
   refreshTick: number;
   streamByRunId: Record<string, AssistantStreamDelta>;
+  onPruneAssistantStreams: (runIds: string[]) => void;
   onClose: () => void;
   onOpenCard: (cardId: string) => void;
   onOpenAgents: () => void;
@@ -59,6 +61,7 @@ export function ProjectAssistantPanel({
   agents,
   refreshTick,
   streamByRunId,
+  onPruneAssistantStreams,
   onClose,
   onOpenCard,
   onOpenAgents,
@@ -198,6 +201,14 @@ export function ProjectAssistantPanel({
     void loadRuns();
   }, [loadRuns, refreshTick]);
 
+  // Evict stream deltas once runs reach terminal status
+  useEffect(() => {
+    const terminalIds = collectTerminalRunIds(runs);
+    if (terminalIds.length > 0) {
+      onPruneAssistantStreams(terminalIds);
+    }
+  }, [runs, onPruneAssistantStreams]);
+
   // Initialize default checked boxes when new proposals arrive
   useEffect(() => {
     setCheckedByRun(prev => {
@@ -283,6 +294,7 @@ export function ProjectAssistantPanel({
     setError('');
     try {
       await api(`/assistant/runs/${runId}/cancel`, { method: 'POST', body: JSON.stringify({}) });
+      onPruneAssistantStreams([runId]);
       await loadRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : '取消失败');

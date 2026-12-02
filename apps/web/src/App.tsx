@@ -10,6 +10,13 @@ import { Plus, Search, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentDrawer } from './AgentDrawer';
 import { api, subscribeBoardStream } from './api';
+import {
+  buildCardsQueryString,
+  isTerminalAssistantRunStatus,
+  pruneAssistantStreamCache,
+  SEARCH_DEBOUNCE_MS,
+  upsertAssistantStreamDelta,
+} from './board-state';
 import { CardDrawer } from './CardDrawer';
 import { CreateCardModal } from './CreateCardModal';
 import { FilterPopover } from './FilterPopover';
@@ -36,6 +43,7 @@ export function App() {
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterAgentId, setFilterAgentId] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -45,6 +53,9 @@ export function App() {
   const toastTimerRef = useRef<number | undefined>(undefined);
   const loadSeqRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
+  const cardsSeqRef = useRef(0);
+  const cardsAbortRef = useRef<AbortController | null>(null);
+  const hasLoadedMetaRef = useRef(false);
 
   // Full modals & background AI draft run
   const [createCardOpen, setCreateCardOpen] = useState(false);
@@ -62,6 +73,73 @@ export function App() {
     setProjectModal(null);
   }, []);
 
+  const clearFilters = useCallback(() => {
+    setSearch('');
+    setDebouncedSearch('');
+    setFilterAgentId('');
+  }, []);
+
+  const pruneAssistantStreams = useCallback((runIds: string[]) => {
+    if (runIds.length === 0) return;
+    setStreamByRunId(prev => pruneAssistantStreamCache(prev, runIds));
+  }, []);
+
+  useEffect(() => {
+    const normalized = search.trim();
+    if (!normalized) {
+      setDebouncedSearch('');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(normalized);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const filtersRef = useRef({
+    search: debouncedSearch,
+    filterAgentId,
+    includeArchived,
+  });
+  filtersRef.current = {
+    search: debouncedSearch,
+    filterAgentId,
+    includeArchived,
+  };
+
+  const activeProjectIdRef = useRef('');
+  activeProjectIdRef.current = currentProject?.id ?? selectedProjectId;
+
+  const loadCards = useCallback(async () => {
+    if (!hasLoadedMetaRef.current) return;
+    const seq = ++cardsSeqRef.current;
+    cardsAbortRef.current?.abort();
+    const controller = new AbortController();
+    cardsAbortRef.current = controller;
+    const { signal } = controller;
+
+    try {
+      const qs = buildCardsQueryString({
+        projectId: activeProjectIdRef.current,
+        search: filtersRef.current.search,
+        agentId: filtersRef.current.filterAgentId,
+        includeArchived: filtersRef.current.includeArchived,
+      });
+      const cardList = await api<CardSummary[]>(`/cards?${qs}`, { signal });
+      if (signal.aborted || seq !== cardsSeqRef.current) return;
+
+      setCards(cardList);
+      setError('');
+    } catch (err) {
+      if (signal.aborted || seq !== cardsSeqRef.current) return;
+      setError(err instanceof Error ? err.message : '加载看板数据失败');
+    } finally {
+      if (cardsAbortRef.current === controller) {
+        cardsAbortRef.current = null;
+      }
+    }
+  }, []);
+
   const loadAll = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     loadAbortRef.current?.abort();
@@ -76,20 +154,42 @@ export function App() {
       ]);
       if (signal.aborted || seq !== loadSeqRef.current) return;
 
+      hasLoadedMetaRef.current = true;
       setProjects(projList);
       setAgents(agentRes.agents);
       const activeProjId = projList.find(p => p.id === selectedProjectId)?.id ?? projList[0]?.id ?? '';
       if (activeProjId && activeProjId !== selectedProjectId) setSelectedProjectId(activeProjId);
 
-      const qs = new URLSearchParams();
-      if (activeProjId) qs.set('projectId', activeProjId);
-      if (search.trim()) qs.set('search', search.trim());
-      if (filterAgentId) qs.set('agentId', filterAgentId);
-      if (includeArchived) qs.set('includeArchived', 'true');
-      const cardList = await api<CardSummary[]>(`/cards?${qs.toString()}`, { signal });
-      if (signal.aborted || seq !== loadSeqRef.current) return;
+      const cardsSeq = ++cardsSeqRef.current;
+      cardsAbortRef.current?.abort();
+      const cardsController = new AbortController();
+      cardsAbortRef.current = cardsController;
+      const abortCards = () => cardsController.abort();
+      signal.addEventListener('abort', abortCards, { once: true });
 
-      setCards(cardList);
+      try {
+        const qs = buildCardsQueryString({
+          projectId: activeProjId,
+          search: filtersRef.current.search,
+          agentId: filtersRef.current.filterAgentId,
+          includeArchived: filtersRef.current.includeArchived,
+        });
+        const cardList = await api<CardSummary[]>(`/cards?${qs}`, { signal: cardsController.signal });
+        if (!cardsController.signal.aborted && cardsSeq === cardsSeqRef.current) {
+          setCards(cardList);
+        }
+      } catch (cardErr) {
+        if (!cardsController.signal.aborted && cardsSeq === cardsSeqRef.current) {
+          throw cardErr;
+        }
+      } finally {
+        signal.removeEventListener('abort', abortCards);
+        if (cardsAbortRef.current === cardsController) {
+          cardsAbortRef.current = null;
+        }
+      }
+
+      if (signal.aborted || seq !== loadSeqRef.current) return;
       setError('');
       setRefreshTick(t => t + 1);
     } catch (err) {
@@ -103,7 +203,7 @@ export function App() {
         loadAbortRef.current = null;
       }
     }
-  }, [selectedProjectId, search, filterAgentId, includeArchived]);
+  }, [selectedProjectId]);
 
   const loadAllRef = useRef(loadAll);
   loadAllRef.current = loadAll;
@@ -112,7 +212,22 @@ export function App() {
     void loadAll();
   }, [loadAll]);
 
-  useEffect(() => () => loadAbortRef.current?.abort(), []);
+  const filterQueryKey = `${debouncedSearch}\0${filterAgentId}\0${includeArchived ? '1' : '0'}`;
+  const lastFilterQueryKeyRef = useRef(filterQueryKey);
+
+  useEffect(() => {
+    if (lastFilterQueryKeyRef.current === filterQueryKey) return;
+    lastFilterQueryKeyRef.current = filterQueryKey;
+    void loadCards();
+  }, [filterQueryKey, loadCards]);
+
+  useEffect(
+    () => () => {
+      loadAbortRef.current?.abort();
+      cardsAbortRef.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     const unsub = subscribeBoardStream(
@@ -121,7 +236,7 @@ export function App() {
       },
       {
         onAssistantDelta: delta => {
-          setStreamByRunId(prev => ({ ...prev, [delta.runId]: delta }));
+          setStreamByRunId(prev => upsertAssistantStreamDelta(prev, delta));
         },
       },
     );
@@ -198,6 +313,25 @@ export function App() {
     }
   }, [draftRun, currentProject]);
 
+  const prevDraftRunIdRef = useRef<string | null>(null);
+
+  // Evict draft run stream delta when a run reaches terminal state or is replaced/cleared
+  useEffect(() => {
+    const prevId = prevDraftRunIdRef.current;
+    const nextId = draftRun?.id ?? null;
+    const toPrune: string[] = [];
+    if (prevId && prevId !== nextId) {
+      toPrune.push(prevId);
+    }
+    prevDraftRunIdRef.current = nextId;
+    if (draftRun && isTerminalAssistantRunStatus(draftRun.status)) {
+      toPrune.push(draftRun.id);
+    }
+    if (toPrune.length > 0) {
+      pruneAssistantStreams(toPrune);
+    }
+  }, [draftRun, pruneAssistantStreams]);
+
   const openCard = useCallback((id: string | null) => {
     setSelectedCardId(id);
     if (id) history.replaceState(null, '', `#card=${id}`);
@@ -212,18 +346,16 @@ export function App() {
   async function handleCardsCreated(createdList: { id: string; mentions: string[] }[]) {
     setCreateCardOpen(false);
     await loadAll();
-    const hasFilter = Boolean(search.trim() || filterAgentId);
+    const activeSearch = debouncedSearch || search.trim();
+    const hasFilter = Boolean(activeSearch || filterAgentId);
     if (hasFilter) {
       const hiddenLikely =
-        Boolean(search.trim()) || createdList.some(c => filterAgentId && !c.mentions.includes(filterAgentId));
+        Boolean(activeSearch) || createdList.some(c => filterAgentId && !c.mentions.includes(filterAgentId));
       if (hiddenLikely) {
         showToast({
           message: `已创建 ${createdList.length} 张卡片（可能被当前筛选隐藏）`,
           actionLabel: '清空筛选查看',
-          onAction: () => {
-            setSearch('');
-            setFilterAgentId('');
-          },
+          onAction: clearFilters,
         });
         return;
       }
@@ -238,7 +370,7 @@ export function App() {
   const handleQuickCardCreated = useCallback(
     async ({ title, wakeDefault, defaultAgentId }: QuickCardCreatedInfo) => {
       await loadAll();
-      const trimmedSearch = search.trim().toLowerCase();
+      const trimmedSearch = debouncedSearch.toLowerCase();
       const hiddenBySearch = Boolean(trimmedSearch) && !title.toLowerCase().includes(trimmedSearch);
       const hiddenByAgent =
         Boolean(filterAgentId) && (!wakeDefault || !defaultAgentId || filterAgentId !== defaultAgentId);
@@ -246,14 +378,11 @@ export function App() {
         showToast({
           message: '已创建卡片（可能被当前筛选隐藏）',
           actionLabel: '清空筛选查看',
-          onAction: () => {
-            setSearch('');
-            setFilterAgentId('');
-          },
+          onAction: clearFilters,
         });
       }
     },
-    [loadAll, search, filterAgentId, showToast],
+    [loadAll, debouncedSearch, filterAgentId, showToast, clearFilters],
   );
 
   const handleProjectSaved = useCallback(
@@ -371,7 +500,15 @@ export function App() {
                   aria-label="搜索标题、正文或标签"
                 />
                 {search && (
-                  <button type="button" className="search-clear" aria-label="清空搜索" onClick={() => setSearch('')}>
+                  <button
+                    type="button"
+                    className="search-clear"
+                    aria-label="清空搜索"
+                    onClick={() => {
+                      setSearch('');
+                      setDebouncedSearch('');
+                    }}
+                  >
                     <X size={12} />
                   </button>
                 )}
@@ -443,17 +580,10 @@ export function App() {
           </div>
         )}
 
-        {!initialLoading && !error && cards.length === 0 && (search.trim() || filterAgentId) && (
+        {!initialLoading && !error && cards.length === 0 && (debouncedSearch || filterAgentId) && (
           <div className="board-filter-empty mx" role="status">
             <span>当前搜索或筛选条件下没有匹配的任务。</span>
-            <button
-              type="button"
-              className="btn ghost xs"
-              onClick={() => {
-                setSearch('');
-                setFilterAgentId('');
-              }}
-            >
+            <button type="button" className="btn ghost xs" onClick={clearFilters}>
               清空筛选
             </button>
           </div>
@@ -464,7 +594,7 @@ export function App() {
           <KanbanBoard
             cardsByColumn={cardsByColumn}
             initialLoading={initialLoading}
-            hasActiveFilter={Boolean(search.trim() || filterAgentId)}
+            hasActiveFilter={Boolean(debouncedSearch || filterAgentId)}
             selectedCardId={selectedCardId}
             currentProject={currentProject}
             defaultAgent={defaultAgent}
@@ -480,6 +610,7 @@ export function App() {
             agents={agents}
             refreshTick={refreshTick}
             streamByRunId={streamByRunId}
+            onPruneAssistantStreams={pruneAssistantStreams}
             onClose={() => setAssistantOpen(false)}
             onOpenCard={id => openCard(id)}
             onOpenAgents={() => setAgentDrawerOpen(true)}
@@ -548,7 +679,7 @@ export function App() {
           </div>
           <span className="status-bar-sep" aria-hidden="true" />
           <span className="status-stat-total">
-            {search.trim() || filterAgentId
+            {debouncedSearch || filterAgentId
               ? `筛选 ${cards.length} 项`
               : includeArchived
                 ? `共 ${cards.length} 项（含归档）`
