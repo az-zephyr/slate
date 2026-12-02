@@ -944,4 +944,127 @@ describe('V2 Collaborative Kanban API', () => {
     const projectACardsAfter = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${projectA.id}` })).json();
     expect(projectACardsAfter).toHaveLength(2);
   });
+
+  it('bounds output file preview reads at 64 KiB and computes multi-agent event responses accurately', async () => {
+    const regA = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Alpha', driver: 'codex' } })
+    ).json();
+    const regB = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Beta', driver: 'claude-code' } })
+    ).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '预览与响应测试', rootPath: sandboxDir },
+      })
+    ).json();
+
+    // 1. Batched mention resolution preserves mention order and validates missing agents
+    const badMentionRes = await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: {
+        projectId: project.id,
+        title: '缺失 Agent 测试',
+        mentions: [regA.agent.id, '00000000-0000-4000-8000-000000000099'],
+      },
+    });
+    expect(badMentionRes.statusCode).toBe(400);
+
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: {
+          projectId: project.id,
+          title: '多 Agent 响应追踪',
+          mentions: [regB.agent.id, regA.agent.id],
+        },
+      })
+    ).json();
+    const createEvent = card.events[0];
+    expect(createEvent.data.targetActorIds).toEqual([regB.agent.id, regA.agent.id]);
+    expect(createEvent.responses).toEqual([
+      { agentId: regB.agent.id, agentName: 'Beta', driver: 'claude-code', status: 'pending' },
+      { agentId: regA.agent.id, agentName: 'Alpha', driver: 'codex', status: 'pending' },
+    ]);
+
+    // 2. Agent B starts processing the createEvent; Agent A responds with a comment
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${regB.token}` },
+      payload: { eventId: createEvent.id, activityText: '分析中' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      headers: { authorization: `Bearer ${regA.token}` },
+      payload: { text: 'Alpha 已处理完毕' },
+    });
+
+    // Human posts a second follow-up mentioning both agents (neither has responded after this event yet)
+    const followUp = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        payload: { text: '请继续补充', mentions: [regA.agent.id, regB.agent.id] },
+      })
+    ).json();
+
+    const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    const ev1 = detail.events.find((e: { id: string }) => e.id === createEvent.id);
+    const ev2 = detail.events.find((e: { id: string }) => e.id === followUp.id);
+    expect(ev1.responses).toEqual([
+      { agentId: regB.agent.id, agentName: 'Beta', driver: 'claude-code', status: 'processing' },
+      { agentId: regA.agent.id, agentName: 'Alpha', driver: 'codex', status: 'responded' },
+    ]);
+    // Lease is scoped to ev1, so on ev2 both agents are still pending
+    expect(ev2.responses).toEqual([
+      { agentId: regA.agent.id, agentName: 'Alpha', driver: 'codex', status: 'pending' },
+      { agentId: regB.agent.id, agentName: 'Beta', driver: 'claude-code', status: 'pending' },
+    ]);
+
+    // 3. Output preview boundary: exact 64 KiB -> not truncated; > 64 KiB -> truncated to exact 64 KiB
+    const exactContent = 'a'.repeat(64 * 1024);
+    const largeContent = `${'b'.repeat(64 * 1024)}TAIL_OVERFLOW`;
+    writeFileSync(path.join(sandboxDir, 'exact.txt'), exactContent);
+    writeFileSync(path.join(sandboxDir, 'large.txt'), largeContent);
+
+    const exactOut = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/outputs`,
+        headers: { authorization: `Bearer ${regA.token}` },
+        payload: { label: '恰好 64KB', path: 'exact.txt' },
+      })
+    ).json();
+    const largeOut = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/outputs`,
+        headers: { authorization: `Bearer ${regA.token}` },
+        payload: { label: '超出 64KB', path: 'large.txt' },
+      })
+    ).json();
+
+    const exactPreview = (
+      await app.inject({
+        method: 'GET',
+        url: `/v1/cards/${card.id}/outputs/${exactOut.output.id}/preview`,
+      })
+    ).json();
+    expect(exactPreview.truncated).toBe(false);
+    expect(exactPreview.content.length).toBe(64 * 1024);
+
+    const largePreview = (
+      await app.inject({
+        method: 'GET',
+        url: `/v1/cards/${card.id}/outputs/${largeOut.output.id}/preview`,
+      })
+    ).json();
+    expect(largePreview.truncated).toBe(true);
+    expect(largePreview.content).toBe('b'.repeat(64 * 1024));
+  });
 });
