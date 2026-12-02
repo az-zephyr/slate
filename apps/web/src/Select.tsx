@@ -73,6 +73,7 @@ export function Select<T extends string = string>({
       setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         setOpen(false);
@@ -128,7 +129,7 @@ export function Select<T extends string = string>({
         className={`ui-select-trigger ${open ? 'open' : ''} ${className}`.trim()}
         onClick={toggle}
         onKeyDown={e => {
-          if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+          if (!open && !e.nativeEvent.isComposing && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();
             toggle();
           }

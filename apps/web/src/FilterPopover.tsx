@@ -53,11 +53,11 @@ export function FilterPopover({
       setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('.ui-select-menu')) {
-        e.preventDefault();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (document.querySelector('.ui-select-menu, [aria-modal="true"]')) return;
+      e.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);

@@ -34,7 +34,7 @@
 - [x] **UI 与交互**：完善 `apps/web/src/CardDrawer.tsx` 的分层 `Escape` 快捷键（`Select`/预览/标题/正文/子卡片/评论 `@` 菜单）与 IME 组合输入保护、正文 `⌘+Enter` 保存、防竞态加载与失败重试空态，以及归档/删除/停止操作的 `pending` 与错误捕获
 - [x] **UI 与交互**：完善 `apps/web/src/AgentDrawer.tsx` 与 `ProjectAssistantPanel.tsx` 的 `Escape` 分层关闭、关闭态重置、助手运行列表防竞态加载与 `selectedAgentId` 失效回退
 - [x] **UI 与交互**：为 `apps/web/src/App.tsx` 的项目新建/编辑弹窗（`projectModal`）补齐 `Escape` 关闭与 `Select`/IME 协调，并为 `StatusBarProjectControls.tsx` 补齐 IME 保护与内联错误提示
-- [ ] **UI 与交互**：为 `apps/web/src/App.tsx` 的快速添加卡片（`submitQuickAdd`）补齐 `pending` 防重复提交与内联错误提示，并为 `FilterPopover.tsx` / `ProjectMenu.tsx` 统一 `Escape` 的 `defaultPrevented` 与 IME 保护
+- [x] **UI 与交互**：为 `apps/web/src/App.tsx` 的快速添加卡片（`submitQuickAdd`）补齐 `pending` 防重复提交与内联错误提示，并为 `FilterPopover.tsx` / `ProjectMenu.tsx` 统一 `Escape` 的 `defaultPrevented` 与 IME 保护
 - [x] **结构与性能**：将 `apps/web/src/CardDrawer.tsx`（1404 行 → 860 行）拆分为 `apps/web/src/card-drawer/` 下的决策（`CardDecisionsSection`）、评论（`CardCommentsSection`）与审计（`CardAuditModal`）子模块，隔离高频输入/展开状态重渲染并抽取 `runCardMutation` 公共逻辑
 - [x] **结构与性能**：将 `apps/api/src/domain/cards.ts`（1402 行 → 458 行）按职责拆分为 `apps/api/src/domain/cards/` 下的无环子模块（`shared.ts` / `queries.ts` / `decisions.ts` / `outputs.ts` / `collaboration.ts`），复用 `DECISION_SELECT`，并将 `previewOutputFile` 改为 64 KiB 有界流式读取、`getCardDetail` 响应状态降为 $O(E + T)$ 且按需查表、`resolveMentionAgents` 合并为单条 `IN` 批量查询
 - [ ] **结构与性能**：抽取 `apps/web/src/AgentDrawer.tsx` 中重复的 `pending/error/onRefresh` 异步操作封装，并拆分 `apps/agent/src/assistant.ts`（682 行）的提示词构建、JSON 清洗与运行调度逻辑
@@ -46,6 +46,8 @@
 - [x] **类型与文档**：为 `packages/contracts` 补齐 `checklist` 项 ID 唯一性校验与合约单元测试，并同步更新 `README.md`（补全项目助手、`slate ask` 结构化拍板与 `pnpm check` 门禁说明）
 - [ ] **功能与边界**：加固 `scripts/slate-cli.mjs` 中 `ask` 命令对非对象/`null`/空 `label` 选项与非法 `list --status` 参数的本地校验，避免运行时抛 `TypeError` 并补充 `scripts/slate-cli.test.mjs` 边界单测
 - [ ] **UI 与交互**：加固 `apps/web/src/CardDrawer.tsx` 添加任务清单项的客户端 ID 生成（避免同毫秒连点导致 `chk-${Date.now().toString(36)}` 冲突触发唯一性校验失败），并补齐添加清单项的内联错误提示
+- [ ] **UI 与交互**：优化 `apps/web/src/App.tsx` 看板拖拽 `moveCard` 跳过同列投放的冗余 `POST /cards/:id/status` 与 `loadAll()` 请求
+- [ ] **类型与文档**：修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu` 与自定义 `Select` 控件的旧定位器（`heading` / `toHaveValue`），对齐 `pnpm test:e2e` 与当前前端 DOM
 
 ---
 
@@ -69,6 +71,7 @@
 | 2026-12-02 09:56 | 功能细节与边界 Bug 修复 | 修复 `apps/api/src/domain/cards.ts`：`updateCard` 新增 `assertValidParentCard` 祖先链巡检拦截多层父子环引用（`A -> B -> C -> A`）并将缺失父卡统一为 404，同时跳过无变化的空更新；`changeCardStatus` 同列重排时保留 `completed_at` 与 `version`、跳过无位移写入及 Agent 参与者误覆写；`archiveCard` 重复归档/取消归档保持幂等。修复 `cards/decisions.ts` 中 `dismissCardDecision` 区分 404（不存在）与 409（已处理）；为 `cards/outputs.ts` 的 `previewOutputFile`、`cards/collaboration.ts` 的 `stopCardAgent`/单参与者/回复路由及 `cards/shared.ts` 的 `getProjectDefaultAgent` 补齐跨项目与停用 Agent 隔离，并补充完整 API 单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): prevent multi-level parent cycles and harden card domain boundaries` |
 | 2026-12-02 10:50 | 类型安全与工程/文档完善 | 为 `packages/contracts/src/index.ts` 新增 `checklistSchema` 并在 `cardCreateSchema` / `cardUpdateSchema` 中强制清单项 ID 去空格后唯一（上限 100 项）；新增零依赖 `packages/contracts/test/contracts.test.mjs` 合约单测套件（覆盖清单、卡片、决策、http/https 链接、在线态与助手提案边界）并接入 `pnpm test` / `pnpm check`，同时在 `apps/api/test/slate-api.test.ts` 补齐 HTTP 层重复清单项 400 单测；同步更新 `README.md` 补全项目助手、AI 建卡、`slate ask` 结构化拍板、`pnpm check` 门禁与架构/协作文档入口 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `feat(contracts): enforce unique checklist IDs with contract tests and sync README` |
 | 2026-12-02 11:51 | 代码结构重构与性能优化 | 移除 `apps/api/src/domain/cards/shared.ts` 中 `CARD_SELECT` 对 `card_events` 与 `card_decisions` 的每行相关子查询，改为 500 ID 分块的 `fetchCardCountsByCards` 批量 `GROUP BY` 聚合（同步为 `fetchParticipantsByCards` 增加去重分块），并抽取 `buildCardSummaries` / `buildCardSummary` 统一摘要组装；`listCards` 包裹只读事务保证快照一致，`getCardDetail` 合并主卡与子卡的参与者/计数批量拉取，`changeCardStatus` 延迟到返回路径再组装摘要、且全部写路径与心跳（`readCardRow`）不再支付无用计数子查询；补充 `apps/api/test/slate-api.test.ts` 列表、详情子卡、状态流转及超 500 ID 分块聚合单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `perf(api): batch-aggregate card comment and decision counts` |
+| 2026-12-02 12:50 | UI 与交互体验优化 | 为 `App.tsx` 快速添加卡片（`submitQuickAdd`）补齐 `quickSaving` 防重提交与禁用态（按钮显示「创建中…」、提交中防 `Escape` 误关）、内联错误提示（`quickError` + 表单红框，保留草稿便于重试）、取消/`Escape` 关闭后焦点回落到「快速添加」按钮、切项目自动收起、初始化加载中禁用入口及被当前筛选隐藏时的 Toast 引导；统一 `FilterPopover.tsx`、`ProjectMenu.tsx`、`Select.tsx` 与 `ConfirmDialog.tsx` 的 `Escape` 键盘事件分层（`defaultPrevented`、IME `isComposing`、`[aria-modal="true"]` 隔离与 `ConfirmDialog` `pending` 态防穿透），并在 `style.css` 补齐内联错误与禁用态样式 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(web): harden quick-add submission states and unify Escape layering` |
 
 ---
 

@@ -93,6 +93,9 @@ export function App() {
   const [quickAddCol, setQuickAddCol] = useState<CardStatus | null>(null);
   const [quickTitle, setQuickTitle] = useState('');
   const [quickWakeDefault, setQuickWakeDefault] = useState(true);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
 
   // Full modals & background AI draft run
   const [createCardOpen, setCreateCardOpen] = useState(false);
@@ -320,24 +323,61 @@ export function App() {
     }
   }
 
+  const closeQuickAdd = useCallback((restoreFocus = false) => {
+    setQuickAddCol(null);
+    setQuickError('');
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        quickAddTriggerRef.current?.focus();
+      });
+    }
+  }, []);
+
   async function submitQuickAdd(e: FormEvent, status: CardStatus) {
     e.preventDefault();
-    if (!currentProject || !quickTitle.trim()) return;
+    if (quickSaving || !currentProject) return;
+    const title = quickTitle.trim();
+    if (!title) {
+      setQuickError('请输入任务标题');
+      return;
+    }
+    const targetProjectId = currentProject.id;
+    const wakeDefault = quickWakeDefault;
+    const currentDefaultAgentId = currentProject.defaultAgentId;
+    setQuickSaving(true);
+    setQuickError('');
     try {
       await api('/cards', {
         method: 'POST',
         body: JSON.stringify({
-          projectId: currentProject.id,
-          title: quickTitle.trim(),
+          projectId: targetProjectId,
+          title,
           status,
-          skipDefaultAgent: !quickWakeDefault,
+          skipDefaultAgent: !wakeDefault,
         }),
       });
       setQuickTitle('');
+      setQuickError('');
       setQuickAddCol(null);
       await loadAll();
+      const trimmedSearch = search.trim().toLowerCase();
+      const hiddenBySearch = Boolean(trimmedSearch) && !title.toLowerCase().includes(trimmedSearch);
+      const hiddenByAgent =
+        Boolean(filterAgentId) && (!wakeDefault || !currentDefaultAgentId || filterAgentId !== currentDefaultAgentId);
+      if (hiddenBySearch || hiddenByAgent) {
+        showToast({
+          message: '已创建卡片（可能被当前筛选隐藏）',
+          actionLabel: '清空筛选查看',
+          onAction: () => {
+            setSearch('');
+            setFilterAgentId('');
+          },
+        });
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '快速建卡失败');
+      setQuickError(err instanceof Error ? err.message : '快速建卡失败');
+    } finally {
+      setQuickSaving(false);
     }
   }
 
@@ -498,7 +538,13 @@ export function App() {
             <ProjectMenu
               projects={projects}
               currentProject={currentProject}
-              onSelectProject={setSelectedProjectId}
+              onSelectProject={id => {
+                setSelectedProjectId(id);
+                if (!quickSaving) {
+                  setQuickAddCol(null);
+                  setQuickError('');
+                }
+              }}
               onCreateProject={() => openProjectModal('create')}
               onEditProject={() => openProjectModal('edit')}
             />
@@ -748,47 +794,75 @@ export function App() {
 
                     {col.id === 'todo' &&
                       (quickAddCol === col.id ? (
-                        <form className="quick-add-card" onSubmit={e => void submitQuickAdd(e, col.id)}>
+                        <form
+                          className={`quick-add-card ${quickError ? 'has-error' : ''}`}
+                          onSubmit={e => void submitQuickAdd(e, col.id)}
+                          onKeyDown={e => {
+                            if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+                              e.preventDefault();
+                              if (!quickSaving) {
+                                closeQuickAdd(true);
+                              }
+                            }
+                          }}
+                        >
                           <input
                             autoFocus
                             value={quickTitle}
-                            onChange={e => setQuickTitle(e.target.value)}
-                            placeholder="输入一句话标题，回车建卡…"
-                            onKeyDown={e => {
-                              if (e.key === 'Enter' && e.nativeEvent.isComposing) {
-                                e.preventDefault();
-                              } else if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
-                                e.preventDefault();
-                                setQuickAddCol(null);
-                              }
+                            disabled={quickSaving}
+                            onChange={e => {
+                              setQuickTitle(e.target.value);
+                              if (quickError) setQuickError('');
                             }}
+                            placeholder="输入一句话标题，回车建卡…"
+                            aria-label="快速添加任务标题"
+                            aria-invalid={Boolean(quickError)}
+                            onKeyDown={preventImeEnterSubmit}
                           />
                           {defaultAgent && (
-                            <label className="quick-wake-toggle">
+                            <label className={`quick-wake-toggle ${quickSaving ? 'disabled' : ''}`}>
                               <input
                                 type="checkbox"
                                 checked={quickWakeDefault}
+                                disabled={quickSaving}
                                 onChange={e => setQuickWakeDefault(e.target.checked)}
                               />
                               <span>自动唤醒默认 Agent：{defaultAgent.name}</span>
                             </label>
                           )}
+                          {quickError && (
+                            <div className="quick-add-error" role="alert">
+                              {quickError}
+                            </div>
+                          )}
                           <div className="quick-add-actions">
-                            <button type="submit" className="btn primary xs" disabled={!quickTitle.trim()}>
-                              创建任务
+                            <button
+                              type="submit"
+                              className="btn primary xs"
+                              disabled={quickSaving || !quickTitle.trim()}
+                            >
+                              {quickSaving ? '创建中…' : '创建任务'}
                             </button>
-                            <button type="button" className="btn ghost xs" onClick={() => setQuickAddCol(null)}>
+                            <button
+                              type="button"
+                              className="btn ghost xs"
+                              disabled={quickSaving}
+                              onClick={() => closeQuickAdd(true)}
+                            >
                               取消
                             </button>
                           </div>
                         </form>
                       ) : (
                         <button
+                          ref={quickAddTriggerRef}
                           type="button"
                           className="col-quick-add-btn"
+                          disabled={initialLoading || !currentProject}
                           onClick={() => {
                             setQuickAddCol(col.id);
                             setQuickTitle('');
+                            setQuickError('');
                             setQuickWakeDefault(Boolean(defaultAgent));
                           }}
                         >
