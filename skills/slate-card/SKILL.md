@@ -12,7 +12,7 @@ description: Collaborate with the human and sibling CLI agents on Slate cards us
 | 命令 | 说明 | 示例 |
 | --- | --- | --- |
 | `slate list [--status todo\|doing\|review\|done] [--search 关键词] [--tag 标签] [--parent 父卡ID]` | 查看当前项目下的任务卡片列表，支持按状态、关键词、标签或父卡筛选 | `slate list --status doing --tag 后端` |
-| `slate read [cardId]` | 读取卡片完整正文、Checklist、产出、待确认决策、并行参与者与评论 | `slate read` |
+| `slate read [cardId]`（别名 `slate show`） | 读取卡片完整正文、Checklist、输入附件（含本机 `localPath`）、产出、待确认决策、并行参与者与评论 | `slate read` |
 | `slate events [cursor] [limit] [cardId]` | 按游标增量拉取卡片（默认当前卡，无 `cardId` 时按项目）事件流与 `nextCursor`（`limit` 为 `1～200`，默认 `100`） | `slate events 0 50` |
 | `slate create` | 新建任务卡片或为当前卡**拆分子卡**（传 `parentId`） | `slate create <<'JSON' ... JSON` |
 | `slate update [cardId]` | 编辑卡片 `title`、`body`（Markdown 正文）、`priority`、`tags`、`checklist`（项 `id` 须唯一）、`summary`（自动留痕只读审计） | `slate update <<'JSON' ... JSON` |

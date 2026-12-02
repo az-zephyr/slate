@@ -16,7 +16,12 @@ import {
 const DEFAULT_MODEL = process.env.CODEX_MODEL ?? 'gpt-6.1-sol';
 const DEFAULT_EFFORT = process.env.CODEX_REASONING_EFFORT ?? 'xhigh';
 
-export function codexArgs(workDir: string, sessionId?: string) {
+export function codexArgs(
+  workDir: string,
+  sessionId?: string,
+  opts?: { skipPermissions?: boolean; imagePaths?: string[] },
+) {
+  const images = [...new Set((opts?.imagePaths ?? []).map(p => p.trim()).filter(Boolean))];
   const args = [
     'exec',
     '--ignore-user-config',
@@ -24,15 +29,18 @@ export function codexArgs(workDir: string, sessionId?: string) {
     DEFAULT_MODEL,
     '-c',
     `model_reasoning_effort="${DEFAULT_EFFORT}"`,
-    '--approve-for-me',
+    opts?.skipPermissions ? '--dangerously-bypass-approvals-and-sandbox' : '--approve-for-me',
     '--skip-git-repo-check',
-    '--cd',
-    workDir,
-    '--json',
-    '-c',
-    'shell_environment_policy.inherit="all"',
   ];
-  if (sessionId !== undefined) args.push('resume', sessionIdSchema.parse(sessionId));
+  if (sessionId === undefined) {
+    for (const img of images) args.push('-i', img);
+  }
+  args.push('--cd', workDir, '--json', '-c', 'shell_environment_policy.inherit="all"');
+  if (sessionId !== undefined) {
+    args.push('resume');
+    for (const img of images) args.push('-i', img);
+    args.push(sessionIdSchema.parse(sessionId));
+  }
   return [...args, '-'];
 }
 
@@ -152,7 +160,10 @@ export function createCodexDriver(): CliDriver {
         return result;
       }
 
-      const args = codexArgs(options.workDir, options.sessionId);
+      const args = codexArgs(options.workDir, options.sessionId, {
+        skipPermissions: options.skipPermissions,
+        imagePaths: options.imagePaths,
+      });
       const env = baseEnv(options.binDir, ['CODEX_HOME', 'OPENAI_API_KEY']);
       const startedAt = new Date().toISOString();
       let sessionSave: Promise<void> | undefined;

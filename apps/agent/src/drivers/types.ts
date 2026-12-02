@@ -14,6 +14,7 @@ export interface DriverRunOptions {
   signal: AbortSignal;
   recordFile: string;
   sessionId?: string;
+  imagePaths?: string[];
   streamPartial?: boolean;
   skipPermissions?: boolean;
   onSessionStarted: (sessionId: string) => Promise<void>;

@@ -1,4 +1,4 @@
-import type { AssistantStreamDelta } from '@slate/contracts';
+import type { AssistantStreamDelta, CardAttachment } from '@slate/contracts';
 
 export class ApiError extends Error {
   constructor(
@@ -23,6 +23,37 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(response.status, String(payload.message ?? `请求失败 (${response.status})`), payload);
   }
   return payload as T;
+}
+
+export async function uploadAttachment(options: {
+  projectId: string;
+  cardId?: string;
+  file: File;
+  filename?: string;
+}): Promise<CardAttachment> {
+  const qs = new URLSearchParams({
+    projectId: options.projectId,
+    filename: options.filename ?? options.file.name ?? 'attachment',
+  });
+  if (options.cardId) qs.set('cardId', options.cardId);
+  if (options.file.type) qs.set('mimeType', options.file.type);
+
+  const response = await fetch(`/v1/attachments?${qs.toString()}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/octet-stream',
+    },
+    body: options.file,
+  });
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    throw new ApiError(response.status, String(payload.message ?? `上传失败 (${response.status})`), payload);
+  }
+  return payload as unknown as CardAttachment;
+}
+
+export function deleteAttachment(attachmentId: string): Promise<{ ok: true }> {
+  return api<{ ok: true }>(`/attachments/${attachmentId}`, { method: 'DELETE' });
 }
 
 export function subscribeBoardStream(

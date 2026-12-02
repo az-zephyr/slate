@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { cancelAssistantRun, claimNextAssistantRun, streamAssistantRunDelta } from '../src/domain/assistant.js';
+import { cleanupOrphanAttachments } from '../src/domain/attachments.js';
 import { fetchCardCountsByCards } from '../src/domain/cards/shared.js';
 import type { BoardNotification } from '../src/domain/notifications.js';
 import { createTestDatabase } from './test-database.js';
@@ -13,17 +14,20 @@ describe('V2 Collaborative Kanban API', () => {
   let db: Awaited<ReturnType<typeof createTestDatabase>>;
   let app: FastifyInstance;
   let sandboxDir: string;
+  let uploadsDir: string;
 
   beforeEach(async () => {
     db = await createTestDatabase('v2');
     sandboxDir = mkdtempSync(path.join(tmpdir(), 'wb-v2-sandbox-'));
-    app = await createApp({ pool: db.pool, sandboxRoot: sandboxDir });
+    uploadsDir = mkdtempSync(path.join(tmpdir(), 'wb-v2-uploads-'));
+    app = await createApp({ pool: db.pool, sandboxRoot: sandboxDir, uploadsRoot: uploadsDir });
   });
 
   afterEach(async () => {
     await app.close();
     await db.cleanup();
     rmSync(sandboxDir, { recursive: true, force: true });
+    rmSync(uploadsDir, { recursive: true, force: true });
   });
 
   it('supports projects with rootPath/defaultAgent, multi-CLI registration, @ routing, and parallel self-aware status', async () => {
@@ -53,7 +57,7 @@ describe('V2 Collaborative Kanban API', () => {
     expect(project.defaultAgentId).toBe(regCodex.agent.id);
     expect(project.rootPath).toBe(sandboxDir);
 
-    // 3. Human creates a card WITHOUT @ -> routed to default primary agent (Codex)
+    // 3. Human creates a todo card WITHOUT @ -> stays in todo without waking any agent until moved to doing
     const card1 = (
       await app.inject({
         method: 'POST',
@@ -61,8 +65,20 @@ describe('V2 Collaborative Kanban API', () => {
         payload: { projectId: project.id, title: '设计并实现登录页' },
       })
     ).json();
-    expect(card1.events[0].data.targetActorIds).toEqual([regCodex.agent.id]);
-    expect(card1.events[0].data.routingReason).toBe('default_agent');
+    expect(card1.events[0].data.targetActorIds).toEqual([]);
+    expect(card1.events[0].data.routingReason).toBe('none');
+
+    // Moving card1 from todo -> doing wakes the project default agent (Codex)
+    const startCard1 = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card1.id}/status`,
+      payload: { status: 'doing' },
+    });
+    expect(startCard1.statusCode).toBe(200);
+    const card1Detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card1.id}` })).json();
+    const startEv = card1Detail.events.find((ev: { type: string }) => ev.type === 'status_changed');
+    expect(startEv.data.targetActorIds).toEqual([regCodex.agent.id]);
+    expect(startEv.data.routingReason).toBe('default_agent');
 
     // 4. Human creates a card WITH @Claude Code and @Antigravity -> true parallel routing
     const card2 = (
@@ -170,16 +186,16 @@ describe('V2 Collaborative Kanban API', () => {
     });
     expect(agyComment.statusCode).toBe(201);
 
-    // 7. Multi-participant comment WITHOUT @ -> silent public note (targetActorIds = [])
-    const silentNote = (
+    // 7. Multi-participant comment WITHOUT @ -> falls back to project default agent (Codex)
+    const fallbackNote = (
       await app.inject({
         method: 'POST',
         url: `/v1/cards/${card2.id}/comments`,
-        payload: { text: '记个备忘：明天发版前再复核一次' },
+        payload: { text: '明天发版前再复核一次' },
       })
     ).json();
-    expect(silentNote.data.targetActorIds).toEqual([]);
-    expect(silentNote.data.routingReason).toBe('none');
+    expect(fallbackNote.data.targetActorIds).toEqual([regCodex.agent.id]);
+    expect(fallbackNote.data.routingReason).toBe('default_agent');
 
     // Comment WITH @Codex -> wakes only Codex
     const mentionCodex = (
@@ -1587,8 +1603,8 @@ describe('V2 Collaborative Kanban API', () => {
       emptyCard.id,
     ];
     const chunkedCounts = await fetchCardCountsByCards(db.pool, paddedIds);
-    expect(chunkedCounts.get(parentCard.id)).toEqual({ commentCount: 4, pendingDecisionCount: 1 });
-    expect(chunkedCounts.get(childCard.id)).toEqual({ commentCount: 2, pendingDecisionCount: 1 });
+    expect(chunkedCounts.get(parentCard.id)).toEqual({ attachmentCount: 0, commentCount: 4, pendingDecisionCount: 1 });
+    expect(chunkedCounts.get(childCard.id)).toEqual({ attachmentCount: 0, commentCount: 2, pendingDecisionCount: 1 });
     expect(chunkedCounts.has(emptyCard.id)).toBe(false);
   });
 
@@ -1932,5 +1948,574 @@ describe('V2 Collaborative Kanban API', () => {
     ).json().claimed;
     expect(claimA2.run.id).toBe(runANoCards.id);
     expect(claimA2.cards).toEqual([]);
+  });
+
+  it('supports two-layer project/card defaultAgentId and todo-to-doing execution trigger', async () => {
+    const regCodex = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const regClaude = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'Claude Code', driver: 'claude-code' },
+      })
+    ).json();
+    const regAgy = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'Antigravity', driver: 'antigravity' },
+      })
+    ).json();
+
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '两层默认测试', defaultAgentId: regCodex.agent.id },
+      })
+    ).json();
+
+    // 1. Create todo card with card-level defaultAgentId = Claude -> does not wake immediately
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '卡片级默认测试', defaultAgentId: regClaude.agent.id },
+      })
+    ).json();
+    expect(card.defaultAgentId).toBe(regClaude.agent.id);
+    expect(card.events[0].data.targetActorIds).toEqual([]);
+    expect(card.events[0].data.routingReason).toBe('none');
+
+    // 2. Filtering cards by agentId includes todo cards assigned via defaultAgentId
+    const filtered = (
+      await app.inject({
+        method: 'GET',
+        url: `/v1/cards?projectId=${project.id}&agentId=${regClaude.agent.id}`,
+      })
+    ).json();
+    expect(filtered.map((c: { id: string }) => c.id)).toContain(card.id);
+
+    // 3. Moving todo -> doing wakes card default agent (Claude) instead of project default (Codex)
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/status`,
+      payload: { status: 'doing' },
+    });
+    const afterStart = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    const statusEv = afterStart.events.find((ev: { type: string }) => ev.type === 'status_changed');
+    expect(statusEv.data.targetActorIds).toEqual([regClaude.agent.id]);
+    expect(statusEv.data.routingReason).toBe('default_agent');
+
+    // 4. Even after another agent participates, unmentioned comment still routes to card default agent (Claude)
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      headers: { authorization: `Bearer ${regAgy.token}` },
+      payload: { text: 'Antigravity 补充检查' },
+    });
+    const commentWithCardDefault = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        payload: { text: '继续完善细节' },
+      })
+    ).json();
+    expect(commentWithCardDefault.data.targetActorIds).toEqual([regClaude.agent.id]);
+    expect(commentWithCardDefault.data.routingReason).toBe('default_agent');
+
+    // 5. Clearing card defaultAgentId -> falls back to project default (Codex) and records revision
+    const cleared = (
+      await app.inject({
+        method: 'PATCH',
+        url: `/v1/cards/${card.id}`,
+        payload: { defaultAgentId: null },
+      })
+    ).json();
+    expect(cleared.defaultAgentId).toBeNull();
+    expect(cleared.revisions[0].summary).toContain('跟随项目默认');
+
+    // Add a second participant so sole_participant doesn't apply, then unmentioned comment routes to project default
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      headers: { authorization: `Bearer ${regClaude.token}` },
+      payload: { text: 'Claude 已记录' },
+    });
+    const commentFallbackProject = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        payload: { text: '现在由默认 Agent 接单' },
+      })
+    ).json();
+    expect(commentFallbackProject.data.targetActorIds).toEqual([regCodex.agent.id]);
+    expect(commentFallbackProject.data.routingReason).toBe('default_agent');
+
+    // 6. Deleting an agent clears cards.default_agent_id
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${card.id}`,
+      payload: { defaultAgentId: regClaude.agent.id },
+    });
+    await app.inject({ method: 'DELETE', url: `/v1/agents/${regClaude.agent.id}` });
+    const afterDelete = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(afterDelete.defaultAgentId).toBeNull();
+  });
+
+  it('supports two-stage attachment uploads, XSS-safe serving, card/assistant binding, limits, and orphan cleanup', async () => {
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '附件项目', defaultAgentId: reg.agent.id },
+      })
+    ).json();
+
+    // 1. Upload PNG screenshot & SVG file (unbound)
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const uploadPng = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&filename=${encodeURIComponent('设计稿.png')}&mimeType=image/png`,
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: pngBytes,
+    });
+    expect(uploadPng.statusCode).toBe(201);
+    const pngAtt = uploadPng.json();
+    expect(pngAtt.kind).toBe('image');
+    expect(pngAtt.cardId).toBeNull();
+    expect(pngAtt.sizeBytes).toBe(pngBytes.length);
+    expect(pngAtt.url).toBe(`/v1/attachments/${pngAtt.id}/content`);
+    expect(existsSync(pngAtt.localPath)).toBe(true);
+
+    const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    const uploadSvg = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&filename=vector.svg&mimeType=image/svg%2Bxml`,
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: svgBytes,
+    });
+    expect(uploadSvg.statusCode).toBe(201);
+    const svgAtt = uploadSvg.json();
+    expect(svgAtt.kind).toBe('file'); // SVG must not be treated as inline raster image
+
+    // 2. Serving safety headers: PNG inline, SVG forced attachment + nosniff + sandbox CSP
+    const pngGet = await app.inject({ method: 'GET', url: `/v1/attachments/${pngAtt.id}/content` });
+    expect(pngGet.statusCode).toBe(200);
+    expect(pngGet.headers['x-content-type-options']).toBe('nosniff');
+    expect(pngGet.headers['content-disposition']).toContain('inline');
+    expect(pngGet.headers['content-type']).toBe('image/png');
+    expect(pngGet.rawPayload.equals(pngBytes)).toBe(true);
+
+    const pngDownload = await app.inject({ method: 'GET', url: `/v1/attachments/${pngAtt.id}/content?download=1` });
+    expect(pngDownload.headers['content-disposition']).toContain('attachment');
+
+    const svgGet = await app.inject({ method: 'GET', url: `/v1/attachments/${svgAtt.id}/content` });
+    expect(svgGet.statusCode).toBe(200);
+    expect(svgGet.headers['x-content-type-options']).toBe('nosniff');
+    expect(svgGet.headers['content-disposition']).toContain('attachment');
+    expect(svgGet.headers['content-type']).toBe('application/octet-stream');
+    expect(svgGet.headers['content-security-policy']).toContain('sandbox');
+
+    // 3. Reject empty uploads and >20MB uploads
+    const emptyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&filename=empty.txt`,
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: Buffer.alloc(0),
+    });
+    expect(emptyRes.statusCode).toBe(400);
+
+    const oversizedRes = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&filename=huge.bin`,
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-length': String(20 * 1024 * 1024 + 10),
+      },
+      payload: Buffer.from('x'),
+    });
+    expect(oversizedRes.statusCode).toBe(413);
+
+    // 4. AI card_draft run attaches uploaded files and exposes them in claimNextAssistantRun
+    const runRes = await app.inject({
+      method: 'POST',
+      url: '/v1/assistant/runs',
+      payload: {
+        projectId: project.id,
+        agentId: reg.agent.id,
+        kind: 'card_draft',
+        prompt: '根据截图生成任务卡',
+        attachmentIds: [pngAtt.id, svgAtt.id],
+      },
+    });
+    expect(runRes.statusCode).toBe(201);
+    expect(runRes.json().attachmentIds).toEqual([pngAtt.id, svgAtt.id]);
+
+    const claimed = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents/assistant-runs/claim',
+        headers: { authorization: `Bearer ${reg.token}` },
+        payload: {},
+      })
+    ).json().claimed;
+    expect(claimed.attachments).toHaveLength(2);
+    expect(claimed.attachments[0].id).toBe(pngAtt.id);
+    expect(claimed.attachments[0].localPath).toBe(pngAtt.localPath);
+
+    // 5. Create card binding both attachments; verify attachmentCount & CardDetail.attachments
+    const cardRes = await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: {
+        projectId: project.id,
+        title: '带附件的任务卡',
+        attachmentIds: [pngAtt.id, svgAtt.id],
+      },
+    });
+    expect(cardRes.statusCode).toBe(201);
+    const card = cardRes.json();
+    expect(card.attachmentCount).toBe(2);
+    expect(card.attachments).toHaveLength(2);
+    expect(card.attachments[0].cardId).toBe(card.id);
+
+    // Re-binding already-bound attachment to another card must fail
+    const rebindRes = await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: {
+        projectId: project.id,
+        title: '尝试窃取附件',
+        attachmentIds: [pngAtt.id],
+      },
+    });
+    expect(rebindRes.statusCode).toBe(400);
+
+    // 6. Direct upload to existing card (CardDrawer flow) & listCards attachmentCount
+    const directUpload = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&cardId=${card.id}&filename=error.log&mimeType=text/plain`,
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: Buffer.from('TypeError: boom\n'),
+    });
+    expect(directUpload.statusCode).toBe(201);
+    const logAtt = directUpload.json();
+    expect(logAtt.cardId).toBe(card.id);
+
+    const listRes = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
+    const listedCard = listRes.find((c: { id: string }) => c.id === card.id);
+    expect(listedCard.attachmentCount).toBe(3);
+
+    // 7. Delete one attachment removes DB row & disk file
+    const delAtt = await app.inject({ method: 'DELETE', url: `/v1/attachments/${logAtt.id}` });
+    expect(delAtt.statusCode).toBe(200);
+    expect(existsSync(logAtt.localPath)).toBe(false);
+
+    // 8. Deleting card cascades DB rows & removes remaining attachment disk files
+    const delCard = await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
+    expect(delCard.statusCode).toBe(200);
+    expect(existsSync(pngAtt.localPath)).toBe(false);
+    expect(existsSync(svgAtt.localPath)).toBe(false);
+
+    // 9. Orphan cleanup removes >24h unbound attachments but preserves fresh unbound attachments
+    const staleUpload = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/attachments?projectId=${project.id}&filename=stale.png&mimeType=image/png`,
+        headers: { 'content-type': 'application/octet-stream' },
+        payload: pngBytes,
+      })
+    ).json();
+    const freshUpload = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/attachments?projectId=${project.id}&filename=fresh.png&mimeType=image/png`,
+        headers: { 'content-type': 'application/octet-stream' },
+        payload: pngBytes,
+      })
+    ).json();
+    await db.pool.query('UPDATE card_attachments SET created_at = $2 WHERE id = $1', [
+      staleUpload.id,
+      new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+    ]);
+
+    const cleaned = await cleanupOrphanAttachments(db.pool, uploadsDir);
+    expect(cleaned.removedCount).toBe(1);
+    expect(existsSync(staleUpload.localPath)).toBe(false);
+    expect(existsSync(freshUpload.localPath)).toBe(true);
+  });
+
+  it('supports comment attachments with @mention wakeup, event hydration, isolation from card attachments, and cascade cleanup', async () => {
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '评论附图项目', defaultAgentId: reg.agent.id },
+      })
+    ).json();
+
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const cardImg = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/attachments?projectId=${project.id}&filename=design.png&mimeType=image/png`,
+        headers: { 'content-type': 'application/octet-stream' },
+        payload: pngBytes,
+      })
+    ).json();
+
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '验收带图评论测试', attachmentIds: [cardImg.id] },
+      })
+    ).json();
+
+    // Upload two bug screenshots and attach to a review comment mentioning Codex
+    const bugShot = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/attachments?projectId=${project.id}&filename=bug-align.png&mimeType=image/png`,
+        headers: { 'content-type': 'application/octet-stream' },
+        payload: pngBytes,
+      })
+    ).json();
+    const onlyShot = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/attachments?projectId=${project.id}&filename=only-shot.png&mimeType=image/png`,
+        headers: { 'content-type': 'application/octet-stream' },
+        payload: pngBytes,
+      })
+    ).json();
+
+    const commentRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      payload: {
+        text: '验收发现弹窗对齐有偏差，请按截图修复',
+        mentions: [reg.agent.id],
+        attachmentIds: [bugShot.id],
+      },
+    });
+    expect(commentRes.statusCode).toBe(201);
+    const commentEv = commentRes.json();
+    expect(commentEv.data.targetActorIds).toEqual([reg.agent.id]);
+    expect(commentEv.attachments).toHaveLength(1);
+    expect(commentEv.attachments[0].id).toBe(bugShot.id);
+    expect(commentEv.attachments[0].eventId).toBe(commentEv.id);
+    expect(commentEv.attachments[0].cardId).toBe(card.id);
+
+    // Pure screenshot comment (empty text) is also accepted
+    const imageOnlyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      payload: { text: '', attachmentIds: [onlyShot.id] },
+    });
+    expect(imageOnlyRes.statusCode).toBe(201);
+    expect(imageOnlyRes.json().attachments).toHaveLength(1);
+
+    // Re-binding a comment's attachment to another comment must fail
+    const stealRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      payload: { text: '重复绑定', attachmentIds: [bugShot.id] },
+    });
+    expect(stealRes.statusCode).toBe(400);
+
+    // Card detail keeps card-level attachments separate from comment attachments, while attachmentCount includes all
+    const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detail.attachments.map((a: { id: string }) => a.id)).toEqual([cardImg.id]);
+    expect(detail.attachmentCount).toBe(3);
+    const hydratedComment = detail.events.find((e: { id: string }) => e.id === commentEv.id);
+    expect(hydratedComment.attachments.map((a: { id: string }) => a.id)).toEqual([bugShot.id]);
+
+    // GET /v1/events also hydrates comment event attachments
+    const eventsPage = (await app.inject({ method: 'GET', url: `/v1/events?cursor=0&cardId=${card.id}` })).json();
+    const polledComment = eventsPage.events.find((e: { id: string }) => e.id === commentEv.id);
+    expect(polledComment.attachments).toHaveLength(1);
+    expect(polledComment.attachments[0].localPath).toBe(bugShot.localPath);
+
+    // Deleting card cleans up both card-level and comment-level attachment disk files
+    await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
+    expect(existsSync(cardImg.localPath)).toBe(false);
+    expect(existsSync(bugShot.localPath)).toBe(false);
+    expect(existsSync(onlyShot.localPath)).toBe(false);
+  });
+
+  it('tracks participant lastOutcome and comment response status across no_write, failed, and responded runs', async () => {
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
+    ).json();
+    const agentHeader = { authorization: `Bearer ${reg.token}` };
+    const project = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '终态验证项目', rootPath: sandboxDir } })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '验证未写入与失败状态' },
+      })
+    ).json();
+
+    // 1. Human @-mentions Agent -> Agent starts & finishes with outcome=completed WITHOUT writing any card event -> server marks no_write
+    const evNoWrite = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        payload: { text: '@Antigravity 试跑一次', mentions: [reg.agent.id] },
+      })
+    ).json();
+
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: agentHeader,
+      payload: { eventId: evNoWrite.id, activityText: '正在分析' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing/clear`,
+      headers: agentHeader,
+      payload: { eventId: evNoWrite.id, outcome: 'completed' },
+    });
+
+    const detailAfterNoWrite = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detailAfterNoWrite.participants[0].lastOutcome).toBe('no_write');
+    expect(detailAfterNoWrite.participants[0].lastOutcomeEventId).toBe(evNoWrite.id);
+    const respNoWrite = detailAfterNoWrite.events.find((e: { id: string }) => e.id === evNoWrite.id)?.responses?.[0];
+    expect(respNoWrite.status).toBe('no_write');
+    expect(respNoWrite.summary).toContain('未向卡片写入');
+
+    // 2. Human @-mentions again -> Agent fails (even if it posts an error comment, status stays failed instead of responded)
+    const evFailed = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        payload: { text: '@Antigravity 再试一次', mentions: [reg.agent.id] },
+      })
+    ).json();
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: agentHeader,
+      payload: { eventId: evFailed.id, activityText: '执行中' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      headers: agentHeader,
+      payload: { text: '本轮 CLI 执行未正常完成（退出码 2）' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing/clear`,
+      headers: agentHeader,
+      payload: { eventId: evFailed.id, outcome: 'failed', summary: '退出码 2' },
+    });
+
+    const detailAfterFail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detailAfterFail.participants[0].lastOutcome).toBe('failed');
+    expect(detailAfterFail.participants[0].lastOutcomeSummary).toBe('退出码 2');
+    const respFailed = detailAfterFail.events.find((e: { id: string }) => e.id === evFailed.id)?.responses?.[0];
+    expect(respFailed.status).toBe('failed');
+    expect(respFailed.summary).toBe('退出码 2');
+
+    // 3. Human @-mentions third time -> Agent writes a card comment and clears with outcome=completed -> completed & responded
+    const evOk = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        payload: { text: '@Antigravity 这次写回结果', mentions: [reg.agent.id] },
+      })
+    ).json();
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: agentHeader,
+      payload: { eventId: evOk.id, activityText: '写回中' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      headers: agentHeader,
+      payload: { text: '已完成盘点并更新卡片。' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing/clear`,
+      headers: agentHeader,
+      payload: { eventId: evOk.id, outcome: 'completed' },
+    });
+
+    const detailAfterOk = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detailAfterOk.participants[0].lastOutcome).toBe('completed');
+    const respOk = detailAfterOk.events.find((e: { id: string }) => e.id === evOk.id)?.responses?.[0];
+    expect(respOk.status).toBe('responded');
+  });
+
+  it('auto-stops running agents when human moves a card back to todo', async () => {
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const agentHeader = { authorization: `Bearer ${reg.token}` };
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '移回待办自动停止', defaultAgentId: reg.agent.id },
+      })
+    ).json();
+
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '执行中移回待办测试', status: 'doing' },
+      })
+    ).json();
+
+    // Agent starts processing
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: agentHeader,
+      payload: { eventId: card.events[0].id, activityText: '正在写代码' },
+    });
+
+    // Human moves card back to todo -> automatically pauses participant and emits agent_stop_requested
+    const moveRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/status`,
+      payload: { status: 'todo' },
+    });
+    expect(moveRes.statusCode).toBe(200);
+
+    const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detail.status).toBe('todo');
+    expect(detail.participants[0].state).toBe('paused');
+    expect(detail.participants[0].processing).toBe(false);
+
+    const stopEv = detail.events.find((e: { type: string }) => e.type === 'agent_stop_requested');
+    expect(stopEv).toBeTruthy();
+    expect(stopEv.data.targetActorIds).toEqual([reg.agent.id]);
+    expect(stopEv.data.reason).toBe('moved_to_todo');
+
+    // Moving an already-idle card from review -> todo does not emit an extra stop event
+    await app.inject({ method: 'POST', url: `/v1/cards/${card.id}/status`, payload: { status: 'review' } });
+    await app.inject({ method: 'POST', url: `/v1/cards/${card.id}/status`, payload: { status: 'todo' } });
+    const detail2 = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detail2.events.filter((e: { type: string }) => e.type === 'agent_stop_requested')).toHaveLength(1);
   });
 });

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   AgentAllowedStatus,
@@ -7,6 +7,7 @@ import type {
   AssistantCardRef,
   AssistantProposalAction,
   AssistantRunResult,
+  CardAttachment,
   CardStatus,
   ClaimedAssistantRunPayload,
   DriverType,
@@ -20,12 +21,26 @@ const VALID_PRIORITIES = new Set<Priority>(['high', 'medium', 'low']);
 const VALID_AGENT_STATUSES = new Set<AgentAllowedStatus>(['todo', 'doing', 'review']);
 const VALID_STATUSES = new Set<CardStatus>(['todo', 'doing', 'review', 'done']);
 
+function formatAssistantAttachments(attachments: CardAttachment[] | undefined): string[] {
+  if (!attachments || attachments.length === 0) return [];
+  return [
+    `用户随本次请求附带了 ${attachments.length} 个本机附件（请优先查看这些图片或读取文件内容，再据此生成标题、任务文档与清单）：\n${attachments
+      .map(
+        (a, idx) =>
+          `${idx + 1}. [${a.kind === 'image' ? '图片' : '文件'}] ${a.filename}（${a.mimeType}，${a.sizeBytes} bytes）-> ${a.localPath}`,
+      )
+      .join('\n')}`,
+  ];
+}
+
 export function buildAssistantPrompt(
   payload: ClaimedAssistantRunPayload,
   agentName: string,
   driver: DriverType,
+  attachmentsOverride?: CardAttachment[],
 ): string {
   const { run, project, cards, agents } = payload;
+  const effectiveAttachments = attachmentsOverride ?? payload.attachments ?? [];
   const compactCards = cards.map(c => ({
     id: c.id,
     title: c.title,
@@ -56,6 +71,7 @@ export function buildAssistantPrompt(
     run.options.readWorkspace && project.rootPath?.trim()
       ? `你可以只读查看当前工作目录（${resolveUserPath(project.rootPath)}）中的关键代码结构，但严禁写入或修改任何文件。`
       : '本轮不需要扫描代码仓库，直接基于项目与卡片信息完成整理。',
+    ...formatAssistantAttachments(effectiveAttachments),
   ];
 
   const fieldSplitRule = [
@@ -573,7 +589,34 @@ export class AssistantRunner {
     const resolvedRoot = project.rootPath?.trim() ? resolveUserPath(project.rootPath) : '';
     const workDir = run.options.readWorkspace && resolvedRoot && existsSync(resolvedRoot) ? resolvedRoot : fallbackDir;
 
-    const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type);
+    // When running inside the isolated assistant sandbox, stage read-only copies inside workDir
+    // so sandboxed CLIs (e.g. Claude Code in acceptEdits mode) can read them without directory prompts.
+    const rawAttachments = payload.attachments ?? [];
+    let stagedDir: string | null = null;
+    let effectiveAttachments = rawAttachments;
+    if (workDir === fallbackDir && rawAttachments.length > 0) {
+      stagedDir = path.join(fallbackDir, 'attachments', run.id);
+      await mkdir(stagedDir, { recursive: true, mode: 0o700 });
+      effectiveAttachments = await Promise.all(
+        rawAttachments.map(async (att, idx) => {
+          if (!att.localPath || !existsSync(att.localPath)) return att;
+          const safeName = `${idx + 1}-${att.filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+          const stagedPath = path.join(stagedDir!, safeName);
+          try {
+            await copyFile(att.localPath, stagedPath);
+            return { ...att, localPath: stagedPath };
+          } catch {
+            return att;
+          }
+        }),
+      );
+    }
+
+    const imagePaths = effectiveAttachments
+      .filter(a => a.kind === 'image' && Boolean(a.localPath) && existsSync(a.localPath))
+      .map(a => a.localPath);
+
+    const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments);
     const recordFile = path.join(this.options.recordsDir, `assistant-${run.id}.json`);
 
     let lastPush = 0;
@@ -640,6 +683,7 @@ export class AssistantRunner {
         signal,
         recordFile,
         sessionId,
+        ...(imagePaths.length > 0 ? { imagePaths } : {}),
         streamPartial: true,
         onSessionStarted: async sid => {
           await this.api.reportAssistantRunProgress(run.id, { status: 'running', sessionId: sid }).catch(() => {});
@@ -656,6 +700,7 @@ export class AssistantRunner {
       }
     } finally {
       if (streamTimer) clearTimeout(streamTimer);
+      if (stagedDir) await rm(stagedDir, { recursive: true, force: true }).catch(() => {});
     }
 
     if (res.authFailure) this.options.onAuthChanged?.();

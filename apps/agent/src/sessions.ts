@@ -8,6 +8,7 @@ const bindingSchema = z.object({
   sessionId: sessionIdSchema,
   lastEventId: z.string().uuid(),
   lastEventSeq: z.string().regex(/^\d+$/),
+  workDir: z.string().min(1).optional(),
   updatedAt: z.string(),
 });
 export type SessionBinding = z.infer<typeof bindingSchema>;

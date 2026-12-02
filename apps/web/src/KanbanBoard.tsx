@@ -1,5 +1,5 @@
 import { type AgentInfo, type CardStatus, type CardSummary, type Project, priorityLabels } from '@slate/contracts';
-import { CheckSquare, MessageSquare, Paperclip, Plus } from 'lucide-react';
+import { CheckSquare, FileCheck2, MessageSquare, Paperclip, Play, Plus } from 'lucide-react';
 import {
   type DragEvent,
   type FormEvent,
@@ -7,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -21,8 +22,6 @@ export const BOARD_COLUMNS: { id: CardStatus; label: string; dotColor: string }[
 
 export interface QuickCardCreatedInfo {
   title: string;
-  wakeDefault: boolean;
-  defaultAgentId: string | null;
 }
 
 export interface KanbanBoardProps {
@@ -31,6 +30,7 @@ export interface KanbanBoardProps {
   hasActiveFilter: boolean;
   selectedCardId: string | null;
   currentProject: Project | null;
+  agents: AgentInfo[];
   defaultAgent: AgentInfo | null;
   onOpenCard: (cardId: string) => void;
   onMoveCard: (cardId: string, status: CardStatus) => Promise<void>;
@@ -41,9 +41,12 @@ interface KanbanCardProps {
   card: CardSummary;
   selected: boolean;
   dragging: boolean;
+  cardDefaultAgent: AgentInfo | null;
+  effectiveAgent: AgentInfo | null;
   onDragStart: (e: DragEvent, cardId: string) => void;
   onDragEnd: () => void;
   onOpen: (cardId: string) => void;
+  onStart: (cardId: string) => void;
 }
 
 function preventImeEnterSubmit(e: ReactKeyboardEvent<HTMLInputElement>) {
@@ -56,18 +59,26 @@ const KanbanCard = memo(function KanbanCard({
   card,
   selected,
   dragging,
+  cardDefaultAgent,
+  effectiveAgent,
   onDragStart,
   onDragEnd,
   onOpen,
+  onStart,
 }: KanbanCardProps) {
   const hasRunning = card.participants.some(p => p.processing);
   const needsDecision = card.pendingDecisionCount > 0;
-  const hasMeta =
-    card.priority !== 'medium' ||
+  const showCardDefaultPill = Boolean(cardDefaultAgent);
+  const canStart = card.status === 'todo';
+  const hasFoot =
+    card.priority === 'low' ||
     card.checklistTotal > 0 ||
+    card.attachmentCount > 0 ||
     card.outputCount > 0 ||
     card.commentCount > 0 ||
-    Boolean(card.archivedAt);
+    Boolean(card.archivedAt) ||
+    showCardDefaultPill ||
+    canStart;
 
   return (
     <div
@@ -125,24 +136,56 @@ const KanbanCard = memo(function KanbanCard({
         </div>
       )}
 
-      {hasMeta && (
+      {hasFoot && (
         <div className="card-foot">
-          {card.priority === 'low' && <span className="prio-pill low">{priorityLabels.low}</span>}
-          {card.archivedAt && <span className="tag-chip muted">已归档</span>}
-          {card.checklistTotal > 0 && (
-            <span>
-              <CheckSquare size={12} /> {card.checklistDone}/{card.checklistTotal}
-            </span>
-          )}
-          {card.outputCount > 0 && (
-            <span>
-              <Paperclip size={12} /> {card.outputCount}
-            </span>
-          )}
-          {card.commentCount > 0 && (
-            <span>
-              <MessageSquare size={12} /> {card.commentCount}
-            </span>
+          <div className="card-foot-meta">
+            {card.priority === 'low' && <span className="prio-pill low">{priorityLabels.low}</span>}
+            {card.archivedAt && <span className="tag-chip muted">已归档</span>}
+            {cardDefaultAgent && (
+              <span className="card-default-agent-pill" title={`卡片默认 Agent：${cardDefaultAgent.name}`}>
+                <span className={`dot tiny ${cardDefaultAgent.online ? 'success' : 'warning'}`} />
+                {cardDefaultAgent.name}
+              </span>
+            )}
+            {card.checklistTotal > 0 && (
+              <span title={`任务清单：${card.checklistDone}/${card.checklistTotal}`}>
+                <CheckSquare size={12} /> {card.checklistDone}/{card.checklistTotal}
+              </span>
+            )}
+            {card.attachmentCount > 0 && (
+              <span title={`${card.attachmentCount} 个附件`}>
+                <Paperclip size={12} /> {card.attachmentCount}
+              </span>
+            )}
+            {card.outputCount > 0 && (
+              <span title={`${card.outputCount} 个产出`}>
+                <FileCheck2 size={12} /> {card.outputCount}
+              </span>
+            )}
+            {card.commentCount > 0 && (
+              <span title={`${card.commentCount} 条评论`}>
+                <MessageSquare size={12} /> {card.commentCount}
+              </span>
+            )}
+          </div>
+          {canStart && (
+            <button
+              type="button"
+              className="card-start-btn"
+              title={effectiveAgent ? `移入进行中并唤醒 ${effectiveAgent.name}` : '移入进行中开始执行'}
+              aria-label={`开始执行「${card.title}」`}
+              onClick={e => {
+                e.stopPropagation();
+                onStart(card.id);
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.stopPropagation();
+                }
+              }}
+            >
+              <Play size={11} fill="currentColor" /> 执行
+            </button>
           )}
         </div>
       )}
@@ -156,6 +199,7 @@ export const KanbanBoard = memo(function KanbanBoard({
   hasActiveFilter,
   selectedCardId,
   currentProject,
+  agents,
   defaultAgent,
   onOpenCard,
   onMoveCard,
@@ -166,10 +210,18 @@ export const KanbanBoard = memo(function KanbanBoard({
 
   const [quickAddCol, setQuickAddCol] = useState<CardStatus | null>(null);
   const [quickTitle, setQuickTitle] = useState('');
-  const [quickWakeDefault, setQuickWakeDefault] = useState(true);
   const [quickSaving, setQuickSaving] = useState(false);
   const [quickError, setQuickError] = useState('');
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const agentById = useMemo(() => new Map(agents.map(a => [a.id, a])), [agents]);
+
+  const handleStartCard = useCallback(
+    (cardId: string) => {
+      void onMoveCard(cardId, 'doing');
+    },
+    [onMoveCard],
+  );
 
   const currentProjectId = currentProject?.id ?? '';
   const prevProjectIdRef = useRef(currentProjectId);
@@ -223,8 +275,6 @@ export const KanbanBoard = memo(function KanbanBoard({
       return;
     }
     const targetProjectId = currentProject.id;
-    const wakeDefault = quickWakeDefault;
-    const currentDefaultAgentId = currentProject.defaultAgentId;
     setQuickSaving(true);
     setQuickError('');
     try {
@@ -234,17 +284,12 @@ export const KanbanBoard = memo(function KanbanBoard({
           projectId: targetProjectId,
           title,
           status,
-          skipDefaultAgent: !wakeDefault,
         }),
       });
       setQuickTitle('');
       setQuickError('');
       setQuickAddCol(null);
-      await onQuickCardCreated({
-        title,
-        wakeDefault,
-        defaultAgentId: currentDefaultAgentId,
-      });
+      await onQuickCardCreated({ title });
     } catch (err) {
       setQuickError(err instanceof Error ? err.message : '快速建卡失败');
     } finally {
@@ -298,17 +343,23 @@ export const KanbanBoard = memo(function KanbanBoard({
               ) : null}
 
               {!initialLoading &&
-                colCards.map(card => (
-                  <KanbanCard
-                    key={card.id}
-                    card={card}
-                    selected={selectedCardId === card.id}
-                    dragging={draggingId === card.id}
-                    onDragStart={handleDragStart}
-                    onDragEnd={handleDragEnd}
-                    onOpen={onOpenCard}
-                  />
-                ))}
+                colCards.map(card => {
+                  const cardDefaultAgent = card.defaultAgentId ? (agentById.get(card.defaultAgentId) ?? null) : null;
+                  return (
+                    <KanbanCard
+                      key={card.id}
+                      card={card}
+                      selected={selectedCardId === card.id}
+                      dragging={draggingId === card.id}
+                      cardDefaultAgent={cardDefaultAgent}
+                      effectiveAgent={cardDefaultAgent ?? defaultAgent}
+                      onDragStart={handleDragStart}
+                      onDragEnd={handleDragEnd}
+                      onOpen={onOpenCard}
+                      onStart={handleStartCard}
+                    />
+                  );
+                })}
 
               {col.id === 'todo' &&
                 (quickAddCol === col.id ? (
@@ -337,17 +388,6 @@ export const KanbanBoard = memo(function KanbanBoard({
                       aria-invalid={Boolean(quickError)}
                       onKeyDown={preventImeEnterSubmit}
                     />
-                    {defaultAgent && (
-                      <label className={`quick-wake-toggle ${quickSaving ? 'disabled' : ''}`}>
-                        <input
-                          type="checkbox"
-                          checked={quickWakeDefault}
-                          disabled={quickSaving}
-                          onChange={e => setQuickWakeDefault(e.target.checked)}
-                        />
-                        <span>自动唤醒默认 Agent：{defaultAgent.name}</span>
-                      </label>
-                    )}
                     {quickError && (
                       <div className="quick-add-error" role="alert">
                         {quickError}
@@ -377,7 +417,6 @@ export const KanbanBoard = memo(function KanbanBoard({
                       setQuickAddCol(col.id);
                       setQuickTitle('');
                       setQuickError('');
-                      setQuickWakeDefault(Boolean(defaultAgent));
                     }}
                   >
                     <Plus size={14} /> 快速添加

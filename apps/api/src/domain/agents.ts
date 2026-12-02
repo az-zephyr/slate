@@ -247,6 +247,10 @@ export async function updateAgent(
         agentId,
         input.projectId,
       ]);
+      await client.query('UPDATE cards SET default_agent_id = NULL WHERE default_agent_id = $1 AND project_id <> $2', [
+        agentId,
+        input.projectId,
+      ]);
     }
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_updated' });
   });
@@ -259,6 +263,7 @@ export async function deleteAgent(pool: Pool, agentId: string, publish?: Publish
     const res = await client.query('DELETE FROM agents WHERE id = $1', [agentId]);
     if (!res.rowCount) throw new HttpError(404, 'Agent 不存在');
     await client.query('UPDATE projects SET default_agent_id = NULL WHERE default_agent_id = $1', [agentId]);
+    await client.query('UPDATE cards SET default_agent_id = NULL WHERE default_agent_id = $1', [agentId]);
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_deleted' });
   });
   return { ok: true as const };

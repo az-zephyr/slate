@@ -2,6 +2,7 @@ import {
   type AgentInfo,
   type AssistantCardDraft,
   type AssistantStreamDelta,
+  type CardAttachment,
   type CardStatus,
   type CardSummary,
   driverLabels,
@@ -9,9 +10,11 @@ import {
   type Project,
   type ProjectAssistantRun,
 } from '@slate/contracts';
-import { AlertTriangle, CheckSquare, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api';
+import { AlertTriangle, CheckSquare, Plus, SquareTerminal, Trash2, X } from 'lucide-react';
+import { type ClipboardEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { AttachmentPicker, type AttachmentPickerHandle } from './AttachmentPicker';
+import { api, uploadAttachment } from './api';
+import { extractClipboardFiles } from './attachments-utils';
 import { Select } from './Select';
 
 const COLUMNS: { id: CardStatus; label: string; dotColor: string }[] = [
@@ -41,7 +44,7 @@ interface EditableDraft {
   priority: Priority;
   tagsText: string;
   checklist: EditableChecklistItem[];
-  mentions: string[];
+  defaultAgentId: string | null;
   parentId: string | null;
   duplicateOfCardId: string | null;
   duplicateReason?: string;
@@ -52,6 +55,11 @@ let nextDraftClientId = 0;
 function createDraftClientId(prefix: string): string {
   nextDraftClientId += 1;
   return `${prefix}-${nextDraftClientId}`;
+}
+
+function formatAgentChipLabel(agent: AgentInfo): string {
+  const driverLabel = driverLabels[agent.driver];
+  return driverLabel.toLowerCase() === agent.name.trim().toLowerCase() ? agent.name : `${agent.name} (${driverLabel})`;
 }
 
 interface CreateCardModalProps {
@@ -67,22 +75,22 @@ interface CreateCardModalProps {
   onMinimize: () => void;
   onOpenCard: (cardId: string) => void;
   onOpenAgents: () => void;
-  onCreated: (createdCards: { id: string; mentions: string[] }[]) => Promise<void>;
+  onCreated: (createdCards: { id: string; defaultAgentId: string | null }[]) => Promise<void>;
 }
 
-function toEditableDraft(draft: AssistantCardDraft, fallbackAgentId: string | null): EditableDraft {
-  const mentions =
-    draft.suggestedAgentIds.length > 0 ? draft.suggestedAgentIds : fallbackAgentId ? [fallbackAgentId] : [];
+function toEditableDraft(draft: AssistantCardDraft, projectDefaultAgentId: string | null): EditableDraft {
+  const suggested = draft.suggestedAgentIds[0] ?? null;
+  const defaultAgentId = suggested && suggested !== projectDefaultAgentId ? suggested : null;
   return {
     id: createDraftClientId('draft'),
     checked: true,
     title: draft.title,
     body: draft.body,
-    status: draft.status,
+    status: 'todo',
     priority: draft.priority,
     tagsText: draft.tags.join(' '),
     checklist: draft.checklist.map(text => ({ id: createDraftClientId('check'), text })),
-    mentions,
+    defaultAgentId,
     parentId: draft.parentId ?? null,
     duplicateOfCardId: draft.duplicateOfCardId ?? null,
     duplicateReason: draft.duplicateReason,
@@ -130,8 +138,14 @@ export function CreateCardModal({
   const [manualPriority, setManualPriority] = useState<Priority>('medium');
   const [manualStatus, setManualStatus] = useState<CardStatus>(initialStatus);
   const [manualTags, setManualTags] = useState('');
-  const [manualMentions, setManualMentions] = useState<string[]>([]);
+  const [manualDefaultAgentId, setManualDefaultAgentId] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<CardAttachment[]>([]);
+  const attachmentPickerRef = useRef<AttachmentPickerHandle>(null);
 
+  const projectDefaultAgent = useMemo(
+    () => (project?.defaultAgentId ? (agents.find(a => a.id === project.defaultAgentId) ?? null) : null),
+    [project?.defaultAgentId, agents],
+  );
   const wasOpenRef = useRef(false);
   const cardsById = useMemo(() => new Map(cards.map(c => [c.id, c])), [cards]);
   const isRunning = draftRun?.status === 'queued' || draftRun?.status === 'running';
@@ -142,10 +156,11 @@ export function CreateCardModal({
     wasOpenRef.current = open;
     if (!justOpened) return;
     setManualStatus(initialStatus);
-    setManualMentions(project?.defaultAgentId ? [project.defaultAgentId] : []);
+    setManualDefaultAgentId(null);
     setLocalError('');
+    if (!draftRun) setAttachments([]);
     setMode(draftRun || onlineAgents.length > 0 ? 'ai' : 'manual');
-  }, [open, initialStatus, project?.defaultAgentId, onlineAgents.length, draftRun]);
+  }, [open, initialStatus, onlineAgents.length, draftRun]);
 
   useEffect(() => {
     if (!aiAgentId || !onlineAgents.some(a => a.id === aiAgentId)) {
@@ -197,6 +212,7 @@ export function CreateCardModal({
           agentId: targetAgent,
           kind: 'card_draft',
           prompt: promptText.trim(),
+          attachmentIds: attachments.map(a => a.id),
           options: {
             includeExistingCards,
             readWorkspace: Boolean(project.rootPath) && readWorkspace,
@@ -237,6 +253,19 @@ export function CreateCardModal({
     setDrafts(prev => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
   }
 
+  async function cloneAttachmentsForProject(projectId: string, source: CardAttachment[]): Promise<string[]> {
+    const clonedIds: string[] = [];
+    for (const att of source) {
+      const res = await fetch(att.url);
+      if (!res.ok) continue;
+      const blob = await res.blob();
+      const file = new File([blob], att.filename, { type: att.mimeType || blob.type || 'application/octet-stream' });
+      const uploaded = await uploadAttachment({ projectId, file, filename: att.filename });
+      clonedIds.push(uploaded.id);
+    }
+    return clonedIds;
+  }
+
   async function commitDrafts() {
     if (!project) return;
     const selected = drafts.filter(d => d.checked && d.title.trim());
@@ -244,17 +273,25 @@ export function CreateCardModal({
     setSubmitting(true);
     setLocalError('');
     try {
-      const createdList: { id: string; mentions: string[] }[] = [];
-      for (const draft of selected) {
+      const createdList: { id: string; defaultAgentId: string | null }[] = [];
+      for (let i = 0; i < selected.length; i += 1) {
+        const draft = selected[i]!;
         const tags = draft.tagsText
           .split(/[,，\s]+/)
           .map(s => s.trim())
           .filter(Boolean);
+        const attachmentIds =
+          attachments.length === 0
+            ? []
+            : i === 0
+              ? attachments.map(a => a.id)
+              : await cloneAttachmentsForProject(project.id, attachments);
         const created = await api<{ id: string }>('/cards', {
           method: 'POST',
           body: JSON.stringify({
             projectId: project.id,
             parentId: draft.parentId,
+            defaultAgentId: draft.defaultAgentId,
             title: draft.title.trim(),
             body: draft.body.trim(),
             status: draft.status,
@@ -264,16 +301,16 @@ export function CreateCardModal({
               .map(item => item.text.trim())
               .filter(Boolean)
               .map((text, idx) => ({ id: `ai-${Date.now()}-${idx}`, text, done: false })),
-            mentions: draft.mentions,
-            skipDefaultAgent: draft.mentions.length === 0,
+            attachmentIds,
           }),
         });
-        createdList.push({ id: created.id, mentions: draft.mentions });
+        createdList.push({ id: created.id, defaultAgentId: draft.defaultAgentId ?? project.defaultAgentId });
       }
       onDraftRunChange(null);
       setDrafts([]);
       setHydratedRunId(null);
       setAiPrompt('');
+      setAttachments([]);
       await onCreated(createdList);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : '创建卡片失败');
@@ -296,24 +333,33 @@ export function CreateCardModal({
         method: 'POST',
         body: JSON.stringify({
           projectId: project.id,
+          defaultAgentId: manualDefaultAgentId,
           title: manualTitle.trim(),
           body: manualBody.trim(),
           priority: manualPriority,
           status: manualStatus,
           tags,
-          mentions: manualMentions,
-          skipDefaultAgent: manualMentions.length === 0,
+          attachmentIds: attachments.map(a => a.id),
         }),
       });
       setManualTitle('');
       setManualBody('');
       setManualTags('');
-      await onCreated([{ id: created.id, mentions: manualMentions }]);
+      setAttachments([]);
+      await onCreated([{ id: created.id, defaultAgentId: manualDefaultAgentId ?? project.defaultAgentId }]);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : '创建卡片失败');
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleModalPaste(e: ClipboardEvent<HTMLDivElement>) {
+    if (isRunning || submitting || !project) return;
+    const pastedFiles = extractClipboardFiles(e.clipboardData);
+    if (pastedFiles.length === 0) return;
+    e.preventDefault();
+    void attachmentPickerRef.current?.uploadFiles(pastedFiles);
   }
 
   const singleDraft = showDraftReview && drafts.length === 1 ? drafts[0] : null;
@@ -327,6 +373,7 @@ export function CreateCardModal({
         aria-modal="true"
         aria-label="新建任务卡片"
         onClick={e => e.stopPropagation()}
+        onPaste={handleModalPaste}
       >
         <div className="modal-head">
           <div className="mode-switch" role="tablist" aria-label="建卡方式">
@@ -337,7 +384,7 @@ export function CreateCardModal({
               className={`mode-tab ${mode === 'ai' ? 'active' : ''}`}
               onClick={() => setMode('ai')}
             >
-              <Sparkles size={13} /> AI 建卡
+              <SquareTerminal size={13} /> AI 建卡
             </button>
             <button
               type="button"
@@ -402,7 +449,7 @@ export function CreateCardModal({
         {mode === 'ai' && !isRunning && !showDraftReview && (
           <div className="ai-stage">
             <label className="field">
-              <span>描述目标、想法，或直接粘贴需求 / 报错日志</span>
+              <span>描述目标、想法，或直接粘贴截图 / 需求 / 报错日志</span>
               <textarea
                 autoFocus
                 rows={4}
@@ -414,9 +461,17 @@ export function CreateCardModal({
                     void startAiDraft(aiPrompt, false);
                   }
                 }}
-                placeholder="例如：把登录过期弹窗统一成新风格，补齐 401 拦截与单测。默认整理为 1 张自带任务清单的卡片…"
+                placeholder="例如：把登录过期弹窗统一成新风格，补齐 401 拦截与单测。支持直接 ⌘V 粘贴截图给 AI 看图建卡…"
               />
             </label>
+
+            <AttachmentPicker
+              ref={attachmentPickerRef}
+              projectId={project?.id ?? null}
+              attachments={attachments}
+              onChange={setAttachments}
+              disabled={submitting}
+            />
 
             <div className="ai-options-bar">
               <div className="ai-checks">
@@ -478,7 +533,7 @@ export function CreateCardModal({
                 disabled={submitting || !aiPrompt.trim() || onlineAgents.length === 0}
                 onClick={() => void startAiDraft(aiPrompt, false)}
               >
-                <Sparkles size={14} /> 生成草稿
+                <SquareTerminal size={14} /> 生成草稿
               </button>
             </div>
           </div>
@@ -576,6 +631,14 @@ export function CreateCardModal({
               <span>任务文档（Markdown）</span>
               <textarea rows={4} value={singleDraft.body} onChange={e => updateDraft(0, { body: e.target.value })} />
             </label>
+
+            <AttachmentPicker
+              ref={attachmentPickerRef}
+              projectId={project?.id ?? null}
+              attachments={attachments}
+              onChange={setAttachments}
+              disabled={submitting}
+            />
 
             <div className="field">
               <span>任务清单 ({singleDraft.checklist.length})</span>
@@ -676,29 +739,33 @@ export function CreateCardModal({
 
             {agents.length > 0 && (
               <div className="field">
-                <span>建卡即唤醒的 Agent（可多选同时执行，不选则先放待办）</span>
+                <span>卡片默认 Agent</span>
                 <div className="mention-picker">
+                  <button
+                    type="button"
+                    className={`picker-chip ${singleDraft.defaultAgentId === null ? 'active' : ''}`}
+                    onClick={() => updateDraft(0, { defaultAgentId: null })}
+                  >
+                    {projectDefaultAgent ? `跟随项目默认（${projectDefaultAgent.name}）` : '跟随项目默认'}
+                  </button>
                   {agents.map(a => {
-                    const active = singleDraft.mentions.includes(a.id);
+                    const active = singleDraft.defaultAgentId === a.id;
                     return (
                       <button
                         key={a.id}
                         type="button"
                         className={`picker-chip ${active ? 'active' : ''}`}
-                        onClick={() =>
-                          updateDraft(0, {
-                            mentions: active
-                              ? singleDraft.mentions.filter(x => x !== a.id)
-                              : [...singleDraft.mentions, a.id],
-                          })
-                        }
+                        onClick={() => updateDraft(0, { defaultAgentId: active ? null : a.id })}
                       >
-                        <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />@{a.name}
-                        <small>({driverLabels[a.driver]})</small>
+                        <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
+                        {formatAgentChipLabel(a)}
                       </button>
                     );
                   })}
                 </div>
+                <small className="field-hint">
+                  建卡后默认先入待办，不立即唤醒；点击「执行」或拖入「进行中」开始执行，卡内未 @ 时也由它默认接单。
+                </small>
               </div>
             )}
 
@@ -726,7 +793,9 @@ export function CreateCardModal({
         {/* ===== AI Mode: Step 2 Multi-Card Draft Review (Opt-in Split) ===== */}
         {mode === 'ai' && showDraftReview && drafts.length > 1 && (
           <div className="ai-stage">
-            <p className="ai-hint">已拆分为 {drafts.length} 张卡片草稿，可直接修改标题、取消勾选或调整唤醒对象。</p>
+            <p className="ai-hint">
+              已拆分为 {drafts.length} 张卡片草稿，可直接修改标题、取消勾选或指定卡片默认 Agent。
+            </p>
             <div className="draft-list">
               {drafts.map((d, idx) => {
                 const dupCard = d.duplicateOfCardId ? cardsById.get(d.duplicateOfCardId) : undefined;
@@ -782,15 +851,20 @@ export function CreateCardModal({
                       </div>
                       {agents.length > 0 && (
                         <Select
-                          aria-label="建卡唤醒 Agent"
-                          value={d.mentions[0] ?? ''}
-                          onChange={v => updateDraft(idx, { mentions: v ? [v] : [] })}
+                          aria-label="卡片默认 Agent"
+                          value={d.defaultAgentId ?? ''}
+                          onChange={v => updateDraft(idx, { defaultAgentId: v || null })}
                           className="meta-select"
                           options={[
-                            { value: '', label: '暂不唤醒' },
+                            {
+                              value: '',
+                              label: projectDefaultAgent
+                                ? `跟随项目默认（${projectDefaultAgent.name}）`
+                                : '跟随项目默认',
+                            },
                             ...agents.map(a => ({
                               value: a.id,
-                              label: `唤醒 @${a.name}`,
+                              label: formatAgentChipLabel(a),
                               dotColor: a.online ? '#06d6a0' : '#eab308',
                             })),
                           ]}
@@ -801,6 +875,13 @@ export function CreateCardModal({
                 );
               })}
             </div>
+            <AttachmentPicker
+              ref={attachmentPickerRef}
+              projectId={project?.id ?? null}
+              attachments={attachments}
+              onChange={setAttachments}
+              disabled={submitting}
+            />
             <div className="modal-actions split">
               <button type="button" className="btn ghost" onClick={resetToInput}>
                 ← 返回修改
@@ -841,9 +922,16 @@ export function CreateCardModal({
                 rows={4}
                 value={manualBody}
                 onChange={e => setManualBody(e.target.value)}
-                placeholder="补充背景、约束或验收要点…"
+                placeholder="补充背景、约束或验收要点，支持直接 ⌘V 粘贴截图…"
               />
             </label>
+            <AttachmentPicker
+              ref={attachmentPickerRef}
+              projectId={project?.id ?? null}
+              attachments={attachments}
+              onChange={setAttachments}
+              disabled={submitting}
+            />
             <div className="form-row">
               <div className="field">
                 <span>初始列</span>
@@ -870,27 +958,33 @@ export function CreateCardModal({
             </label>
             {agents.length > 0 && (
               <div className="field">
-                <span>建卡即唤醒的 Agent（可多选同时执行，不选则先放待办）</span>
+                <span>卡片默认 Agent</span>
                 <div className="mention-picker">
+                  <button
+                    type="button"
+                    className={`picker-chip ${manualDefaultAgentId === null ? 'active' : ''}`}
+                    onClick={() => setManualDefaultAgentId(null)}
+                  >
+                    {projectDefaultAgent ? `跟随项目默认（${projectDefaultAgent.name}）` : '跟随项目默认'}
+                  </button>
                   {agents.map(a => {
-                    const active = manualMentions.includes(a.id);
+                    const active = manualDefaultAgentId === a.id;
                     return (
                       <button
                         key={a.id}
                         type="button"
                         className={`picker-chip ${active ? 'active' : ''}`}
-                        onClick={() =>
-                          setManualMentions(prev =>
-                            prev.includes(a.id) ? prev.filter(x => x !== a.id) : [...prev, a.id],
-                          )
-                        }
+                        onClick={() => setManualDefaultAgentId(active ? null : a.id)}
                       >
-                        <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />@{a.name}
-                        <small>({driverLabels[a.driver]})</small>
+                        <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
+                        {formatAgentChipLabel(a)}
                       </button>
                     );
                   })}
                 </div>
+                <small className="field-hint">
+                  建卡后默认先入待办，不立即唤醒；点击「执行」或拖入「进行中」开始执行，卡内未 @ 时也由它默认接单。
+                </small>
               </div>
             )}
             <div className="modal-actions">

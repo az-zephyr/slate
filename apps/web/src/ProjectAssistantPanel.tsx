@@ -8,10 +8,11 @@ import {
   type Project,
   type ProjectAssistantRun,
 } from '@slate/contracts';
-import { CheckCircle2, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
+import { CheckCircle2, RotateCcw, Send, Square, SquareTerminal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { collectTerminalRunIds } from './board-state';
+import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
 
 const QUICK_PRESETS: { id: AssistantPreset; label: string; desc: string; prompt: string }[] = [
@@ -351,7 +352,7 @@ export function ProjectAssistantPanel({
     <aside ref={panelRef} className="assistant-panel" aria-label="项目助手">
       <div className="assistant-head">
         <div className="assistant-head-left">
-          <Sparkles size={15} className="assistant-sparkle" />
+          <SquareTerminal size={15} className="assistant-sparkle" />
           <span>项目助手</span>
         </div>
         <div className="assistant-head-right">
@@ -460,10 +461,10 @@ export function ProjectAssistantPanel({
                               <span>{run.agentName}</span>
                               <span className="driver-badge xs">{driverLabels[run.driver]}</span>
                             </div>
-                            <p className="msg-ai-reply">
-                              {stream.text}
+                            <div className="msg-ai-reply">
+                              <MarkdownContent content={stream.text} compact />
                               {stream.stage === 'streaming' && <span className="stream-cursor" aria-hidden="true" />}
-                            </p>
+                            </div>
                           </div>
                         )}
                         <div className="msg-running">
@@ -494,7 +495,11 @@ export function ProjectAssistantPanel({
                       <span>{run.agentName}</span>
                       <span className="driver-badge xs">{driverLabels[run.driver]}</span>
                     </div>
-                    {run.result.reply && <p className="msg-ai-reply">{run.result.reply}</p>}
+                    {run.result.reply && (
+                      <div className="msg-ai-reply">
+                        <MarkdownContent content={run.result.reply} compact />
+                      </div>
+                    )}
 
                     {run.result.cardRefs.length > 0 && (
                       <div className="card-ref-list">

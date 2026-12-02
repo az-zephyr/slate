@@ -1,4 +1,5 @@
 import type {
+  ActorResponseStatus,
   CardDetail,
   CardEvent,
   CardOutput,
@@ -8,9 +9,12 @@ import type {
   ChecklistItem,
   DriverType,
   EventTargetResponse,
+  ParticipantOutcome,
 } from '@slate/contracts';
 import type { RequestActor } from '../../auth/context.js';
+import { config } from '../../config.js';
 import { type Pool, transaction } from '../../db/pool.js';
+import { fetchAttachmentsByEventIds, fetchCardAttachments } from '../attachments.js';
 import {
   assertAgentProjectAccess,
   buildCardSummaries,
@@ -61,8 +65,9 @@ export async function listCards(
     conditions.push(`EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value = ${push(filters.tag.trim())})`);
   }
   if (filters.agentId) {
+    const p = push(filters.agentId);
     conditions.push(
-      `EXISTS(SELECT 1 FROM card_participants cp WHERE cp.card_id = c.id AND cp.agent_id = ${push(filters.agentId)})`,
+      `(c.default_agent_id = ${p} OR EXISTS(SELECT 1 FROM card_participants cp WHERE cp.card_id = c.id AND cp.agent_id = ${p}))`,
     );
   }
 
@@ -80,7 +85,12 @@ export async function listCards(
   );
 }
 
-export async function getCardDetail(pool: Pool, actor: RequestActor, cardId: string): Promise<CardDetail> {
+export async function getCardDetail(
+  pool: Pool,
+  actor: RequestActor,
+  cardId: string,
+  uploadsRoot = config.uploadsDir,
+): Promise<CardDetail> {
   return transaction(
     pool,
     async client => {
@@ -135,27 +145,56 @@ export async function getCardDetail(pool: Pool, actor: RequestActor, cardId: str
         ).rows;
         const agentById = new Map(agentRows.map(a => [a.id, a]));
 
-        const activeLeases = (
-          await client.query<{ agent_id: string; processing_event_id: string | null }>(
-            `SELECT agent_id, processing_event_id FROM card_participants
-         WHERE card_id = $1 AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
+        const participantStates = (
+          await client.query<{
+            agent_id: string;
+            processing_event_id: string | null;
+            processing: number;
+            last_outcome: ParticipantOutcome | null;
+            last_outcome_event_id: string | null;
+            last_outcome_summary: string | null;
+          }>(
+            `SELECT agent_id, processing_event_id, last_outcome, last_outcome_event_id, last_outcome_summary,
+                    (processing_until IS NOT NULL AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')) AS processing
+             FROM card_participants
+             WHERE card_id = $1`,
             [cardId],
           )
         ).rows;
-        const leaseByAgent = new Map(activeLeases.map(l => [l.agent_id, l.processing_event_id]));
+        const stateByAgent = new Map(participantStates.map(p => [p.agent_id, p]));
 
         for (const { ev, seq, targets } of targetedEvents) {
           const responses: EventTargetResponse[] = targets.map(agentId => {
             const info = agentById.get(agentId);
-            const leaseEventId = leaseByAgent.get(agentId);
-            const isProcessing = leaseByAgent.has(agentId) && (!leaseEventId || leaseEventId === ev.id);
+            const pState = stateByAgent.get(agentId);
+            const isProcessing =
+              Boolean(pState?.processing) && (!pState?.processing_event_id || pState.processing_event_id === ev.id);
             const lastSeq = lastAgentEventSeq.get(agentId);
             const hasResponded = lastSeq !== undefined && lastSeq > seq;
+            const matchedOutcome = pState?.last_outcome_event_id === ev.id ? pState.last_outcome : null;
+
+            let status: ActorResponseStatus;
+            let summary: string | undefined;
+            if (isProcessing) {
+              status = 'processing';
+            } else if (matchedOutcome === 'failed' || matchedOutcome === 'stopped') {
+              status = matchedOutcome;
+              summary = pState?.last_outcome_summary ?? undefined;
+            } else if (hasResponded) {
+              status = 'responded';
+            } else if (matchedOutcome === 'no_write') {
+              status = 'no_write';
+              summary = pState?.last_outcome_summary ?? undefined;
+            } else {
+              status = 'pending';
+            }
+
             return {
               agentId,
               agentName: info?.name ?? agentId.slice(0, 8),
               driver: info?.driver,
-              status: isProcessing ? 'processing' : hasResponded ? 'responded' : 'pending',
+              status,
+              ...(summary ? { summary } : {}),
             };
           });
           ev.responses = responses;
@@ -200,12 +239,22 @@ export async function getCardDetail(pool: Pool, actor: RequestActor, cardId: str
         )
       ).rows;
       const decisions = decisionRows.map(mapDecision);
+      const attachments = await fetchCardAttachments(client, cardId, uploadsRoot);
+      const commentEventIds = decoded.filter(ev => ev.type === 'comment').map(ev => ev.id);
+      if (commentEventIds.length > 0) {
+        const byEvent = await fetchAttachmentsByEventIds(client, commentEventIds, uploadsRoot);
+        for (const ev of decoded) {
+          const list = byEvent.get(ev.id);
+          if (list && list.length > 0) ev.attachments = list;
+        }
+      }
 
       return {
         ...summary!,
         body: row.body,
         checklist: JSON.parse(row.checklist) as ChecklistItem[],
         outputs: JSON.parse(row.outputs) as CardOutput[],
+        attachments,
         decisions,
         children,
         events: decoded,

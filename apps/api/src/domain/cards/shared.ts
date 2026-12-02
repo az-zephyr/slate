@@ -10,6 +10,7 @@ import type {
   ChecklistItem,
   DecisionOption,
   DriverType,
+  ParticipantOutcome,
   Priority,
 } from '@slate/contracts';
 import type { RequestActor } from '../../auth/context.js';
@@ -24,6 +25,7 @@ export interface CardRow {
   project_id: string;
   project_name: string;
   parent_id: string | null;
+  default_agent_id: string | null;
   title: string;
   body: string;
   status: CardStatus;
@@ -43,6 +45,7 @@ export interface CardRow {
 }
 
 export interface CardCounts {
+  attachmentCount: number;
   commentCount: number;
   pendingDecisionCount: number;
 }
@@ -74,6 +77,9 @@ export interface ParticipantRow {
   work_dir: string | null;
   branch: string | null;
   processing_event_id: string | null;
+  last_outcome: ParticipantOutcome | null;
+  last_outcome_event_id: string | null;
+  last_outcome_summary: string | null;
   processing: number;
   updated_at: string;
 }
@@ -138,6 +144,33 @@ export async function resolveMentionAgents(client: Client, projectId: string, me
   return agents;
 }
 
+export async function validateCardDefaultAgent(client: Client, projectId: string, agentId: string) {
+  const row = (
+    await client.query<{ id: string; name: string; project_id: string | null }>(
+      'SELECT id, name, project_id FROM agents WHERE id = $1',
+      [agentId],
+    )
+  ).rows[0];
+  if (!row) throw new HttpError(400, '指定的卡片默认 Agent 不存在');
+  if (row.project_id && row.project_id !== projectId) {
+    throw new HttpError(403, `Agent「${row.name}」不属于当前项目`);
+  }
+  return row;
+}
+
+export async function getCardDefaultAgent(client: Client, projectId: string, cardDefaultAgentId: string | null) {
+  if (!cardDefaultAgentId) return null;
+  const row = (
+    await client.query<{ id: string; name: string; driver: DriverType }>(
+      `SELECT id, name, driver
+       FROM agents
+       WHERE id = $1 AND enabled = 1 AND (project_id IS NULL OR project_id = $2)`,
+      [cardDefaultAgentId, projectId],
+    )
+  ).rows[0];
+  return row ?? null;
+}
+
 export async function getProjectDefaultAgent(client: Client, projectId: string) {
   const row = (
     await client.query<{ id: string; name: string; driver: DriverType }>(
@@ -148,6 +181,16 @@ export async function getProjectDefaultAgent(client: Client, projectId: string) 
     )
   ).rows[0];
   return row ?? null;
+}
+
+export async function getEffectiveCardDefaultAgent(
+  client: Client,
+  projectId: string,
+  cardDefaultAgentId: string | null,
+) {
+  return (
+    (await getCardDefaultAgent(client, projectId, cardDefaultAgentId)) ?? getProjectDefaultAgent(client, projectId)
+  );
 }
 
 export async function appendEvent(
@@ -227,7 +270,8 @@ export async function fetchParticipantsByCards(
     const placeholders = chunk.map((_, i) => `$${i + 1}`).join(', ');
     const { rows } = await db.query<ParticipantRow>(
       `SELECT cp.card_id, cp.agent_id, a.name AS agent_name, a.driver, cp.state, cp.activity_text,
-         cp.work_dir, cp.branch, cp.processing_event_id, cp.updated_at,
+         cp.work_dir, cp.branch, cp.processing_event_id,
+         cp.last_outcome, cp.last_outcome_event_id, cp.last_outcome_summary, cp.updated_at,
          (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')) AS processing
        FROM card_participants cp
        JOIN agents a ON a.id = cp.agent_id
@@ -246,6 +290,9 @@ export async function fetchParticipantsByCards(
         activityText: r.activity_text,
         workDir: r.work_dir,
         branch: r.branch,
+        lastOutcome: r.last_outcome ?? null,
+        lastOutcomeEventId: r.last_outcome_event_id ?? null,
+        lastOutcomeSummary: r.last_outcome_summary ?? null,
         updatedAt: iso(r.updated_at),
       });
       map.set(r.card_id, list);
@@ -258,7 +305,14 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
   const map = new Map<string, CardCounts>();
   for (const chunk of chunkUniqueIds(cardIds)) {
     const placeholders = chunk.map((_, i) => `$${i + 1}`).join(', ');
-    const [commentRows, decisionRows] = await Promise.all([
+    const [attachmentRows, commentRows, decisionRows] = await Promise.all([
+      db.query<{ card_id: string; count: number }>(
+        `SELECT card_id, COUNT(*) AS count
+         FROM card_attachments
+         WHERE card_id IN (${placeholders})
+         GROUP BY card_id`,
+        chunk,
+      ),
       db.query<{ card_id: string; count: number }>(
         `SELECT card_id, COUNT(*) AS count
          FROM card_events
@@ -275,17 +329,23 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
       ),
     ]);
 
+    for (const r of attachmentRows.rows) {
+      const existing = map.get(r.card_id);
+      const attachmentCount = Number(r.count ?? 0);
+      if (existing) existing.attachmentCount = attachmentCount;
+      else map.set(r.card_id, { attachmentCount, commentCount: 0, pendingDecisionCount: 0 });
+    }
     for (const r of commentRows.rows) {
       const existing = map.get(r.card_id);
       const commentCount = Number(r.count ?? 0);
       if (existing) existing.commentCount = commentCount;
-      else map.set(r.card_id, { commentCount, pendingDecisionCount: 0 });
+      else map.set(r.card_id, { attachmentCount: 0, commentCount, pendingDecisionCount: 0 });
     }
     for (const r of decisionRows.rows) {
       const existing = map.get(r.card_id);
       const pendingDecisionCount = Number(r.count ?? 0);
       if (existing) existing.pendingDecisionCount = pendingDecisionCount;
-      else map.set(r.card_id, { commentCount: 0, pendingDecisionCount });
+      else map.set(r.card_id, { attachmentCount: 0, commentCount: 0, pendingDecisionCount });
     }
   }
   return map;
@@ -300,6 +360,7 @@ export function toSummary(row: CardRow, participants: CardParticipant[], counts?
     projectId: row.project_id,
     projectName: row.project_name,
     parentId: row.parent_id,
+    defaultAgentId: row.default_agent_id ?? null,
     title: row.title,
     bodyPreview: bodyPreview(row.body),
     status: row.status,
@@ -308,6 +369,7 @@ export function toSummary(row: CardRow, participants: CardParticipant[], counts?
     checklistTotal: checklist.length,
     checklistDone: checklist.filter(i => i.done).length,
     outputCount: outputs.length,
+    attachmentCount: counts?.attachmentCount ?? 0,
     commentCount: counts?.commentCount ?? 0,
     pendingDecisionCount: counts?.pendingDecisionCount ?? 0,
     position: row.position,

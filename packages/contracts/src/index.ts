@@ -77,6 +77,29 @@ const httpUrlSchema = (max: number) =>
     .max(max)
     .refine(v => /^https?:\/\//i.test(v), '仅支持 http/https 链接');
 
+export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
+export const CARD_MAX_ATTACHMENTS = 20;
+export const COMMENT_MAX_ATTACHMENTS = 10;
+
+export const attachmentKindSchema = z.enum(['image', 'file']);
+export type AttachmentKind = z.infer<typeof attachmentKindSchema>;
+
+export interface CardAttachment {
+  id: string;
+  projectId: string;
+  cardId: string | null;
+  eventId?: string | null;
+  filename: string;
+  mimeType: string;
+  kind: AttachmentKind;
+  sizeBytes: number;
+  url: string;
+  localPath: string;
+  uploadedByKind: 'human' | 'agent';
+  uploadedByName: string;
+  createdAt: string;
+}
+
 export const cardOutputInputSchema = z
   .object({
     label: shortText,
@@ -226,6 +249,7 @@ export const cardCreateSchema = z
   .object({
     projectId: z.string().uuid(),
     parentId: z.string().uuid().nullable().optional(),
+    defaultAgentId: z.string().uuid().nullable().optional(),
     title: shortText,
     body: longText.default(''),
     status: cardStatusSchema.default('todo'),
@@ -233,6 +257,7 @@ export const cardCreateSchema = z
     tags: z.array(tagSchema).max(20).default([]),
     checklist: checklistSchema.default([]),
     mentions: z.array(z.string().uuid()).max(10).default([]),
+    attachmentIds: z.array(z.string().uuid()).max(CARD_MAX_ATTACHMENTS).default([]),
     skipDefaultAgent: z.boolean().default(false),
   })
   .strict();
@@ -246,6 +271,7 @@ export const cardUpdateSchema = z
     tags: z.array(tagSchema).max(20).optional(),
     checklist: checklistSchema.optional(),
     parentId: z.string().uuid().nullable().optional(),
+    defaultAgentId: z.string().uuid().nullable().optional(),
     position: z.number().int().min(0).optional(),
     summary: optionalShortText.optional(),
   })
@@ -263,13 +289,18 @@ export type CardStatusChangeInput = z.infer<typeof cardStatusChangeSchema>;
 
 export const commentCreateSchema = z
   .object({
-    text: z.string().trim().min(1).max(20000),
+    text: z.string().trim().max(20000).default(''),
     mentions: z.array(z.string().uuid()).max(10).default([]),
+    attachmentIds: z.array(z.string().uuid()).max(COMMENT_MAX_ATTACHMENTS).default([]),
     replyTo: z.string().uuid().optional(),
     relatesTo: z.string().uuid().optional(),
   })
-  .strict();
+  .strict()
+  .refine(v => v.text.length > 0 || v.attachmentIds.length > 0, '请输入评论内容或添加附件');
 export type CommentCreateInput = z.infer<typeof commentCreateSchema>;
+
+export const participantOutcomeSchema = z.enum(['completed', 'no_write', 'failed', 'stopped']);
+export type ParticipantOutcome = z.infer<typeof participantOutcomeSchema>;
 
 export const processingReportSchema = z
   .object({
@@ -281,6 +312,15 @@ export const processingReportSchema = z
   .strict();
 export type ProcessingReportInput = z.infer<typeof processingReportSchema>;
 
+export const processingClearSchema = z
+  .object({
+    eventId: z.string().uuid().optional(),
+    outcome: participantOutcomeSchema.optional(),
+    summary: z.string().trim().max(300).optional(),
+  })
+  .strict();
+export type ProcessingClearInput = z.infer<typeof processingClearSchema>;
+
 export interface CardParticipant {
   agentId: string;
   agentName: string;
@@ -290,6 +330,9 @@ export interface CardParticipant {
   activityText: string;
   workDir: string | null;
   branch: string | null;
+  lastOutcome: ParticipantOutcome | null;
+  lastOutcomeEventId: string | null;
+  lastOutcomeSummary: string | null;
   updatedAt: string;
 }
 
@@ -298,6 +341,7 @@ export interface CardSummary {
   projectId: string;
   projectName: string;
   parentId: string | null;
+  defaultAgentId: string | null;
   title: string;
   bodyPreview: string;
   status: CardStatus;
@@ -306,6 +350,7 @@ export interface CardSummary {
   checklistTotal: number;
   checklistDone: number;
   outputCount: number;
+  attachmentCount: number;
   commentCount: number;
   pendingDecisionCount: number;
   position: number;
@@ -392,13 +437,14 @@ export type CardEventType =
   | 'revision_reverted'
   | 'agent_stop_requested';
 
-export type ActorResponseStatus = 'pending' | 'processing' | 'responded';
+export type ActorResponseStatus = 'pending' | 'processing' | 'responded' | 'no_write' | 'failed' | 'stopped';
 
 export interface EventTargetResponse {
   agentId: string;
   agentName: string;
   driver?: DriverType;
   status: ActorResponseStatus;
+  summary?: string;
 }
 
 export interface CardEvent {
@@ -411,6 +457,7 @@ export interface CardEvent {
   actorId: string;
   actorName: string;
   data: Record<string, unknown>;
+  attachments?: CardAttachment[];
   responses?: EventTargetResponse[];
   createdAt: string;
 }
@@ -419,6 +466,7 @@ export interface CardDetail extends CardSummary {
   body: string;
   checklist: ChecklistItem[];
   outputs: CardOutput[];
+  attachments: CardAttachment[];
   decisions: CardDecision[];
   children: CardSummary[];
   events: CardEvent[];
@@ -581,6 +629,7 @@ export const assistantRunCreateSchema = z
     threadId: z.string().uuid().optional(),
     preset: assistantPresetSchema.optional(),
     options: assistantRunOptionsSchema.optional(),
+    attachmentIds: z.array(z.string().uuid()).max(CARD_MAX_ATTACHMENTS).default([]),
   })
   .strict();
 export type AssistantRunCreateInput = z.infer<typeof assistantRunCreateSchema>;
@@ -633,6 +682,7 @@ export interface ProjectAssistantRun {
   preset: AssistantPreset | null;
   prompt: string;
   options: AssistantRunOptions;
+  attachmentIds: string[];
   status: AssistantRunStatus;
   activityText: string;
   sessionId: string | null;
@@ -648,6 +698,7 @@ export interface ClaimedAssistantRunPayload {
   project: Project;
   cards: CardSummary[];
   agents: Pick<AgentInfo, 'id' | 'name' | 'driver' | 'online' | 'enabled'>[];
+  attachments: CardAttachment[];
 }
 
 export interface AssistantProposalApplyResult {

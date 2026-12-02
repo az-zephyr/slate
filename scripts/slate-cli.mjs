@@ -22,7 +22,7 @@ export function createSlateCommand(request, defaults) {
       return request(`/cards?${qs.toString()}`);
     }
 
-    if (command === 'read') {
+    if (command === 'read' || command === 'show') {
       const cardId = argv[0] ?? defaults.cardId;
       if (!cardId) throw new Error('请提供 cardId');
       return request(`/cards/${cardId}`);
@@ -125,7 +125,7 @@ export function createSlateCommand(request, defaults) {
     }
 
     throw new Error(
-      `未知 slate 子命令：${command}。可用命令：list, read, events, create, update, status, comment, output, ask`,
+      `未知 slate 子命令：${command}。可用命令：list, read, show, events, create, update, status, comment, output, ask`,
     );
   };
 }
@@ -159,7 +159,7 @@ export async function main(
   try {
     const [command, ...rest] = argv;
     if (!command || command === '--help' || command === '-h') {
-      stdout.write('用法：slate <list|read|events|create|update|status|comment|output|ask> [args] < json\n');
+      stdout.write('用法：slate <list|read|show|events|create|update|status|comment|output|ask> [args] < json\n');
       return 0;
     }
 

@@ -18,6 +18,7 @@ import {
   cardUpdateSchema,
   checklistSchema,
   commentCreateSchema,
+  processingClearSchema,
   processingReportSchema,
   projectCreateSchema,
   projectUpdateSchema,
@@ -351,4 +352,68 @@ test('project, agent, comment, status, and processing schemas enforce strict con
     assert.equal(okProc.data.activityText, '');
   }
   assert.equal(processingReportSchema.safeParse({ eventId: 'bad-id' }).success, false);
+
+  assert.equal(processingClearSchema.safeParse({}).success, true);
+  assert.equal(
+    processingClearSchema.safeParse({ eventId: VALID_UUID_1, outcome: 'no_write', summary: '未写入卡片' }).success,
+    true,
+  );
+  assert.equal(processingClearSchema.safeParse({ outcome: 'invalid-outcome' }).success, false);
+});
+
+test('cardCreateSchema and assistantRunCreateSchema validate attachmentIds UUIDs and 20-item limit', () => {
+  const validCard = cardCreateSchema.safeParse({
+    projectId: VALID_UUID_1,
+    title: '带附件的任务',
+    attachmentIds: [VALID_UUID_1, VALID_UUID_2],
+  });
+  assert.equal(validCard.success, true);
+  if (validCard.success) {
+    assert.deepEqual(validCard.data.attachmentIds, [VALID_UUID_1, VALID_UUID_2]);
+  }
+
+  const badCardAttachment = cardCreateSchema.safeParse({
+    projectId: VALID_UUID_1,
+    title: '非法附件 ID',
+    attachmentIds: ['not-a-uuid'],
+  });
+  assert.equal(badCardAttachment.success, false);
+
+  const tooManyAttachments = Array.from(
+    { length: 21 },
+    (_, i) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+  );
+  assert.equal(
+    cardCreateSchema.safeParse({ projectId: VALID_UUID_1, title: '超出上限', attachmentIds: tooManyAttachments })
+      .success,
+    false,
+  );
+  assert.equal(
+    assistantRunCreateSchema.safeParse({
+      projectId: VALID_UUID_1,
+      agentId: VALID_UUID_2,
+      kind: 'card_draft',
+      prompt: '按截图建卡',
+      attachmentIds: tooManyAttachments,
+    }).success,
+    false,
+  );
+  assert.equal(
+    assistantRunCreateSchema.safeParse({
+      projectId: VALID_UUID_1,
+      agentId: VALID_UUID_2,
+      kind: 'card_draft',
+      prompt: '按截图建卡',
+      attachmentIds: [VALID_UUID_1],
+    }).success,
+    true,
+  );
+
+  // Comment attachments: allow image-only comment, reject blank text without attachments, cap at 10
+  assert.equal(commentCreateSchema.safeParse({ text: '', attachmentIds: [VALID_UUID_1] }).success, true);
+  assert.equal(commentCreateSchema.safeParse({ text: '   ', attachmentIds: [] }).success, false);
+  assert.equal(
+    commentCreateSchema.safeParse({ text: '贴图', attachmentIds: tooManyAttachments.slice(0, 11) }).success,
+    false,
+  );
 });

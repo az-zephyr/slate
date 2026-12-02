@@ -12,19 +12,22 @@ import type {
   StatusChangeResult,
 } from '@slate/contracts';
 import type { RequestActor } from '../auth/context.js';
+import { config } from '../config.js';
 import { type Client, type Pool, transaction } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
+import { bindAttachmentsToCard, collectStoragePathsForCard, unlinkStoragePaths } from './attachments.js';
 import { getCardDetail } from './cards/queries.js';
 import {
   appendEvent,
   assertAgentProjectAccess,
   buildCardSummary,
   type EventRow,
-  getProjectDefaultAgent,
+  getEffectiveCardDefaultAgent,
   iso,
   readCardRow,
   resolveMentionAgents,
   touchParticipant,
+  validateCardDefaultAgent,
 } from './cards/shared.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
@@ -38,6 +41,7 @@ export async function createCard(
   actor: RequestActor,
   input: CardCreateInput,
   publish?: PublishNotification,
+  uploadsRoot = config.uploadsDir,
 ): Promise<CardDetail> {
   assertAgentProjectAccess(actor, input.projectId);
   if (actor.kind === 'agent' && input.status === 'done') {
@@ -56,6 +60,10 @@ export async function createCard(
       if (!parent) throw new HttpError(404, '父卡片不存在');
       if (parent.project_id !== input.projectId) throw new HttpError(400, '父卡片必须属于同一项目');
     }
+    const cardDefaultAgentId = input.defaultAgentId ?? null;
+    if (cardDefaultAgentId) {
+      await validateCardDefaultAgent(client, input.projectId, cardDefaultAgentId);
+    }
 
     const posRow = (
       await client.query<{ next_pos: number }>(
@@ -66,12 +74,13 @@ export async function createCard(
 
     const completedAt = input.status === 'done' ? new Date() : null;
     await client.query(
-      `INSERT INTO cards(id, project_id, parent_id, title, body, status, priority, tags, checklist, outputs, position, created_by_kind, created_by_id, created_by_name, completed_at)
-       VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, $12, $13, $14)`,
+      `INSERT INTO cards(id, project_id, parent_id, default_agent_id, title, body, status, priority, tags, checklist, outputs, position, created_by_kind, created_by_id, created_by_name, completed_at)
+       VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '[]', $11, $12, $13, $14, $15)`,
       [
         cardId,
         input.projectId,
         input.parentId ?? null,
+        cardDefaultAgentId,
         input.title,
         input.body,
         input.status,
@@ -86,6 +95,10 @@ export async function createCard(
       ],
     );
 
+    if (input.attachmentIds.length > 0) {
+      await bindAttachmentsToCard(client, input.projectId, cardId, input.attachmentIds);
+    }
+
     let mentionAgents: Array<{ id: string; name: string; driver: DriverType }> = [];
     let targetActorIds: string[] = [];
     let routingReason: RoutingReason = 'none';
@@ -95,8 +108,8 @@ export async function createCard(
       if (mentionAgents.length > 0) {
         targetActorIds = mentionAgents.map(a => a.id);
         routingReason = 'mention';
-      } else if (!input.skipDefaultAgent) {
-        const defaultAgent = await getProjectDefaultAgent(client, input.projectId);
+      } else if (input.status === 'doing' && !input.skipDefaultAgent) {
+        const defaultAgent = await getEffectiveCardDefaultAgent(client, input.projectId, cardDefaultAgentId);
         if (defaultAgent) {
           targetActorIds = [defaultAgent.id];
           routingReason = 'default_agent';
@@ -115,6 +128,7 @@ export async function createCard(
       {
         title: input.title,
         status: input.status,
+        defaultAgentId: cardDefaultAgentId,
         mentions: mentionAgents.map(a => a.id),
         mentionNames: mentionAgents.map(a => a.name),
         targetActorIds,
@@ -124,7 +138,7 @@ export async function createCard(
     );
   });
 
-  return getCardDetail(pool, actor, cardId);
+  return getCardDetail(pool, actor, cardId, uploadsRoot);
 }
 
 function summarizeChanges(
@@ -136,6 +150,7 @@ function summarizeChanges(
     tags: string[];
     checklist: ChecklistItem[];
     parentId: string | null;
+    defaultAgentId: string | null;
   },
   after: {
     title: string;
@@ -144,8 +159,10 @@ function summarizeChanges(
     tags: string[];
     checklist: ChecklistItem[];
     parentId: string | null;
+    defaultAgentId: string | null;
   },
   customSummary?: string,
+  nextDefaultAgentName?: string | null,
 ) {
   if (customSummary?.trim()) return customSummary.trim();
   const parts: string[] = [];
@@ -194,6 +211,13 @@ function summarizeChanges(
   if (changedFields.includes('parentId')) {
     parts.push(after.parentId ? '关联了父卡片' : '取消了父卡片关联');
   }
+  if (changedFields.includes('defaultAgentId')) {
+    parts.push(
+      after.defaultAgentId
+        ? `将卡片默认 Agent 设为「${nextDefaultAgentName ?? after.defaultAgentId.slice(0, 8)}」`
+        : '将卡片默认 Agent 改为跟随项目默认',
+    );
+  }
   return parts.join('；') || '更新了卡片';
 }
 
@@ -227,6 +251,7 @@ export async function updateCard(
   cardId: string,
   input: CardUpdateInput,
   publish?: PublishNotification,
+  uploadsRoot = config.uploadsDir,
 ): Promise<CardDetail> {
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
@@ -239,6 +264,7 @@ export async function updateCard(
       tags: JSON.parse(current.tags) as string[],
       checklist: JSON.parse(current.checklist) as ChecklistItem[],
       parentId: current.parent_id,
+      defaultAgentId: current.default_agent_id ?? null,
     };
 
     const nextTitle = input.title ?? beforeSnapshot.title;
@@ -247,11 +273,18 @@ export async function updateCard(
     const nextTags = input.tags !== undefined ? [...new Set(input.tags)] : beforeSnapshot.tags;
     const nextChecklist = input.checklist !== undefined ? input.checklist : beforeSnapshot.checklist;
     const nextParentId = input.parentId !== undefined ? input.parentId : beforeSnapshot.parentId;
+    const nextDefaultAgentId =
+      input.defaultAgentId !== undefined ? input.defaultAgentId : beforeSnapshot.defaultAgentId;
     const nextPosition = input.position ?? current.position;
 
     if (nextParentId === cardId) throw new HttpError(400, '不能将卡片设为自己的父卡片');
     if (nextParentId && nextParentId !== beforeSnapshot.parentId) {
       await assertValidParentCard(client, cardId, current.project_id, nextParentId);
+    }
+    let nextDefaultAgentName: string | null = null;
+    if (nextDefaultAgentId && nextDefaultAgentId !== beforeSnapshot.defaultAgentId) {
+      const validated = await validateCardDefaultAgent(client, current.project_id, nextDefaultAgentId);
+      nextDefaultAgentName = validated.name;
     }
 
     const afterSnapshot = {
@@ -261,6 +294,7 @@ export async function updateCard(
       tags: nextTags,
       checklist: nextChecklist,
       parentId: nextParentId,
+      defaultAgentId: nextDefaultAgentId,
     };
 
     const changedFields: string[] = [];
@@ -271,6 +305,7 @@ export async function updateCard(
     if (JSON.stringify(afterSnapshot.checklist) !== JSON.stringify(beforeSnapshot.checklist))
       changedFields.push('checklist');
     if (afterSnapshot.parentId !== beforeSnapshot.parentId) changedFields.push('parentId');
+    if (afterSnapshot.defaultAgentId !== beforeSnapshot.defaultAgentId) changedFields.push('defaultAgentId');
 
     const positionChanged = nextPosition !== current.position;
     if (changedFields.length === 0 && !positionChanged) {
@@ -280,8 +315,8 @@ export async function updateCard(
     const nextVersion = changedFields.length > 0 ? current.version + 1 : current.version;
     await client.query(
       `UPDATE cards SET
-         title = $2, body = $3, priority = $4, tags = $5, checklist = $6, parent_id = $7, position = $8,
-         version = $9, updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+         title = $2, body = $3, priority = $4, tags = $5, checklist = $6, parent_id = $7, default_agent_id = $8, position = $9,
+         version = $10, updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
        WHERE id = $1`,
       [
         cardId,
@@ -291,6 +326,7 @@ export async function updateCard(
         JSON.stringify(nextTags),
         JSON.stringify(nextChecklist),
         nextParentId,
+        nextDefaultAgentId,
         nextPosition,
         nextVersion,
       ],
@@ -298,7 +334,13 @@ export async function updateCard(
 
     if (changedFields.length > 0) {
       const revisionId = randomUUID();
-      const summary = summarizeChanges(changedFields, beforeSnapshot, afterSnapshot, input.summary);
+      const summary = summarizeChanges(
+        changedFields,
+        beforeSnapshot,
+        afterSnapshot,
+        input.summary,
+        nextDefaultAgentName,
+      );
       await client.query(
         `INSERT INTO card_revisions(id, card_id, version, actor_kind, actor_id, actor_name, summary, before_snapshot, after_snapshot)
          VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
@@ -334,7 +376,7 @@ export async function updateCard(
     }
   });
 
-  return getCardDetail(pool, actor, cardId);
+  return getCardDetail(pool, actor, cardId, uploadsRoot);
 }
 
 export async function changeCardStatus(
@@ -426,6 +468,19 @@ export async function changeCardStatus(
     }
 
     if (statusChanged) {
+      let targetActorIds: string[] = [];
+      let routingReason: RoutingReason = 'none';
+      if (actor.kind === 'human' && current.status === 'todo' && input.status === 'doing') {
+        const effectiveAgent = await getEffectiveCardDefaultAgent(
+          client,
+          current.project_id,
+          current.default_agent_id ?? null,
+        );
+        if (effectiveAgent) {
+          targetActorIds = [effectiveAgent.id];
+          routingReason = 'default_agent';
+        }
+      }
       await appendEvent(
         client,
         current.project_id,
@@ -436,11 +491,58 @@ export async function changeCardStatus(
           fromStatus: current.status,
           toStatus: input.status,
           ...(input.note?.trim() ? { note: input.note.trim() } : {}),
-          targetActorIds: [],
-          routingReason: 'none',
+          targetActorIds,
+          routingReason,
         },
         publish,
       );
+
+      // Moving a card back to todo by human automatically stops any running agent on this card.
+      if (actor.kind === 'human' && input.status === 'todo') {
+        const runningAgents = (
+          await client.query<{ agent_id: string; agent_name: string }>(
+            `SELECT cp.agent_id, a.name AS agent_name
+             FROM card_participants cp
+             JOIN agents a ON a.id = cp.agent_id
+             WHERE cp.card_id = $1
+               AND (cp.state = 'running' OR (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+            [cardId],
+          )
+        ).rows;
+        for (const running of runningAgents) {
+          await client.query(
+            `UPDATE card_participants
+             SET state = 'paused',
+                 activity_text = '卡片已移回待办，已自动停止',
+                 processing_event_id = NULL,
+                 processing_until = NULL,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+             WHERE card_id = $1 AND agent_id = $2`,
+            [cardId, running.agent_id],
+          );
+          await appendEvent(
+            client,
+            current.project_id,
+            cardId,
+            actor,
+            'agent_stop_requested',
+            {
+              agentId: running.agent_id,
+              agentName: running.agent_name,
+              targetActorIds: [running.agent_id],
+              routingReason: 'stop',
+              reason: 'moved_to_todo',
+            },
+            publish,
+          );
+          notifyAfterCommit(client, publish, {
+            type: 'command',
+            command: 'stop-agent',
+            agentId: running.agent_id,
+            cardId,
+          });
+        }
+      }
     } else {
       notifyAfterCommit(client, publish, {
         type: 'board_updated',
@@ -477,9 +579,16 @@ export async function archiveCard(pool: Pool, cardId: string, archived: boolean,
   return { ok: true as const };
 }
 
-export async function deleteCard(pool: Pool, cardId: string, publish?: PublishNotification) {
+export async function deleteCard(
+  pool: Pool,
+  cardId: string,
+  publish?: PublishNotification,
+  uploadsRoot = config.uploadsDir,
+) {
+  let attachmentPaths: string[] = [];
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
+    attachmentPaths = await collectStoragePathsForCard(client, cardId);
     await client.query('DELETE FROM cards WHERE id = $1', [cardId]);
     notifyAfterCommit(client, publish, {
       type: 'board_updated',
@@ -488,5 +597,8 @@ export async function deleteCard(pool: Pool, cardId: string, publish?: PublishNo
       reason: 'deleted',
     });
   });
+  if (attachmentPaths.length > 0) {
+    await unlinkStoragePaths(uploadsRoot, attachmentPaths);
+  }
   return { ok: true as const };
 }

@@ -386,14 +386,14 @@ export function App() {
     setCreateCardOpen(true);
   }
 
-  async function handleCardsCreated(createdList: { id: string; mentions: string[] }[]) {
+  async function handleCardsCreated(createdList: { id: string; defaultAgentId: string | null }[]) {
     setCreateCardOpen(false);
     await loadAll();
     const activeSearch = debouncedSearch || search.trim();
     const hasFilter = Boolean(activeSearch || filterAgentId);
     if (hasFilter) {
       const hiddenLikely =
-        Boolean(activeSearch) || createdList.some(c => filterAgentId && !c.mentions.includes(filterAgentId));
+        Boolean(activeSearch) || createdList.some(c => filterAgentId && c.defaultAgentId !== filterAgentId);
       if (hiddenLikely) {
         showToast({
           message: `已创建 ${createdList.length} 张卡片（可能被当前筛选隐藏）`,
@@ -411,12 +411,11 @@ export function App() {
   }
 
   const handleQuickCardCreated = useCallback(
-    async ({ title, wakeDefault, defaultAgentId }: QuickCardCreatedInfo) => {
+    async ({ title }: QuickCardCreatedInfo) => {
       await loadAll();
       const trimmedSearch = debouncedSearch.toLowerCase();
       const hiddenBySearch = Boolean(trimmedSearch) && !title.toLowerCase().includes(trimmedSearch);
-      const hiddenByAgent =
-        Boolean(filterAgentId) && (!wakeDefault || !defaultAgentId || filterAgentId !== defaultAgentId);
+      const hiddenByAgent = Boolean(filterAgentId);
       if (hiddenBySearch || hiddenByAgent) {
         showToast({
           message: '已创建卡片（可能被当前筛选隐藏）',
@@ -471,16 +470,33 @@ export function App() {
 
   const moveCard = useCallback(
     async (cardId: string, status: CardStatus) => {
+      const targetCard = cards.find(c => c.id === cardId);
+      const startingFromTodo = targetCard?.status === 'todo' && status === 'doing';
+      const stoppingToTodo =
+        Boolean(targetCard) &&
+        targetCard!.status !== 'todo' &&
+        status === 'todo' &&
+        targetCard!.participants.some(p => p.processing || p.state === 'running');
+      const effectiveAgentId = targetCard?.defaultAgentId ?? currentProject?.defaultAgentId ?? null;
+      const effectiveAgent = effectiveAgentId ? (agents.find(a => a.id === effectiveAgentId) ?? null) : null;
+
       setCards(prev => prev.map(c => (c.id === cardId ? { ...c, status } : c)));
       try {
         await api(`/cards/${cardId}/status`, { method: 'POST', body: JSON.stringify({ status }) });
         await loadAll();
+        if (startingFromTodo) {
+          showToast({
+            message: effectiveAgent ? `已开始执行，正在唤醒 ${effectiveAgent.name}` : '已移入进行中',
+          });
+        } else if (stoppingToTodo) {
+          showToast({ message: '已移回待办，并自动停止正在执行的 Agent' });
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : '移动卡片失败');
         await loadAll();
       }
     },
-    [loadAll],
+    [cards, currentProject?.defaultAgentId, agents, loadAll, showToast],
   );
 
   const cardsByColumn = useMemo(() => {
@@ -640,6 +656,7 @@ export function App() {
             hasActiveFilter={Boolean(debouncedSearch || filterAgentId)}
             selectedCardId={selectedCardId}
             currentProject={currentProject}
+            agents={agents}
             defaultAgent={defaultAgent}
             onOpenCard={openCard}
             onMoveCard={moveCard}

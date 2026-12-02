@@ -3,6 +3,7 @@ import { open, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { CardDetail, CardOutput, CardOutputInput, OutputPreview } from '@slate/contracts';
 import type { RequestActor } from '../../auth/context.js';
+import { config } from '../../config.js';
 import { type Pool, transaction } from '../../db/pool.js';
 import { HttpError } from '../../http/errors.js';
 import type { PublishNotification } from '../notifications.js';
@@ -35,6 +36,7 @@ export async function addCardOutput(
   cardId: string,
   input: CardOutputInput,
   publish?: PublishNotification,
+  uploadsRoot = config.uploadsDir,
 ): Promise<{ output: CardOutput; card: CardDetail }> {
   const output: CardOutput = {
     id: randomUUID(),
@@ -62,7 +64,7 @@ export async function addCardOutput(
     await appendEvent(client, current.project_id, cardId, actor, 'output_added', { output }, publish);
   });
 
-  return { output, card: await getCardDetail(pool, actor, cardId) };
+  return { output, card: await getCardDetail(pool, actor, cardId, uploadsRoot) };
 }
 
 export async function previewOutputFile(

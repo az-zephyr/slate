@@ -3,12 +3,16 @@ import type {
   CommentCreateInput,
   DriverType,
   EventPage,
+  ParticipantOutcome,
+  ProcessingClearInput,
   ProcessingReportInput,
   RoutingReason,
 } from '@slate/contracts';
 import type { RequestActor } from '../../auth/context.js';
+import { config } from '../../config.js';
 import { type Pool, transaction } from '../../db/pool.js';
 import { HttpError } from '../../http/errors.js';
+import { bindAttachmentsToComment, fetchAttachmentsByEventIds, validateCommentAttachments } from '../attachments.js';
 import { notifyAfterCommit, type PublishNotification } from '../notifications.js';
 import {
   appendEvent,
@@ -16,6 +20,7 @@ import {
   bodyPreview,
   decodeEvent,
   type EventRow,
+  getCardDefaultAgent,
   getProjectDefaultAgent,
   readCardRow,
   resolveMentionAgents,
@@ -28,10 +33,13 @@ export async function addComment(
   cardId: string,
   input: CommentCreateInput,
   publish?: PublishNotification,
+  uploadsRoot = config.uploadsDir,
 ): Promise<CardEvent> {
   return transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
     assertAgentProjectAccess(actor, current.project_id);
+
+    const uniqueAttachmentIds = await validateCommentAttachments(client, current.project_id, input.attachmentIds ?? []);
 
     let replyEvent: { id: string; actor_kind: 'human' | 'agent'; actor_id: string } | undefined;
     if (input.replyTo) {
@@ -73,33 +81,43 @@ export async function addComment(
           routingReason = 'reply';
         }
       } else {
-        const participants = (
-          await client.query<{ agent_id: string }>(
-            `SELECT cp.agent_id FROM card_participants cp JOIN agents a ON a.id = cp.agent_id
-           WHERE cp.card_id = $1 AND a.enabled = 1 AND (a.project_id IS NULL OR a.project_id = $2)`,
-            [cardId, current.project_id],
-          )
-        ).rows;
-        if (participants.length === 1) {
-          targetActorIds = [participants[0]!.agent_id];
-          routingReason = 'sole_participant';
-        } else if (participants.length === 0) {
-          const defaultAgent = await getProjectDefaultAgent(client, current.project_id);
-          if (defaultAgent) {
-            targetActorIds = [defaultAgent.id];
-            routingReason = 'default_agent';
+        const cardDefaultAgent = await getCardDefaultAgent(
+          client,
+          current.project_id,
+          current.default_agent_id ?? null,
+        );
+        if (cardDefaultAgent) {
+          targetActorIds = [cardDefaultAgent.id];
+          routingReason = 'default_agent';
+        } else {
+          const participants = (
+            await client.query<{ agent_id: string }>(
+              `SELECT cp.agent_id FROM card_participants cp JOIN agents a ON a.id = cp.agent_id
+             WHERE cp.card_id = $1 AND a.enabled = 1 AND (a.project_id IS NULL OR a.project_id = $2)`,
+              [cardId, current.project_id],
+            )
+          ).rows;
+          if (participants.length === 1) {
+            targetActorIds = [participants[0]!.agent_id];
+            routingReason = 'sole_participant';
+          } else {
+            const projectDefaultAgent = await getProjectDefaultAgent(client, current.project_id);
+            if (projectDefaultAgent) {
+              targetActorIds = [projectDefaultAgent.id];
+              routingReason = 'default_agent';
+            }
           }
         }
       }
     } else {
-      await touchParticipant(client, cardId, actor.id, undefined, bodyPreview(input.text));
+      await touchParticipant(client, cardId, actor.id, undefined, bodyPreview(input.text || '添加了附件评论'));
     }
 
     await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
       cardId,
     ]);
 
-    return appendEvent(
+    const event = await appendEvent(
       client,
       current.project_id,
       cardId,
@@ -111,11 +129,25 @@ export async function addComment(
         mentionNames: mentionAgents.map(a => a.name),
         targetActorIds,
         routingReason,
+        ...(uniqueAttachmentIds.length > 0 ? { attachmentIds: uniqueAttachmentIds } : {}),
         ...(input.replyTo ? { replyTo: input.replyTo } : {}),
         ...(input.relatesTo ? { relatesTo: input.relatesTo } : {}),
       },
       publish,
     );
+
+    if (uniqueAttachmentIds.length > 0) {
+      event.attachments = await bindAttachmentsToComment(
+        client,
+        current.project_id,
+        cardId,
+        event.id,
+        uniqueAttachmentIds,
+        uploadsRoot,
+      );
+    }
+
+    return event;
   });
 }
 
@@ -199,21 +231,74 @@ export async function clearProcessing(
   pool: Pool,
   actor: Extract<RequestActor, { kind: 'agent' }>,
   cardId: string,
+  input?: ProcessingClearInput,
   publish?: PublishNotification,
 ) {
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
     assertAgentProjectAccess(actor, current.project_id);
-    await client.query(
-      `UPDATE card_participants
-       SET state = CASE WHEN state = 'paused' THEN 'paused' ELSE 'idle' END,
-           activity_text = CASE WHEN state = 'paused' THEN activity_text ELSE '' END,
-           processing_event_id = NULL,
-           processing_until = NULL,
-           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
-       WHERE card_id = $1 AND agent_id = $2`,
-      [cardId, actor.id],
-    );
+
+    const existing = (
+      await client.query<{
+        state: 'idle' | 'running' | 'paused';
+        processing_event_id: string | null;
+      }>(`SELECT state, processing_event_id FROM card_participants WHERE card_id = $1 AND agent_id = $2`, [
+        cardId,
+        actor.id,
+      ])
+    ).rows[0];
+
+    const resolvedEventId = input?.eventId ?? existing?.processing_event_id ?? null;
+    let resolvedOutcome: ParticipantOutcome | null = input?.outcome ?? null;
+    let resolvedSummary: string | null = input?.summary?.trim() || null;
+
+    if (resolvedOutcome === 'completed' && resolvedEventId) {
+      const triggerRow = (
+        await client.query<{ server_seq: string }>(
+          `SELECT server_seq FROM card_events WHERE id = $1 AND card_id = $2`,
+          [resolvedEventId, cardId],
+        )
+      ).rows[0];
+      if (triggerRow) {
+        const agentWrite = await client.query<{ server_seq: string }>(
+          `SELECT server_seq FROM card_events
+           WHERE card_id = $1 AND actor_kind = 'agent' AND actor_id = $2 AND server_seq > $3
+           LIMIT 1`,
+          [cardId, actor.id, triggerRow.server_seq],
+        );
+        if (agentWrite.rowCount === 0) {
+          resolvedOutcome = 'no_write';
+          resolvedSummary = resolvedSummary ?? '本轮执行已结束，但未向卡片写入任何更新';
+        }
+      }
+    }
+
+    if (resolvedOutcome !== null) {
+      await client.query(
+        `UPDATE card_participants
+         SET state = CASE WHEN state = 'paused' THEN 'paused' ELSE 'idle' END,
+             activity_text = CASE WHEN state = 'paused' THEN activity_text ELSE '' END,
+             processing_event_id = NULL,
+             processing_until = NULL,
+             last_outcome = $3,
+             last_outcome_event_id = $4,
+             last_outcome_summary = $5,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+         WHERE card_id = $1 AND agent_id = $2`,
+        [cardId, actor.id, resolvedOutcome, resolvedEventId, resolvedSummary],
+      );
+    } else {
+      await client.query(
+        `UPDATE card_participants
+         SET state = CASE WHEN state = 'paused' THEN 'paused' ELSE 'idle' END,
+             activity_text = CASE WHEN state = 'paused' THEN activity_text ELSE '' END,
+             processing_event_id = NULL,
+             processing_until = NULL,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+         WHERE card_id = $1 AND agent_id = $2`,
+        [cardId, actor.id],
+      );
+    }
     notifyAfterCommit(client, publish, {
       type: 'board_updated',
       projectId: current.project_id,
@@ -228,6 +313,7 @@ export async function listEvents(
   pool: Pool,
   actor: RequestActor,
   options: { cursor: string; limit: number; projectId?: string; cardId?: string },
+  uploadsRoot = config.uploadsDir,
 ): Promise<EventPage> {
   const projectId = options.projectId ?? (actor.kind === 'agent' ? (actor.projectId ?? undefined) : undefined);
   if (projectId) assertAgentProjectAccess(actor, projectId);
@@ -251,6 +337,15 @@ export async function listEvents(
   ).rows.map(decodeEvent);
 
   const page = rows.slice(0, options.limit);
+  const commentEventIds = page.filter(ev => ev.type === 'comment').map(ev => ev.id);
+  if (commentEventIds.length > 0) {
+    const byEvent = await fetchAttachmentsByEventIds(pool, commentEventIds, uploadsRoot);
+    for (const ev of page) {
+      const list = byEvent.get(ev.id);
+      if (list && list.length > 0) ev.attachments = list;
+    }
+  }
+
   return {
     events: page,
     nextCursor: page.at(-1)?.serverSeq ?? options.cursor,

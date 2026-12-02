@@ -3,7 +3,15 @@ import { pathToFileURL } from 'node:url';
 import { config } from '../config.js';
 import { createPool, type Pool, transaction } from './pool.js';
 
-export const migrationNames = ['001_initial', '002_project_assistant', '003_card_decisions'] as const;
+export const migrationNames = [
+  '001_initial',
+  '002_project_assistant',
+  '003_card_decisions',
+  '004_card_default_agent',
+  '005_card_attachments',
+  '006_comment_attachments',
+  '007_participant_last_outcome',
+] as const;
 
 export async function migrate(pool: Pool) {
   const migrations = await Promise.all(

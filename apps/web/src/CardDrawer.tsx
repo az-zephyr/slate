@@ -22,6 +22,7 @@ import {
   History,
   MessageSquare,
   Pencil,
+  Play,
   Plus,
   Square,
   StopCircle,
@@ -29,9 +30,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ClipboardEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
+import { extractClipboardFiles } from './attachments-utils';
 import { ConfirmDialog } from './ConfirmDialog';
+import { type CardAttachmentsHandle, CardAttachmentsSection } from './card-drawer/CardAttachmentsSection';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
@@ -45,6 +48,7 @@ import {
   validateChildCardTitle,
   validateNewTag,
 } from './card-drawer/utils';
+import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
 
 const STATUS_DOTS: Record<CardStatus, string> = {
@@ -103,6 +107,7 @@ export function CardDrawer({
   const [auditOpen, setAuditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
+  const attachmentsRef = useRef<CardAttachmentsHandle>(null);
   const commentsRef = useRef<CardCommentsHandle>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const checklistInputRef = useRef<HTMLInputElement>(null);
@@ -208,6 +213,9 @@ export function CardDrawer({
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       e.preventDefault();
+      if (attachmentsRef.current?.dismissLightbox() || commentsRef.current?.dismissLightbox()) {
+        return;
+      }
       if (auditOpen) {
         setAuditOpen(false);
         return;
@@ -251,6 +259,13 @@ export function CardDrawer({
     () => (project?.defaultAgentId ? (agents.find(a => a.id === project.defaultAgentId) ?? null) : null),
     [project?.defaultAgentId, agents],
   );
+
+  const cardDefaultAgent = useMemo(
+    () => (card?.defaultAgentId ? (agents.find(a => a.id === card.defaultAgentId) ?? null) : null),
+    [card?.defaultAgentId, agents],
+  );
+
+  const effectiveDefaultAgent = cardDefaultAgent ?? defaultAgent;
 
   const { comments, auditEvents } = useMemo(() => {
     const commentList: CardEvent[] = [];
@@ -317,7 +332,7 @@ export function CardDrawer({
     );
   }
 
-  function submitComment(payload: { text: string; mentions: string[]; replyTo?: string }) {
+  function submitComment(payload: { text: string; mentions: string[]; attachmentIds?: string[]; replyTo?: string }) {
     return runCardMutation(
       id =>
         api(`/cards/${id}/comments`, {
@@ -515,6 +530,14 @@ export function CardDrawer({
   const checkPercent =
     card && card.checklistTotal > 0 ? Math.round((card.checklistDone / card.checklistTotal) * 100) : 0;
 
+  function handleDrawerPaste(e: ClipboardEvent<HTMLElement>) {
+    if (!card || pending) return;
+    const pastedFiles = extractClipboardFiles(e.clipboardData);
+    if (pastedFiles.length === 0) return;
+    e.preventDefault();
+    void attachmentsRef.current?.uploadFiles(pastedFiles);
+  }
+
   return (
     <div className="drawer-overlay" onClick={onClose}>
       <aside
@@ -523,6 +546,7 @@ export function CardDrawer({
         aria-modal="true"
         aria-label="任务卡片详情"
         onClick={e => e.stopPropagation()}
+        onPaste={handleDrawerPaste}
       >
         <header className="drawer-header">
           <div className="drawer-header-meta">
@@ -552,6 +576,26 @@ export function CardDrawer({
                     dotColor: PRIORITY_DOTS[p],
                   }))}
                 />
+                {projectAgents.length > 0 && (
+                  <Select
+                    aria-label="卡片默认 Agent"
+                    className="meta-select"
+                    value={card.defaultAgentId ?? ''}
+                    disabled={pending}
+                    onChange={v => void patchCard({ defaultAgentId: v || null })}
+                    options={[
+                      {
+                        value: '',
+                        label: defaultAgent ? `默认：${defaultAgent.name}（跟随项目）` : '默认：跟随项目',
+                      },
+                      ...projectAgents.map(a => ({
+                        value: a.id,
+                        label: `默认：${a.name}`,
+                        dotColor: a.online ? '#06d6a0' : '#eab308',
+                      })),
+                    ]}
+                  />
+                )}
                 <span className="muted xs">
                   v{card.version} · {card.projectName}
                 </span>
@@ -561,6 +605,19 @@ export function CardDrawer({
           <div className="drawer-header-actions">
             {card && (
               <>
+                {card.status === 'todo' && (
+                  <button
+                    type="button"
+                    className="btn primary xs has-tooltip"
+                    data-tooltip={
+                      effectiveDefaultAgent ? `移入进行中并唤醒 ${effectiveDefaultAgent.name}` : '移入进行中开始执行'
+                    }
+                    disabled={pending}
+                    onClick={() => void changeStatus('doing')}
+                  >
+                    <Play size={12} fill="currentColor" /> 执行
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn ghost xs has-tooltip"
@@ -798,44 +855,75 @@ export function CardDrawer({
                       <h3>同卡并行协作者 ({card.participants.length})</h3>
                     </div>
                     <div className="participant-list">
-                      {card.participants.map(p => (
-                        <div key={p.agentId} className={`participant-row ${p.processing ? 'is-running' : ''}`}>
-                          <div className="participant-left">
-                            <span
-                              className={
-                                p.processing ? 'pulse-dot' : `dot ${p.state === 'paused' ? 'warning' : 'muted'}`
-                              }
-                            />
-                            <strong>{p.agentName}</strong>
-                            <span className={`driver-badge ${p.driver}`}>{driverLabels[p.driver]}</span>
-                            <span className="participant-activity">
-                              {p.processing
-                                ? p.activityText || '正在执行…'
-                                : p.state === 'paused'
-                                  ? p.activityText || '已停止'
-                                  : '空闲'}
-                            </span>
-                          </div>
-                          <div className="participant-right">
-                            {p.branch && (
-                              <span className="branch-chip has-tooltip" data-tooltip={p.workDir ?? p.branch}>
-                                <GitBranch size={11} /> {p.branch}
-                              </span>
-                            )}
-                            {p.processing && (
-                              <button
-                                type="button"
-                                className="btn ghost xs danger has-tooltip tooltip-right"
-                                data-tooltip="中止该 Agent 本轮执行"
-                                disabled={pending}
-                                onClick={() => void stopAgent(p.agentId)}
+                      {card.participants.map(p => {
+                        const isFailed = !p.processing && p.lastOutcome === 'failed';
+                        const isNoWrite = !p.processing && p.lastOutcome === 'no_write';
+                        const isStopped = !p.processing && (p.state === 'paused' || p.lastOutcome === 'stopped');
+                        const rowTone = p.processing
+                          ? 'is-running'
+                          : isFailed
+                            ? 'is-failed'
+                            : isNoWrite
+                              ? 'is-no-write'
+                              : '';
+                        const dotClass = p.processing
+                          ? 'pulse-dot'
+                          : isFailed
+                            ? 'dot danger'
+                            : isNoWrite || p.state === 'paused'
+                              ? 'dot warning'
+                              : 'dot muted';
+                        const activityLabel = p.processing
+                          ? p.activityText || '正在执行…'
+                          : isFailed
+                            ? p.lastOutcomeSummary
+                              ? `上轮执行失败：${p.lastOutcomeSummary}`
+                              : '上轮执行失败'
+                            : isNoWrite
+                              ? '上轮未写入卡片'
+                              : isStopped
+                                ? p.lastOutcomeSummary || p.activityText || '已停止'
+                                : '空闲';
+                        const activityTooltip =
+                          !p.processing && (isFailed || isNoWrite || isStopped)
+                            ? p.lastOutcomeSummary ||
+                              (isNoWrite ? '本轮执行已结束，但未向卡片写入任何更新，可重新 @ 重试' : undefined)
+                            : undefined;
+
+                        return (
+                          <div key={p.agentId} className={`participant-row ${rowTone}`}>
+                            <div className="participant-left">
+                              <span className={dotClass} />
+                              <strong>{p.agentName}</strong>
+                              <span className={`driver-badge ${p.driver}`}>{driverLabels[p.driver]}</span>
+                              <span
+                                className={`participant-activity${isFailed ? ' is-failed' : isNoWrite ? ' is-no-write' : ''}${activityTooltip ? ' has-tooltip' : ''}`}
+                                {...(activityTooltip ? { 'data-tooltip': activityTooltip } : {})}
                               >
-                                <StopCircle size={12} /> 停止
-                              </button>
-                            )}
+                                {activityLabel}
+                              </span>
+                            </div>
+                            <div className="participant-right">
+                              {p.branch && (
+                                <span className="branch-chip has-tooltip" data-tooltip={p.workDir ?? p.branch}>
+                                  <GitBranch size={11} /> {p.branch}
+                                </span>
+                              )}
+                              {p.processing && (
+                                <button
+                                  type="button"
+                                  className="btn ghost xs danger has-tooltip tooltip-right"
+                                  data-tooltip="中止该 Agent 本轮执行"
+                                  disabled={pending}
+                                  onClick={() => void stopAgent(p.agentId)}
+                                >
+                                  <StopCircle size={12} /> 停止
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </section>
                 )}
@@ -897,18 +985,33 @@ export function CardDrawer({
                     <div
                       className="doc-body"
                       onClick={() => {
+                        if (window.getSelection()?.toString()) return;
                         setBodyDraft(card.body);
                         setEditingBody(true);
                       }}
                     >
                       {card.body ? (
-                        <pre className="markdown-pre">{card.body}</pre>
+                        <MarkdownContent content={card.body} />
                       ) : (
                         <p className="muted">点击补充需求正文，或在下方评论区 @Agent 帮你整理方案…</p>
                       )}
                     </div>
                   )}
                 </section>
+
+                {/* Input Attachments (Images + Files + Lightbox) */}
+                <CardAttachmentsSection
+                  key={`attachments-${card.id}`}
+                  ref={attachmentsRef}
+                  projectId={card.projectId}
+                  cardId={card.id}
+                  attachments={card.attachments}
+                  pending={pending}
+                  onChanged={async () => {
+                    await load(card.id);
+                    await onChanged();
+                  }}
+                />
 
                 {/* Checklist with Progress Bar */}
                 <section className="clean-section">
@@ -1175,10 +1278,12 @@ export function CardDrawer({
               <CardCommentsSection
                 key={`comments-${card.id}`}
                 ref={commentsRef}
+                projectId={card.projectId}
                 comments={comments}
                 participants={card.participants}
                 agents={agents}
                 projectAgents={projectAgents}
+                cardDefaultAgent={cardDefaultAgent}
                 defaultAgent={defaultAgent}
                 pending={pending}
                 onSubmitComment={submitComment}

@@ -54,6 +54,7 @@ test('slate CLI supports full card editing, filtering, events, and status comman
 
   await cmd('list', ['--status', 'doing', '--search', '登录', '--tag', '后端', '--parent', 'card-0']);
   await cmd('read', []);
+  await cmd('show', ['card-8']);
   await cmd('events', []);
   await cmd('events', ['42', '50', 'card-9']);
   await cmd('create', [], { title: '子任务', parentId: 'card-1' });
@@ -76,21 +77,22 @@ test('slate CLI supports full card editing, filtering, events, and status comman
     '/cards?projectId=proj-1&status=doing&search=%E7%99%BB%E5%BD%95&tag=%E5%90%8E%E7%AB%AF&parentId=card-0',
   );
   assert.equal(calls[1].suffix, '/cards/card-1');
-  assert.equal(calls[2].suffix, '/events?cursor=0&limit=100&cardId=card-1');
-  assert.equal(calls[3].suffix, '/events?cursor=42&limit=50&cardId=card-9');
-  assert.equal(calls[4].method, 'POST');
-  assert.equal(calls[4].body.projectId, 'proj-1');
-  assert.equal(calls[5].method, 'PATCH');
-  assert.equal(calls[5].body.body, '新正文');
-  assert.equal(calls[6].suffix, '/cards/card-1/status');
-  assert.equal(calls[6].body.status, 'review');
-  assert.equal(calls[7].suffix, '/cards/card-1/comments');
-  assert.equal(calls[8].suffix, '/cards/card-1/outputs');
-  assert.equal(calls[9].suffix, '/cards/card-1/decisions');
-  assert.equal(calls[9].body.options[0].label, '页内弹窗');
-  assert.equal(calls[9].body.options[0].recommended, true);
-  assert.equal(calls[10].suffix, '/cards/card-2/decisions');
-  assert.deepEqual(calls[10].body, {
+  assert.equal(calls[2].suffix, '/cards/card-8');
+  assert.equal(calls[3].suffix, '/events?cursor=0&limit=100&cardId=card-1');
+  assert.equal(calls[4].suffix, '/events?cursor=42&limit=50&cardId=card-9');
+  assert.equal(calls[5].method, 'POST');
+  assert.equal(calls[5].body.projectId, 'proj-1');
+  assert.equal(calls[6].method, 'PATCH');
+  assert.equal(calls[6].body.body, '新正文');
+  assert.equal(calls[7].suffix, '/cards/card-1/status');
+  assert.equal(calls[7].body.status, 'review');
+  assert.equal(calls[8].suffix, '/cards/card-1/comments');
+  assert.equal(calls[9].suffix, '/cards/card-1/outputs');
+  assert.equal(calls[10].suffix, '/cards/card-1/decisions');
+  assert.equal(calls[10].body.options[0].label, '页内弹窗');
+  assert.equal(calls[10].body.options[0].recommended, true);
+  assert.equal(calls[11].suffix, '/cards/card-2/decisions');
+  assert.deepEqual(calls[11].body, {
     question: '是否切换存储策略？',
     context: '需要确认迁移窗口',
     options: [

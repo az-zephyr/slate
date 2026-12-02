@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import type { Readable } from 'node:stream';
 import {
   agentLoginProgressSchema,
   agentPresenceReportSchema,
@@ -18,6 +20,7 @@ import {
   cardUpdateSchema,
   commentCreateSchema,
   type Project,
+  processingClearSchema,
   processingReportSchema,
   projectCreateSchema,
   projectUpdateSchema,
@@ -45,6 +48,13 @@ import {
   reportAssistantRunProgress,
   streamAssistantRunDelta,
 } from '../domain/assistant.js';
+import {
+  collectStoragePathsForProject,
+  deleteAttachment,
+  getAttachmentContent,
+  unlinkStoragePaths,
+  uploadAttachment,
+} from '../domain/attachments.js';
 import {
   addCardOutput,
   addComment,
@@ -134,11 +144,26 @@ function mapProject(row: {
   };
 }
 
+const attachmentUploadQuery = z
+  .object({
+    projectId: uuid,
+    cardId: uuid.optional(),
+    filename: z.string().trim().min(1).max(255),
+    mimeType: z.string().trim().max(128).optional(),
+  })
+  .strict();
+
+const attachmentContentQuery = z
+  .object({
+    download: optionalQueryBoolean,
+  })
+  .strict();
+
 export function registerRoutes(
   app: FastifyInstance,
   pool: Pool,
   streams: BoardEventStreams,
-  options: { sandboxRoot: string },
+  options: { sandboxRoot: string; uploadsRoot: string },
 ) {
   // ---- Projects ----
   app.get('/v1/projects', async request => {
@@ -238,15 +263,71 @@ export function registerRoutes(
   app.delete('/v1/projects/:id', async request => {
     requireHuman(request, '删除项目');
     const id = idParam(request);
+    let attachmentPaths: string[] = [];
     await transaction(pool, async client => {
       const existing = await client.query('SELECT 1 FROM projects WHERE id = $1', [id]);
       if (!existing.rowCount) throw new HttpError(404, '项目不存在');
       const count = (await client.query<{ c: number }>('SELECT COUNT(*) AS c FROM projects')).rows[0]!.c;
       if (count <= 1) throw new HttpError(422, '至少需要保留一个项目');
+      attachmentPaths = await collectStoragePathsForProject(client, id);
       await client.query('DELETE FROM projects WHERE id = $1', [id]);
       notifyAfterCommit(client, streams.publish, { type: 'board_updated', reason: 'project_deleted' });
     });
+    if (attachmentPaths.length > 0) {
+      await unlinkStoragePaths(options.uploadsRoot, attachmentPaths);
+    }
     return { ok: true };
+  });
+
+  // ---- Attachments ----
+  app.register(async uploadScope => {
+    uploadScope.removeAllContentTypeParsers();
+    uploadScope.addContentTypeParser('*', (_request, payload, done) => {
+      done(null, payload);
+    });
+
+    uploadScope.post('/v1/attachments', async (request, reply) => {
+      const query = attachmentUploadQuery.parse(request.query);
+      const rawLength = request.headers['content-length'];
+      const parsedLength = typeof rawLength === 'string' && /^\d+$/.test(rawLength) ? Number(rawLength) : undefined;
+      const mimeFromHeader =
+        typeof request.headers['content-type'] === 'string' ? request.headers['content-type'] : undefined;
+      const attachment = await uploadAttachment(
+        pool,
+        request.actor,
+        {
+          projectId: query.projectId,
+          cardId: query.cardId,
+          filename: query.filename,
+          mimeType: query.mimeType ?? mimeFromHeader,
+          contentLength: parsedLength,
+          stream: request.body as Readable,
+        },
+        options.uploadsRoot,
+        streams.publish,
+      );
+      return reply.code(201).send(attachment);
+    });
+  });
+
+  app.get('/v1/attachments/:id/content', async (request, reply) => {
+    const query = attachmentContentQuery.parse(request.query);
+    const content = await getAttachmentContent(pool, request.actor, idParam(request), options.uploadsRoot, {
+      forceDownload: query.download === true,
+    });
+    return reply
+      .header('content-type', content.contentType)
+      .header('content-length', String(content.sizeBytes))
+      .header('content-disposition', content.contentDisposition)
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "default-src 'none'; sandbox")
+      .header('cache-control', 'private, max-age=3600')
+      .send(createReadStream(content.filePath));
+  });
+
+  app.delete('/v1/attachments/:id', async request => {
+    requireHuman(request, '删除附件');
+    return deleteAttachment(pool, idParam(request), options.uploadsRoot, streams.publish);
   });
 
   // ---- Cards ----
@@ -257,14 +338,14 @@ export function registerRoutes(
 
   app.post('/v1/cards', async (request, reply) => {
     const data = cardCreateSchema.parse(request.body);
-    return reply.code(201).send(await createCard(pool, request.actor, data, streams.publish));
+    return reply.code(201).send(await createCard(pool, request.actor, data, streams.publish, options.uploadsRoot));
   });
 
-  app.get('/v1/cards/:id', async request => getCardDetail(pool, request.actor, idParam(request)));
+  app.get('/v1/cards/:id', async request => getCardDetail(pool, request.actor, idParam(request), options.uploadsRoot));
 
   app.patch('/v1/cards/:id', async request => {
     const data = cardUpdateSchema.parse(request.body);
-    return updateCard(pool, request.actor, idParam(request), data, streams.publish);
+    return updateCard(pool, request.actor, idParam(request), data, streams.publish, options.uploadsRoot);
   });
 
   app.post('/v1/cards/:id/status', async request => {
@@ -274,12 +355,16 @@ export function registerRoutes(
 
   app.post('/v1/cards/:id/comments', async (request, reply) => {
     const data = commentCreateSchema.parse(request.body);
-    return reply.code(201).send(await addComment(pool, request.actor, idParam(request), data, streams.publish));
+    return reply
+      .code(201)
+      .send(await addComment(pool, request.actor, idParam(request), data, streams.publish, options.uploadsRoot));
   });
 
   app.post('/v1/cards/:id/outputs', async (request, reply) => {
     const data = cardOutputInputSchema.parse(request.body);
-    return reply.code(201).send(await addCardOutput(pool, request.actor, idParam(request), data, streams.publish));
+    return reply
+      .code(201)
+      .send(await addCardOutput(pool, request.actor, idParam(request), data, streams.publish, options.uploadsRoot));
   });
 
   app.post('/v1/cards/:id/decisions', async (request, reply) => {
@@ -321,7 +406,7 @@ export function registerRoutes(
 
   app.delete('/v1/cards/:id', async request => {
     requireHuman(request, '删除卡片');
-    return deleteCard(pool, idParam(request), streams.publish);
+    return deleteCard(pool, idParam(request), streams.publish, options.uploadsRoot);
   });
 
   app.post('/v1/cards/:id/agents/:agentId/stop', async (request, reply) => {
@@ -339,13 +424,14 @@ export function registerRoutes(
 
   app.post('/v1/cards/:id/processing/clear', async request => {
     const { actor } = requireAgent(request);
-    return clearProcessing(pool, actor, idParam(request), streams.publish);
+    const data = processingClearSchema.parse(request.body ?? {});
+    return clearProcessing(pool, actor, idParam(request), data, streams.publish);
   });
 
   // ---- Events & SSE ----
   app.get('/v1/events', async request => {
     const query = eventQuery.parse(request.query);
-    return listEvents(pool, request.actor, query);
+    return listEvents(pool, request.actor, query, options.uploadsRoot);
   });
 
   app.get('/v1/events/stream', async (request, reply) => {
@@ -460,7 +546,7 @@ export function registerRoutes(
 
   app.post('/v1/agents/assistant-runs/claim', async request => {
     const { agent } = requireAgent(request);
-    const claimed = await claimNextAssistantRun(pool, agent, streams.publish);
+    const claimed = await claimNextAssistantRun(pool, agent, streams.publish, options.uploadsRoot);
     return { claimed };
   });
 

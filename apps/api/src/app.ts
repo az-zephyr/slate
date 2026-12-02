@@ -7,7 +7,13 @@ import { HttpError } from './http/errors.js';
 import { BoardEventStreams } from './http/event-stream.js';
 import { registerRoutes } from './http/routes.js';
 
-export async function createApp(options: { pool: Pool; webOrigin?: string; sandboxRoot?: string; logger?: boolean }) {
+export async function createApp(options: {
+  pool: Pool;
+  webOrigin?: string;
+  sandboxRoot?: string;
+  uploadsRoot?: string;
+  logger?: boolean;
+}) {
   const app = Fastify({
     logger: options.logger ? { level: 'warn', redact: ['req.headers.authorization'] } : false,
     bodyLimit: 256 * 1024,
@@ -36,7 +42,10 @@ export async function createApp(options: { pool: Pool; webOrigin?: string; sandb
   await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin);
   const streams = new BoardEventStreams();
   app.addHook('preClose', async () => streams.close());
-  registerRoutes(app, options.pool, streams, { sandboxRoot: options.sandboxRoot ?? config.sandboxRoot });
+  registerRoutes(app, options.pool, streams, {
+    sandboxRoot: options.sandboxRoot ?? config.sandboxRoot,
+    uploadsRoot: options.uploadsRoot ?? config.uploadsDir,
+  });
   app.get('/health', async () => {
     await options.pool.query('SELECT 1');
     return { ok: true, version: 'v2' };

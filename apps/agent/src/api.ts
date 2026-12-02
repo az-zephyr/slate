@@ -10,6 +10,7 @@ import type {
   CardEvent,
   ClaimedAssistantRunPayload,
   EventPage,
+  ProcessingClearInput,
   ProcessingReportInput,
   Project,
   ProjectAssistantRun,
@@ -77,10 +78,10 @@ export class BoardApi {
     });
   }
 
-  processingClear(cardId: string) {
+  processingClear(cardId: string, body: ProcessingClearInput = {}) {
     return this.request<{ ok: true }>(`/cards/${cardId}/processing/clear`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify(body),
     });
   }
 

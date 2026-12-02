@@ -15,8 +15,13 @@ import {
   stripAnsi,
 } from './types.js';
 
-export function claudeArgs(sessionId?: string, opts?: { streamPartial?: boolean }) {
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits'];
+export function claudeArgs(sessionId?: string, opts?: { streamPartial?: boolean; skipPermissions?: boolean }) {
+  const args = ['-p', '--output-format', 'stream-json', '--verbose'];
+  if (opts?.skipPermissions) {
+    args.push('--dangerously-skip-permissions');
+  } else {
+    args.push('--permission-mode', 'acceptEdits');
+  }
   if (opts?.streamPartial) args.push('--include-partial-messages');
   if (process.env.CLAUDE_MODEL) args.push('--model', process.env.CLAUDE_MODEL);
   if (sessionId) args.push('--resume', sessionIdSchema.parse(sessionId));
@@ -157,7 +162,10 @@ export function createClaudeCodeDriver(): CliDriver {
         return result;
       }
 
-      const args = claudeArgs(options.sessionId, { streamPartial: options.streamPartial });
+      const args = claudeArgs(options.sessionId, {
+        streamPartial: options.streamPartial,
+        skipPermissions: options.skipPermissions,
+      });
       const env = baseEnv(options.binDir, ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']);
       const startedAt = new Date().toISOString();
       let sessionSave: Promise<void> | undefined;

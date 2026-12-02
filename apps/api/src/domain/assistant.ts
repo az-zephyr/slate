@@ -18,9 +18,11 @@ import type {
 } from '@slate/contracts';
 import { assistantRunOptionsSchema } from '@slate/contracts';
 import type { RequestActor } from '../auth/context.js';
+import { config } from '../config.js';
 import { type Client, type Pool, transaction } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
 import { listAgents } from './agents.js';
+import { fetchAttachmentsByIds, validateAssistantRunAttachments } from './attachments.js';
 import { archiveCard, changeCardStatus, createCard, listCards, updateCard } from './cards.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
@@ -35,6 +37,7 @@ interface AssistantRunRow {
   preset: AssistantPreset | null;
   prompt: string;
   options: string;
+  attachment_ids: string;
   status: AssistantRunStatus;
   activity_text: string;
   session_id: string | null;
@@ -47,7 +50,7 @@ interface AssistantRunRow {
 
 const RUN_SELECT = `
   SELECT r.id, r.project_id, r.thread_id, r.agent_id, a.name AS agent_name, a.driver,
-         r.kind, r.preset, r.prompt, r.options, r.status, r.activity_text,
+         r.kind, r.preset, r.prompt, r.options, r.attachment_ids, r.status, r.activity_text,
          r.session_id, r.result, r.applied_action_ids, r.error_message,
          r.created_at, r.updated_at
   FROM project_assistant_runs r
@@ -68,6 +71,7 @@ function mapRun(row: AssistantRunRow): ProjectAssistantRun {
     preset: row.preset,
     prompt: row.prompt,
     options: assistantRunOptionsSchema.parse(JSON.parse(row.options || '{}')),
+    attachmentIds: JSON.parse(row.attachment_ids || '[]') as string[],
     status: row.status,
     activityText: row.activity_text,
     sessionId: row.session_id,
@@ -111,6 +115,8 @@ export async function createAssistantRun(
       throw new HttpError(403, '该 Agent 未绑定到此项目');
     }
 
+    const attachmentIds = await validateAssistantRunAttachments(client, input.projectId, input.attachmentIds ?? []);
+
     // Reuse previous CLI sessionId when continuing the same assistant_chat thread with the same Agent.
     let priorSessionId: string | null = null;
     if (input.kind === 'assistant_chat' && input.threadId) {
@@ -127,8 +133,8 @@ export async function createAssistantRun(
 
     await client.query(
       `INSERT INTO project_assistant_runs(
-         id, project_id, thread_id, agent_id, kind, preset, prompt, options, status, activity_text, session_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', $9, $10)`,
+         id, project_id, thread_id, agent_id, kind, preset, prompt, options, attachment_ids, status, activity_text, session_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'queued', $10, $11)`,
       [
         id,
         input.projectId,
@@ -138,6 +144,7 @@ export async function createAssistantRun(
         input.preset ?? null,
         input.prompt,
         JSON.stringify(options),
+        JSON.stringify(attachmentIds),
         input.kind === 'card_draft' ? '正在等待本机 Agent 整理草稿…' : '正在等待本机 Agent 响应…',
         priorSessionId,
       ],
@@ -191,6 +198,7 @@ export async function claimNextAssistantRun(
   pool: Pool,
   agent: AgentIdentity,
   publish?: PublishNotification,
+  uploadsRoot = config.uploadsDir,
 ): Promise<ClaimedAssistantRunPayload | null> {
   if (!agent.enabled) return null;
 
@@ -284,8 +292,9 @@ export async function claimNextAssistantRun(
     online: a.online,
     enabled: a.enabled,
   }));
+  const attachments = await fetchAttachmentsByIds(pool, claimed.run.projectId, claimed.run.attachmentIds, uploadsRoot);
 
-  return { run: claimed.run, project: claimed.project, cards, agents };
+  return { run: claimed.run, project: claimed.project, cards, agents, attachments };
 }
 
 const activeRunMeta = new Map<
@@ -498,6 +507,7 @@ export async function applyAssistantProposals(
               done: false,
             })),
             mentions: action.mentions,
+            attachmentIds: [],
             skipDefaultAgent: action.skipDefaultAgent,
           },
           publish,

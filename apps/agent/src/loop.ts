@@ -1,5 +1,13 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import type { CardDetail, CardEvent, DriverType, Project } from '@slate/contracts';
+import type {
+  CardAttachment,
+  CardDetail,
+  CardEvent,
+  DriverType,
+  ProcessingClearInput,
+  Project,
+} from '@slate/contracts';
 import type { BoardApi } from './api.js';
 import type { CliDriver } from './drivers/index.js';
 import { atomicJson } from './local.js';
@@ -20,15 +28,60 @@ export function isTargetedToAgent(event: CardEvent, agentId: string): boolean {
   return targets.includes(agentId);
 }
 
+function formatAttachmentLines(attachments: CardAttachment[] | undefined, heading: string): string[] {
+  if (!attachments || attachments.length === 0) return [];
+  return [
+    heading,
+    ...attachments.map(
+      (a, idx) =>
+        `${idx + 1}. [${a.kind === 'image' ? '图片' : '文件'}] ${a.filename}（${a.mimeType}，${a.sizeBytes} bytes）-> ${a.localPath}`,
+    ),
+  ];
+}
+
+function resolveEventAttachments(card: CardDetail, event: CardEvent): CardAttachment[] {
+  const hydrated = card.events.find(e => e.id === event.id)?.attachments;
+  if (hydrated && hydrated.length > 0) return hydrated;
+  return event.attachments ?? [];
+}
+
+function resolveEventsAttachments(card: CardDetail, events: CardEvent[]): CardAttachment[] {
+  const seen = new Set<string>();
+  const out: CardAttachment[] = [];
+  for (const event of events) {
+    for (const att of resolveEventAttachments(card, event)) {
+      if (seen.has(att.id)) continue;
+      seen.add(att.id);
+      out.push(att);
+    }
+  }
+  return out;
+}
+
+function collectImagePaths(attachments: CardAttachment[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const a of attachments) {
+    if (a.kind !== 'image' || !a.localPath || seen.has(a.localPath)) continue;
+    if (!existsSync(a.localPath)) continue;
+    seen.add(a.localPath);
+    out.push(a.localPath);
+  }
+  return out;
+}
+
 export function buildPrompt(options: {
   agentName: string;
   driver: DriverType;
   card: CardDetail;
   event: CardEvent;
+  coalescedEvents?: CardEvent[];
   workspace: PreparedWorkspace;
   binding?: SessionBinding;
 }) {
-  const { agentName, driver, card, event, workspace, binding } = options;
+  const { agentName, driver, card, event, coalescedEvents, workspace, binding } = options;
+  const triggerEvents = coalescedEvents && coalescedEvents.length > 0 ? coalescedEvents : [event];
+  const triggerEventIds = new Set(triggerEvents.map(e => e.id));
   const siblings = card.participants
     .filter(p => p.agentName !== agentName)
     .map(p => ({
@@ -40,22 +93,44 @@ export function buildPrompt(options: {
       activityText: p.activityText,
     }));
 
+  const eventAttachments = resolveEventsAttachments(card, triggerEvents);
+  const eventAttachmentLines = formatAttachmentLines(
+    eventAttachments,
+    `本次触发评论附带以下 ${eventAttachments.length} 个新附件（请务必优先查看这些截图或文件）：`,
+  );
+  const cardAttachmentLines = formatAttachmentLines(
+    card.attachments,
+    `本卡片附带以下 ${card.attachments?.length ?? 0} 个输入附件（请优先阅读或查看对应本机文件）：`,
+  );
+  const hasStartTransition = triggerEvents.some(e => e.type === 'status_changed');
   const commonHeader = [
     `你是 Slate 看板协作者「${agentName}」（驱动：${driver}）。`,
     `请阅读并遵循协作说明：${workspace.skillPath}，使用 PATH 上的 \`slate\` CLI 直接编辑卡片正文/清单、切换状态、挂载产出和发表评论。`,
     `你的当前专属工作目录：${workspace.workDir}${workspace.branch ? `（Git 分支：${workspace.branch}）` : ''}。`,
+    ...(hasStartTransition ? ['用户已将此任务移入「进行中」并指派给你开始执行，请阅读卡片内容与清单并推进完成。'] : []),
+    ...eventAttachmentLines,
+    ...cardAttachmentLines,
     ...(siblings.length
       ? [`同卡并行/历史协作者（你可以只读查看对方目录或分支，不要直接修改对方工作区）：${JSON.stringify(siblings)}`]
       : []),
   ];
 
+  const hydratedEvents = triggerEvents.map(ev => {
+    const atts = resolveEventAttachments(card, ev);
+    return atts.length > 0 ? { ...ev, attachments: atts } : ev;
+  });
+  const triggerLine =
+    hydratedEvents.length > 1
+      ? `用户连续发来了 ${hydratedEvents.length} 条触发事件，已自动合并到本轮一次性处理（按时间顺序，JSON）：${JSON.stringify(hydratedEvents)}`
+      : `本次触发事件${binding ? '' : '（JSON）'}：${JSON.stringify(hydratedEvents[0])}`;
+
   if (binding) {
     const lastSeq = BigInt(binding.lastEventSeq);
-    const addedEvents = card.events.filter(e => e.id !== event.id && BigInt(e.serverSeq) > lastSeq);
+    const addedEvents = card.events.filter(e => !triggerEventIds.has(e.id) && BigInt(e.serverSeq) > lastSeq);
     return [
       ...commonHeader,
       '这是同一张卡片的继续；如记忆与当前卡片正文/状态不一致，以以下最新卡片数据为准。',
-      `本次触发事件：${JSON.stringify(event)}`,
+      triggerLine,
       `卡片最新内容：${JSON.stringify({
         id: card.id,
         title: card.title,
@@ -65,17 +140,14 @@ export function buildPrompt(options: {
         body: card.body,
         checklist: card.checklist,
         outputs: card.outputs,
+        attachments: card.attachments ?? [],
         version: card.version,
       })}`,
       `自上次以来的新增活动：${JSON.stringify(addedEvents)}`,
     ].join('\n');
   }
 
-  return [
-    ...commonHeader,
-    `当前完整卡片数据（JSON）：${JSON.stringify(card)}`,
-    `本次触发事件（JSON）：${JSON.stringify(event)}`,
-  ].join('\n');
+  return [...commonHeader, `当前完整卡片数据（JSON）：${JSON.stringify(card)}`, triggerLine].join('\n');
 }
 
 export class AgentLoop {
@@ -86,7 +158,7 @@ export class AgentLoop {
     return !!this.active;
   }
 
-  private active?: { job: Job; controller: AbortController; promise: Promise<void> };
+  private active?: { cardId: string; jobs: Job[]; controller: AbortController; promise: Promise<void> };
   private stopped = false;
   private saves = Promise.resolve();
   private readonly sessions: CardSessions;
@@ -151,8 +223,18 @@ export class AgentLoop {
     await this.save();
   }
 
-  abortCard(cardId: string) {
-    if (this.active && this.active.job.event.cardId === cardId) {
+  abortCard(cardId: string, upToSeq?: string) {
+    let cancelledQueued = 0;
+    for (const job of this.state.jobs) {
+      if (job.phase !== 'queued' || job.event.cardId !== cardId) continue;
+      if (upToSeq !== undefined && BigInt(job.event.serverSeq) > BigInt(upToSeq)) continue;
+      job.phase = 'done';
+      cancelledQueued += 1;
+    }
+    if (cancelledQueued > 0) {
+      this.log(`收到停止指令，取消卡片 ${cardId.slice(0, 8)} 的 ${cancelledQueued} 条排队事件`);
+    }
+    if (this.active && this.active.cardId === cardId) {
       this.log(`收到停止指令，中止卡片 ${cardId.slice(0, 8)} 的执行`);
       this.active.controller.abort();
     }
@@ -164,10 +246,10 @@ export class AgentLoop {
       if (this.options.cardId && ev.cardId !== this.options.cardId) continue;
       if (!isTargetedToAgent(ev, this.options.agentId)) continue;
       if (ev.type === 'agent_stop_requested') {
-        this.abortCard(ev.cardId);
+        this.abortCard(ev.cardId, ev.serverSeq);
         continue;
       }
-      if (!['card_created', 'comment'].includes(ev.type)) continue;
+      if (!['card_created', 'comment', 'status_changed'].includes(ev.type)) continue;
       if (this.state.jobs.some(j => j.event.id === ev.id)) continue;
       this.state.jobs.push({ event: ev, phase: 'queued' });
     }
@@ -175,45 +257,65 @@ export class AgentLoop {
     await this.save();
 
     if (!this.active && !this.stopped && !this.loginBlocked) {
-      const job = this.state.jobs.find(j => j.phase === 'queued' || j.phase === 'recover');
-      if (job) {
+      const nextJob = this.state.jobs.find(j => j.phase === 'queued' || j.phase === 'recover');
+      if (nextJob) {
+        const batch =
+          nextJob.phase === 'queued'
+            ? this.state.jobs.filter(j => j.phase === 'queued' && j.event.cardId === nextJob.event.cardId)
+            : [nextJob];
         const controller = new AbortController();
-        const promise = this.handle(job, controller.signal)
+        const promise = this.handle(batch, controller.signal)
           .catch(err => {
             this.log(`处理异常：${err instanceof Error ? err.message : String(err)}`);
-            job.phase = 'recover';
+            for (const j of batch) j.phase = 'done';
+            batch.at(-1)!.phase = 'recover';
           })
           .finally(() => {
             this.active = undefined;
             this.onIdle?.();
           });
-        this.active = { job, controller, promise };
+        this.active = { cardId: nextJob.event.cardId, jobs: batch, controller, promise };
       }
     }
     return page.hasMore;
   }
 
-  private async handle(job: Job, signal: AbortSignal) {
-    const card = await this.api.card(job.event.cardId);
-    if (job.phase === 'recover') {
+  private async handle(jobs: Job[], signal: AbortSignal) {
+    const firstJob = jobs[0]!;
+    const card = await this.api.card(firstJob.event.cardId);
+    if (firstJob.phase === 'recover') {
       await this.api.comment(
         card.id,
         `检测到上次执行意外中断，已保留工作目录文件，未自动重跑。如需继续请直接 @${this.options.agentName}。`,
-        job.event.id,
+        firstJob.event.id,
       );
-      job.phase = 'done';
+      firstJob.phase = 'done';
       await this.save();
       return;
     }
 
     const binding = this.sessions.get(card.id);
-    if (binding && BigInt(job.event.serverSeq) <= BigInt(binding.lastEventSeq)) {
-      job.phase = 'done';
+    const pendingJobs: Job[] = [];
+    for (const j of jobs) {
+      if (binding && BigInt(j.event.serverSeq) <= BigInt(binding.lastEventSeq)) {
+        j.phase = 'done';
+      } else {
+        pendingJobs.push(j);
+      }
+    }
+    if (pendingJobs.length === 0) {
       await this.save();
       return;
     }
 
-    job.phase = 'running';
+    const latestJob = pendingJobs.at(-1)!;
+    const coalescedEvents = pendingJobs.map(j => j.event);
+    const coalescedEventIds = new Set(coalescedEvents.map(e => e.id));
+    if (pendingJobs.length > 1) {
+      this.log(`合并卡片 ${card.id.slice(0, 8)} 的 ${pendingJobs.length} 条连续排队事件为 1 轮执行`);
+    }
+
+    for (const j of pendingJobs) j.phase = 'running';
     await this.save();
 
     const project: Project = await this.api.project(card.projectId);
@@ -224,7 +326,7 @@ export class AgentLoop {
       agentId: this.options.agentId,
       driver: this.driver.type,
       credentialFile: this.options.credentialFile,
-      runId: job.event.id,
+      runId: latestJob.event.id,
     });
 
     let latestActivity = '正在阅读卡片并准备执行…';
@@ -236,7 +338,7 @@ export class AgentLoop {
       lastPush = now;
       void this.api
         .processing(card.id, {
-          eventId: job.event.id,
+          eventId: latestJob.event.id,
           activityText: latestActivity,
           workDir: workspace.workDir,
           ...(workspace.branch ? { branch: workspace.branch } : {}),
@@ -245,9 +347,14 @@ export class AgentLoop {
     };
 
     let timer: ReturnType<typeof setInterval> | undefined;
+    let clearPayload: ProcessingClearInput = {
+      eventId: latestJob.event.id,
+      outcome: 'failed',
+      summary: '执行过程发生异常',
+    };
     try {
       await this.api.processing(card.id, {
-        eventId: job.event.id,
+        eventId: latestJob.event.id,
         activityText: latestActivity,
         workDir: workspace.workDir,
         ...(workspace.branch ? { branch: workspace.branch } : {}),
@@ -257,33 +364,54 @@ export class AgentLoop {
       const onSessionStarted = (sessionId: string) =>
         this.sessions.set(card.id, {
           sessionId,
-          lastEventId: job.event.id,
-          lastEventSeq: job.event.serverSeq,
+          lastEventId: latestJob.event.id,
+          lastEventSeq: latestJob.event.serverSeq,
+          workDir: workspace.workDir,
           updatedAt: new Date().toISOString(),
         });
 
-      const runOnce = (prev?: SessionBinding) =>
-        this.driver.run({
+      const reusableBinding = binding && binding.workDir === workspace.workDir ? binding : undefined;
+      if (binding && !reusableBinding) {
+        this.log(
+          `工作目录已变更（${binding.workDir ?? '未记录'} -> ${workspace.workDir}），放弃旧会话并改用完整卡片上下文新建会话`,
+        );
+      }
+
+      const eventAttachments = resolveEventsAttachments(card, coalescedEvents);
+
+      const runOnce = (prev?: SessionBinding) => {
+        const addedEventAttachments = prev
+          ? card.events
+              .filter(e => !coalescedEventIds.has(e.id) && BigInt(e.serverSeq) > BigInt(prev.lastEventSeq))
+              .flatMap(e => e.attachments ?? [])
+          : [];
+        const imagePaths = prev
+          ? collectImagePaths([...addedEventAttachments, ...eventAttachments])
+          : collectImagePaths([...(card.attachments ?? []), ...eventAttachments]);
+        return this.driver.run({
           prompt: buildPrompt({
             agentName: this.options.agentName,
             driver: this.driver.type,
             card,
-            event: job.event,
+            event: latestJob.event,
+            coalescedEvents,
             workspace,
             binding: prev,
           }),
           workDir: workspace.workDir,
           binDir: workspace.binDir,
           signal,
-          recordFile: `${this.options.recordsDir}/${this.options.agentId}-${job.event.id}.json`,
+          recordFile: `${this.options.recordsDir}/${this.options.agentId}-${latestJob.event.id}.json`,
           sessionId: prev?.sessionId,
+          ...(imagePaths.length > 0 ? { imagePaths } : {}),
           skipPermissions: true,
           onSessionStarted,
           onActivity: text => pushActivity(text),
         });
+      };
 
-      let result = await runOnce(binding);
-      if (binding && result.resumeUnavailable && !signal.aborted) {
+      let result = await runOnce(reusableBinding);
+      if (reusableBinding && result.resumeUnavailable && !signal.aborted) {
         this.log('无法恢复旧会话，改用完整卡片上下文新建会话');
         result = await runOnce(undefined);
       }
@@ -295,30 +423,39 @@ export class AgentLoop {
       }
 
       if (this.stopped && result.aborted) {
-        job.phase = 'recover';
+        clearPayload = { eventId: latestJob.event.id, outcome: 'stopped', summary: '接入进程退出，本轮执行已中断' };
+        for (const j of pendingJobs) j.phase = 'done';
+        latestJob.phase = 'recover';
         await this.save();
         return;
       }
       if (result.aborted) {
-        await this.api.comment(card.id, `已停止本轮执行（工作目录保留：${workspace.workDir}）。`, job.event.id);
+        clearPayload = { eventId: latestJob.event.id, outcome: 'stopped', summary: '已停止本轮执行' };
+        await this.api.comment(card.id, `已停止本轮执行（工作目录保留：${workspace.workDir}）。`, latestJob.event.id);
       } else if (result.authFailure) {
+        const msg = (result.authFailure.loginMessage ?? '令牌已过期，请在本机重新登录').slice(0, 280);
+        clearPayload = { eventId: latestJob.event.id, outcome: 'failed', summary: msg };
         await this.api.comment(
           card.id,
           `登录状态已失效：${result.authFailure.loginMessage ?? '令牌已过期，请在本机重新登录'}。完成后可再次 @${this.options.agentName} 继续。`,
-          job.event.id,
+          latestJob.event.id,
         );
       } else if (result.outerExit !== 0 || !result.completed) {
+        const reason = (result.errorMessage ?? `退出码 ${result.outerExit ?? 'signal'}`).slice(0, 280);
+        clearPayload = { eventId: latestJob.event.id, outcome: 'failed', summary: reason };
         await this.api.comment(
           card.id,
           `本轮 CLI 执行未正常完成（${result.errorMessage ?? `退出码 ${result.outerExit ?? 'signal'}`}），请检查本机环境后重试。`,
-          job.event.id,
+          latestJob.event.id,
         );
+      } else {
+        clearPayload = { eventId: latestJob.event.id, outcome: 'completed' };
       }
-      job.phase = 'done';
+      for (const j of pendingJobs) j.phase = 'done';
       await this.save();
     } finally {
       if (timer) clearInterval(timer);
-      await this.api.processingClear(card.id).catch(() => {});
+      await this.api.processingClear(card.id, clearPayload).catch(() => {});
     }
   }
 
