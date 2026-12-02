@@ -28,16 +28,16 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则的“为抽而抽”样板重构。
 
-- [ ] **真实链路与边界（高优）**：修复 `apps/api/src/domain/cards/decisions.ts` 中 `resolveCardDecision`（`wakeAgent: true`）与 `apps/api/src/domain/cards/shared.ts` 中 `resolveMentionAgents` 对已停用/跨项目 Agent 的校验缺口，避免评论中残留永久 `pending` 响应状态并补单测
+- [ ] **真实链路与边界（高优）**：为 `apps/api/src/domain/assistant.ts` 中 `claimNextAssistantRun` 补充 `rowid ASC` 同毫秒平手排序，消除高并发/单测同毫秒建单时的队列乱序（本轮已在 `slate-api.test.ts` 实测复现）
 - [ ] **真实链路与边界（高优）**：修复 `apps/agent/src/local.ts` 中 `ensureCredential` 复用本地凭据时未校验 `options.projectId` 匹配的问题，避免带 `--project` 启动时误复用其他项目或全局凭据
 - [ ] **端到端测试**：在 `tests/e2e/slate.spec.ts` 补充结构化决策（`slate ask` 待确认角标与一键拍板）及移回待办自动停止 Agent 的端到端用例覆盖
 - [ ] **真实链路与边界**：为 `apps/agent/src/watch.ts` 的 `watchEvents`（SSE 断线重连、指令路由与 stale 定时器清理）与 `apps/agent/src/presence.ts` 的 `AgentPresenceReporter` 补齐核心单测
+- [ ] **UI 与交互**：在 `apps/web/src/CardDrawer.tsx` 快捷唤起条与 `apps/web/src/card-drawer/CardCommentsSection.tsx` 的 `@` 候选列表中过滤或明确区分已停用（`enabled === false`）Agent，与服务端 `@mention` 校验保持一致
 - [ ] **UI 与交互**：修复 `apps/web/src/CardDrawer.tsx` 中 `saveTitle` / `saveBody` 在请求前退出编辑态导致保存失败时丢失草稿的问题，并补充 `patchCard` / `runCardMutation` 的卡片切换序号防竞态保护
 - [ ] **UI 与交互**：优化 `apps/web/src/App.tsx` 看板拖拽 `moveCard` 跳过同列投放的冗余请求，并为搜索框补充 `Escape` 快速清空与错误横幅重试防连点状态
 - [ ] **结构与性能**：优化 `apps/api/src/domain/cards/queries.ts` 中 `getCardDetail` 复用已查询的 `card_participants` 字段，消除存在 `targetActorIds` 时的重复表查询
 - [ ] **结构与性能**：优化 `apps/api/src/domain/agents.ts` 中 `registerAgent`/`updateAgent` 定向读取单条 `AgentInfo`（替代全表 `listAgents` 再 `.find()`），并合并 `reportPresence` 尾部查询减少心跳往返
 - [ ] **结构与性能**：消除 `apps/web/src/App.tsx` 首次加载初始化 `selectedProjectId` 触发的二次全量 `loadAll()`，并让切换已有项目仅刷 `/cards`
-- [ ] **真实链路与边界**：为 `apps/api/src/domain/assistant.ts` 中 `claimNextAssistantRun` 补充 `rowid ASC` 同毫秒平手排序，消除高并发/单测同毫秒建单时的队列乱序
 - [ ] **类型与单测**：为 `apps/agent/src/assistant/parser.ts` 补充损坏 fenced JSON 回退与空 `update_card` patch 过滤等边界单测；为 `packages/contracts/src/index.ts` 的 `assistantProposalApplySchema` 补充 `actions` ID 唯一性校验
 
 ---
@@ -49,6 +49,7 @@
 | 2026-12-03 00:09 | 代码结构重构与性能优化 | 将 `apps/agent/src/assistant.ts`（711→244 行）按职责扁平拆出 `assistant/prompt.ts` 与 `assistant/parser.ts`（保留原入口导出兼容）；为 `AssistantRunner.drain()` 补齐单飞 `drainPromise` 串行锁与 `stop()` 拉取竞态取消兜底，并新增 `apps/agent/test/assistant-runner.test.ts` 单测 | `pnpm check` / `pnpm build` 全通过 | `refactor(agent): split assistant prompt and parser modules and serialize drain loop` |
 | 2026-12-03 02:51 | 端到端与核心契约测试 | 修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu`、手动建卡表单、自定义 `Select` 组合框及评论区占位文案的定位器并消除看板/抽屉标题严格模式冲突；补齐「待办→点击执行唤醒默认 Agent→待验收 SSE 同步→@ 自动补全响应状态→自定义 Select 验收完成」完整人机协同主链路断言 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `test(e2e): align kanban collaboration spec with current UI and lifecycle` |
 | 2026-12-03 04:48 | 真实链路与可诊断性 | 加固 `scripts/slate-cli.mjs` 的本地参数校验：`list --status` 严格校验 `todo\|doing\|review\|done`，`ask` 提取 `normalizeAskOptions` 校验非数组/数量（2～6）/非字符串与非对象元素（含 `null`）/空 `label`/重复 `id` 并在发请求前给出可读中文报错；在 `scripts/slate-cli.test.mjs` 补充对应单测 | `pnpm check` / `pnpm build` 全通过 | `fix(cli): validate ask options and list status locally in slate cli` |
+| 2026-12-03 06:50 | 真实链路与可诊断性 | 修复 `apps/api/src/domain/cards/shared.ts` 中 `resolveMentionAgents` 放行已停用 Agent（改为 400 明确拦截）及 `apps/api/src/domain/cards/decisions.ts` 中 `resolveCardDecision`（`wakeAgent: true`）仍唤醒已停用或跨项目 Agent 的缺口，避免评论残留永久 `pending` 响应状态，并在 `apps/api/test/slate-api.test.ts` 补齐边界单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): guard disabled and cross-project agents in mentions and decision resolution` |
 
 ---
 

@@ -121,7 +121,20 @@ export async function resolveCardDecision(
     else commentParts.push('【已回复确认】');
     if (note) commentParts.push(note);
 
-    const targetActorIds = input.wakeAgent ? [row.agent_id] : [];
+    let canWakeAgent = false;
+    if (input.wakeAgent) {
+      const targetAgent = (
+        await client.query<{ project_id: string | null; enabled: number }>(
+          'SELECT project_id, enabled FROM agents WHERE id = $1',
+          [row.agent_id],
+        )
+      ).rows[0];
+      canWakeAgent = Boolean(
+        targetAgent?.enabled && (!targetAgent.project_id || targetAgent.project_id === current.project_id),
+      );
+    }
+
+    const targetActorIds = canWakeAgent ? [row.agent_id] : [];
     const event = await appendEvent(
       client,
       current.project_id,
