@@ -1144,6 +1144,19 @@ select {
   padding: 0;
   color: inherit;
   font-size: 12px;
+  line-height: 1;
+}
+.tag-chip button:hover:not(:disabled) {
+  color: var(--danger);
+}
+.tag-chip button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.tag-chip button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
 }
 .participant-pill {
   display: inline-flex;
@@ -2154,11 +2167,21 @@ select {
   outline: none;
 }
 
+.tags-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .tags-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+.tag-add-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .tag-add-form input {
   border: 1px dashed var(--border-strong);
@@ -2168,6 +2191,61 @@ select {
   width: 90px;
   outline: none;
   background: transparent;
+  transition:
+    width 0.14s ease,
+    border-color 0.14s ease,
+    background 0.14s ease;
+}
+.tag-add-form input:focus,
+.tag-add-form input:not(:placeholder-shown) {
+  width: 116px;
+}
+.tag-add-form input:focus {
+  border-style: solid;
+  border-color: var(--accent);
+  background: #ffffff;
+}
+.tag-add-form input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.tag-add-form.has-error input {
+  border-style: solid;
+  border-color: var(--danger);
+  background: #ffffff;
+}
+.tag-add-submit {
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 99px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+.tag-add-submit:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.tag-add-submit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.tag-add-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.tags-limit-badge {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .participants-box,

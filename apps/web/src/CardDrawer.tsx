@@ -35,7 +35,16 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
-import { CHECKLIST_MAX_ITEMS, CHECKLIST_TEXT_MAX_LENGTH, createChecklistItemId } from './card-drawer/utils';
+import {
+  CARD_MAX_TAGS,
+  CARD_TITLE_MAX_LENGTH,
+  CHECKLIST_MAX_ITEMS,
+  CHECKLIST_TEXT_MAX_LENGTH,
+  createChecklistItemId,
+  TAG_MAX_LENGTH,
+  validateChildCardTitle,
+  validateNewTag,
+} from './card-drawer/utils';
 import { Select } from './Select';
 
 const STATUS_DOTS: Record<CardStatus, string> = {
@@ -81,16 +90,21 @@ export function CardDrawer({
   const [editingBody, setEditingBody] = useState(false);
   const [bodyDraft, setBodyDraft] = useState('');
   const [newTag, setNewTag] = useState('');
+  const [tagError, setTagError] = useState('');
+  const [addingTag, setAddingTag] = useState(false);
   const [newCheck, setNewCheck] = useState('');
   const [checklistError, setChecklistError] = useState('');
   const [addingCheck, setAddingCheck] = useState(false);
   const [newChildTitle, setNewChildTitle] = useState('');
+  const [childError, setChildError] = useState('');
   const [addingChild, setAddingChild] = useState(false);
+  const [submittingChild, setSubmittingChild] = useState(false);
   const [preview, setPreview] = useState<OutputPreview | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const commentsRef = useRef<CardCommentsHandle>(null);
+  const tagInputRef = useRef<HTMLInputElement>(null);
   const checklistInputRef = useRef<HTMLInputElement>(null);
   const loadSeqRef = useRef(0);
   const previewSeqRef = useRef(0);
@@ -121,18 +135,21 @@ export function CardDrawer({
   async function runCardMutation(
     action: (targetCardId: string) => Promise<void>,
     fallbackMessage: string,
+    options?: { onError?: (message: string) => void },
   ): Promise<boolean> {
     if (!card) return false;
     const targetCardId = card.id;
     setPending(true);
-    setError('');
+    if (!options?.onError) setError('');
     try {
       await action(targetCardId);
       await load(targetCardId);
       await onChanged();
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : fallbackMessage);
+      const message = err instanceof Error ? err.message : fallbackMessage;
+      if (options?.onError) options.onError(message);
+      else setError(message);
       return false;
     } finally {
       setPending(false);
@@ -148,9 +165,15 @@ export function CardDrawer({
       setLoading(false);
       setError('');
       setNewTag('');
+      setTagError('');
+      setAddingTag(false);
       setNewCheck('');
       setChecklistError('');
       setAddingCheck(false);
+      setNewChildTitle('');
+      setChildError('');
+      setAddingChild(false);
+      setSubmittingChild(false);
       return;
     }
     previewSeqRef.current += 1;
@@ -159,11 +182,15 @@ export function CardDrawer({
     setEditingTitle(false);
     setEditingBody(false);
     setNewTag('');
+    setTagError('');
+    setAddingTag(false);
     setNewCheck('');
     setChecklistError('');
     setAddingCheck(false);
     setAddingChild(false);
+    setSubmittingChild(false);
     setNewChildTitle('');
+    setChildError('');
     setPreview(null);
     setAuditOpen(false);
     void load(cardId, true);
@@ -202,15 +229,18 @@ export function CardDrawer({
         return;
       }
       if (addingChild) {
-        setNewChildTitle('');
-        setAddingChild(false);
+        if (!submittingChild) {
+          setNewChildTitle('');
+          setChildError('');
+          setAddingChild(false);
+        }
         return;
       }
       onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cardId, auditOpen, preview, editingTitle, editingBody, addingChild, onClose]);
+  }, [cardId, auditOpen, preview, editingTitle, editingBody, addingChild, submittingChild, onClose]);
 
   const projectAgents = useMemo(
     () => agents.filter(a => !card || !a.projectId || a.projectId === card.projectId),
@@ -315,15 +345,35 @@ export function CardDrawer({
 
   async function addTag(e: FormEvent) {
     e.preventDefault();
-    if (!card || !newTag.trim()) return;
-    const next = [...new Set([...card.tags, newTag.trim()])];
-    setNewTag('');
-    await patchCard({ tags: next });
+    if (!card || pending) return;
+    const validation = validateNewTag(newTag, card.tags);
+    if (!validation.ok) {
+      if (validation.message) setTagError(validation.message);
+      return;
+    }
+    setTagError('');
+    setAddingTag(true);
+    try {
+      const ok = await patchCard(
+        { tags: validation.nextTags },
+        { onError: message => setTagError(message || '添加标签失败') },
+      );
+      if (ok) {
+        setNewTag('');
+        requestAnimationFrame(() => tagInputRef.current?.focus());
+      }
+    } finally {
+      setAddingTag(false);
+    }
   }
 
   async function removeTag(tag: string) {
-    if (!card) return;
-    await patchCard({ tags: card.tags.filter(t => t !== tag) });
+    if (!card || pending) return;
+    setTagError('');
+    await patchCard(
+      { tags: card.tags.filter(t => t !== tag) },
+      { onError: message => setTagError(message || '移除标签失败') },
+    );
   }
 
   async function addChecklistItem(e: FormEvent) {
@@ -375,17 +425,32 @@ export function CardDrawer({
 
   async function addChildCard(e: FormEvent) {
     e.preventDefault();
-    const title = newChildTitle.trim();
-    if (!card || !title) return;
+    if (!card || pending) return;
+    const validation = validateChildCardTitle(newChildTitle);
+    if (!validation.ok) {
+      if (validation.message) setChildError(validation.message);
+      return;
+    }
     const projectId = card.projectId;
-    await runCardMutation(async id => {
-      await api('/cards', {
-        method: 'POST',
-        body: JSON.stringify({ projectId, parentId: id, title }),
-      });
-      setNewChildTitle('');
-      setAddingChild(false);
-    }, '创建子任务失败');
+    setChildError('');
+    setSubmittingChild(true);
+    try {
+      await runCardMutation(
+        async id => {
+          await api('/cards', {
+            method: 'POST',
+            body: JSON.stringify({ projectId, parentId: id, title: validation.title }),
+          });
+          setNewChildTitle('');
+          setChildError('');
+          setAddingChild(false);
+        },
+        '创建子任务失败',
+        { onError: message => setChildError(message || '创建子任务失败') },
+      );
+    } finally {
+      setSubmittingChild(false);
+    }
   }
 
   async function openPreview(output: CardOutput) {
@@ -629,30 +694,74 @@ export function CardDrawer({
 
                 {/* Compact Tags + Quick @ Collaborator Bar */}
                 <div className="meta-strip">
-                  <div className="tags-bar">
-                    <Tag size={12} className="muted" />
-                    {card.tags.map(t => (
-                      <span key={t} className="tag-chip">
-                        {t}
-                        <button
-                          type="button"
-                          className="has-tooltip"
-                          data-tooltip="移除标签"
-                          onClick={() => void removeTag(t)}
-                          aria-label={`移除标签 ${t}`}
+                  <div className="tags-section">
+                    <div className="tags-bar">
+                      <Tag size={12} className="muted" />
+                      {card.tags.map(t => (
+                        <span key={t} className="tag-chip">
+                          {t}
+                          <button
+                            type="button"
+                            className="has-tooltip"
+                            data-tooltip="移除标签"
+                            disabled={pending}
+                            onClick={() => void removeTag(t)}
+                            aria-label={`移除标签 ${t}`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                      <form className={`tag-add-form ${tagError ? 'has-error' : ''}`} onSubmit={e => void addTag(e)}>
+                        <input
+                          ref={tagInputRef}
+                          value={newTag}
+                          disabled={pending}
+                          onChange={e => {
+                            setNewTag(e.target.value);
+                            if (tagError) setTagError('');
+                          }}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter' && e.nativeEvent.isComposing) {
+                              e.preventDefault();
+                              return;
+                            }
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === 'Escape' && (newTag || tagError)) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (!addingTag) {
+                                setNewTag('');
+                                setTagError('');
+                              }
+                            }
+                          }}
+                          placeholder={addingTag ? '添加中…' : '+ 标签'}
+                          maxLength={TAG_MAX_LENGTH}
+                          aria-label="添加标签"
+                          aria-invalid={Boolean(tagError)}
+                          aria-describedby={tagError ? 'tag-inline-error' : undefined}
+                        />
+                        {newTag.trim() && (
+                          <button type="submit" className="tag-add-submit" disabled={pending} aria-label="确认添加标签">
+                            {addingTag ? '添加中…' : '添加'}
+                          </button>
+                        )}
+                      </form>
+                      {card.tags.length >= CARD_MAX_TAGS && (
+                        <span
+                          className="tags-limit-badge has-tooltip"
+                          data-tooltip={`标签已达 ${CARD_MAX_TAGS} 个上限`}
                         >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                    <form className="tag-add-form" onSubmit={e => void addTag(e)}>
-                      <input
-                        value={newTag}
-                        onChange={e => setNewTag(e.target.value)}
-                        placeholder="+ 标签"
-                        maxLength={40}
-                      />
-                    </form>
+                          {card.tags.length}/{CARD_MAX_TAGS}
+                        </span>
+                      )}
+                    </div>
+                    {tagError && (
+                      <div id="tag-inline-error" className="inline-add-error" role="alert">
+                        {tagError}
+                      </div>
+                    )}
                   </div>
 
                   {projectAgents.length > 0 && (
@@ -899,7 +1008,11 @@ export function CardDrawer({
                         type="button"
                         className="btn ghost xs has-tooltip tooltip-right"
                         data-tooltip="拆分一张关联子卡片"
-                        onClick={() => setAddingChild(true)}
+                        disabled={pending}
+                        onClick={() => {
+                          setChildError('');
+                          setAddingChild(true);
+                        }}
                       >
                         <Plus size={12} /> 拆分
                       </button>
@@ -922,26 +1035,77 @@ export function CardDrawer({
                     </div>
                   )}
                   {addingChild && (
-                    <form className="inline-add" onSubmit={e => void addChildCard(e)}>
-                      <input
-                        autoFocus
-                        value={newChildTitle}
-                        onChange={e => setNewChildTitle(e.target.value)}
-                        onBlur={() => {
-                          if (!newChildTitle.trim()) setAddingChild(false);
-                        }}
-                        onKeyDown={e => {
-                          if (e.nativeEvent.isComposing) return;
-                          if (e.key === 'Escape') {
-                            e.preventDefault();
-                            e.stopPropagation();
+                    <form
+                      className={`inline-add ${childError ? 'has-error' : ''}`}
+                      onSubmit={e => void addChildCard(e)}
+                      onBlur={e => {
+                        if (
+                          !submittingChild &&
+                          !newChildTitle.trim() &&
+                          !childError &&
+                          !e.currentTarget.contains(e.relatedTarget as Node | null)
+                        ) {
+                          setAddingChild(false);
+                        }
+                      }}
+                    >
+                      <div className="inline-add-row">
+                        <input
+                          autoFocus
+                          value={newChildTitle}
+                          disabled={pending}
+                          maxLength={CARD_TITLE_MAX_LENGTH}
+                          onChange={e => {
+                            setNewChildTitle(e.target.value);
+                            if (childError) setChildError('');
+                          }}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter' && e.nativeEvent.isComposing) {
+                              e.preventDefault();
+                              return;
+                            }
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === 'Escape') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (!submittingChild) {
+                                setNewChildTitle('');
+                                setChildError('');
+                                setAddingChild(false);
+                              }
+                            }
+                          }}
+                          placeholder="输入子卡片标题，回车创建…"
+                          aria-label="子卡片标题"
+                          aria-invalid={Boolean(childError)}
+                          aria-describedby={childError ? 'child-card-inline-error' : undefined}
+                        />
+                        <button
+                          type="submit"
+                          className="btn ghost xs inline-add-submit"
+                          disabled={pending || !newChildTitle.trim()}
+                        >
+                          {submittingChild ? '创建中…' : '创建'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost xs inline-add-submit"
+                          disabled={submittingChild}
+                          onClick={() => {
                             setNewChildTitle('');
+                            setChildError('');
                             setAddingChild(false);
-                          }
-                        }}
-                        placeholder="输入子卡片标题，回车创建…"
-                      />
+                          }}
+                        >
+                          取消
+                        </button>
+                      </div>
                     </form>
+                  )}
+                  {childError && (
+                    <div id="child-card-inline-error" className="inline-add-error" role="alert">
+                      {childError}
+                    </div>
                   )}
                 </section>
 
