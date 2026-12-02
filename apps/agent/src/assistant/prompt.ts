@@ -1,0 +1,143 @@
+import type { ClaimedAssistantRunPayload, DriverType } from '@slate/contracts';
+import { resolveUserPath } from '../local.js';
+
+export function buildAssistantPrompt(
+  payload: ClaimedAssistantRunPayload,
+  agentName: string,
+  driver: DriverType,
+): string {
+  const { run, project, cards, agents } = payload;
+  const compactCards = cards.map(c => ({
+    id: c.id,
+    title: c.title,
+    status: c.status,
+    priority: c.priority,
+    tags: c.tags,
+    bodyPreview: c.bodyPreview.slice(0, 180),
+    checklist: `${c.checklistDone}/${c.checklistTotal}`,
+    participants: c.participants.map(p => ({
+      name: p.agentName,
+      processing: p.processing,
+      activityText: p.activityText,
+    })),
+    updatedAt: c.updatedAt,
+  }));
+  const compactAgents = agents.map(a => ({ id: a.id, name: a.name, driver: a.driver, online: a.online }));
+
+  const common = [
+    `你是 Slate 看板的项目级助手「${agentName}」（驱动：${driver}）。`,
+    '【严格约束】本轮为只读分析与草稿建议模式：',
+    '1. 绝对不要修改任何本地文件，不要运行 git 写操作，也不要调用 `slate` CLI 写入看板。',
+    '2. 输出分为两段（使用简体中文，简洁克制）：先直接输出给人阅读的中文正文（不要加额外标题前缀），最后紧跟一个 ```slate-json ... ``` 代码块放结构化数据。',
+    `项目信息：${JSON.stringify({ id: project.id, name: project.name, description: project.description, hasRootPath: Boolean(project.rootPath) })}`,
+    `在线与已注册 Agent：${JSON.stringify(compactAgents)}`,
+    run.options.includeExistingCards
+      ? `当前项目看板卡片（共 ${compactCards.length} 张）：${JSON.stringify(compactCards)}`
+      : '（用户选择本轮不参考现有卡片）',
+    run.options.readWorkspace && project.rootPath?.trim()
+      ? `你可以只读查看当前工作目录（${resolveUserPath(project.rootPath)}）中的关键代码结构，但严禁写入或修改任何文件。`
+      : '本轮不需要扫描代码仓库，直接基于项目与卡片信息完成整理。',
+  ];
+
+  const fieldSplitRule = [
+    '【字段分工原则（严禁 body 与 checklist 重复）】',
+    '- `body`（任务文档）：只写 1~3 句简洁的背景目标与边界约束（为什么做、范围边界、不能动什么）；若无额外约束无需凑字数，**严禁在 body 中罗列具体步骤或复述 checklist**。',
+    '- `checklist`（任务清单）：只放可执行、可勾选的具体动作条目（做完一条勾一条），不要写空泛背景或重复目标。',
+  ].join('\n');
+
+  if (run.kind === 'card_draft') {
+    const multiRule = run.options.allowMultipleCards
+      ? '用户明确要求拆分多张卡片：请按独立交付目标输出 2~6 张结构清晰、粒度适中的卡片草稿到 `drafts` 数组，每张卡严格遵循上述 body 与 checklist 分工。'
+      : [
+          '【单卡优先原则】Slate 的单张卡片已自带「任务文档 + 多条任务清单（checklist）+ 单卡多 Agent 真并行」。',
+          '因此请默认只输出 **1 张**结构化卡片到 `drafts`（把同目标下的多步骤拆成 `checklist` 数组，不要把一件事强行拆成多张卡）。',
+          '如果用户输入里明显包含多件彼此完全无关、需要独立验收的事项，依然先在 `drafts` 里给 1 张主卡，同时在 `splitSuggestion` 字段用一句话提示（如："检测到 3 件独立事项，可按需切换为拆成 3 张卡"）。',
+        ].join('\n');
+
+    return [
+      ...common,
+      multiRule,
+      fieldSplitRule,
+      '若发现与现有某张卡片高度相似，在该草稿填写 `duplicateOfCardId`（必须是上面列表中的真实卡片 id）和简短 `duplicateReason`。',
+      '若用户意图极其模糊（例如只有两三个字如"优化一下"），可以填写 `clarifyQuestion`（最多 1 个简短追问），但仍必须给出 1 份可编辑草稿。',
+      '请先用 1~2 句简洁中文说明你的整理思路（该段文字会实时展示给用户），然后在末尾严格附带如下 ```slate-json 代码块：',
+      '```slate-json',
+      JSON.stringify(
+        {
+          clarifyQuestion: '(可选，仅输入明显模糊时填写)',
+          splitSuggestion: '(可选，仅检测到多件完全无关事项时填写)',
+          drafts: [
+            {
+              title: '清晰具体的任务标题',
+              body: '1~3 句背景目标与边界约束（不列步骤、不重复 checklist）',
+              status: 'todo',
+              priority: 'medium',
+              tags: ['前端'],
+              checklist: ['具体可勾选动作一', '具体可勾选动作二'],
+              suggestedAgentIds: ['(可选，从上面 Agent 列表中选 id)'],
+              duplicateOfCardId: null,
+              duplicateReason: '',
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+      '```',
+      `用户建卡意图：\n${run.prompt}`,
+    ].join('\n\n');
+  }
+
+  return [
+    ...common,
+    '请基于当前项目卡片回答用户问题：',
+    '- 先直接用精炼、直白的中文写出分析结论（不要废话，该段文字会实时流式展示给用户）。',
+    '- 然后在回复末尾附一个 ```slate-json 代码块，包含 `cardRefs`（重点提到的真实卡片 ID）与 `proposals`（需要改卡/建卡/归档时的待确认提案，纯只读问答时返回 `[]`）。',
+    fieldSplitRule,
+    '末尾结构化块示例：',
+    '```slate-json',
+    JSON.stringify(
+      {
+        cardRefs: [{ cardId: '真实卡片UUID', title: '卡片标题', status: 'doing', note: '简短标注' }],
+        proposals: [
+          {
+            id: 'p1',
+            type: 'archive_card',
+            cardId: '真实卡片UUID',
+            cardTitle: '卡片标题',
+            summary: '归档已完成卡片《xxx》',
+          },
+          {
+            id: 'p2',
+            type: 'update_card',
+            cardId: '真实卡片UUID',
+            cardTitle: '卡片标题',
+            summary: '将《xxx》调整为高优先',
+            patch: { priority: 'high' },
+          },
+          {
+            id: 'p3',
+            type: 'create_card',
+            summary: '新建子卡《xxx》',
+            draft: {
+              title: '子卡标题',
+              body: '1~2 句目标与边界约束（不重复 checklist）',
+              status: 'todo',
+              priority: 'medium',
+              tags: ['前端'],
+              checklist: ['具体可勾选动作一'],
+              suggestedAgentIds: [],
+              parentId: null,
+            },
+            mentions: [],
+            skipDefaultAgent: false,
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    '```',
+    `用户请求（preset=${run.preset ?? 'custom'}）：\n${run.prompt}`,
+  ].join('\n\n');
+}
