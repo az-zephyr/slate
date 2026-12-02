@@ -41,8 +41,9 @@
 - [ ] **功能与边界**：修复 `apps/api/src/domain/cards/decisions.ts` 中 `resolveCardDecision` 在 `wakeAgent: true` 时未校验目标 Agent 是否启用且仍归属当前项目的问题，与 `addComment` 路由隔离保持一致并补单测
 - [ ] **功能与边界**：为 `apps/api/src/domain/cards/shared.ts` 中 `resolveMentionAgents` 补充已停用 Agent 校验，避免 `@` 提及已停用 Agent 后在评论中残留永久 `pending` 响应状态
 - [ ] **功能与边界**：加固 `apps/agent/src/local.ts` 中 `resolveUserPath` 对 `~//` 前缀改用 `path.join(homedir(), ...)` 避免回落根目录 `/`，并让 `apps/api/src/config.ts` 的 `SLATE_SANDBOX` 支持 `~/` 展开
-- [ ] **类型与文档**：为 `apps/agent/src/api.ts` 中 `BoardApi.request` 补充 Bearer Token 错误脱敏与 `loginProgress` 显式返回类型 `AgentLoginRequest`，并补齐 `eventStream` 的 `\r\n` 分隔兼容与连接中断 `close` 兜底单测
 - [ ] **类型与文档**：为 `packages/contracts/src/index.ts` 的 `assistantProposalApplySchema` 补充 `actions` ID 唯一性校验与对应契约单测，与 `assistantRunResultSchema` 保持一致
+- [ ] **功能与边界**：修复 `apps/agent/src/local.ts` 中 `ensureCredential` 复用本地凭据时未校验 `options.projectId` 匹配的问题，避免带 `--project` 启动时误复用其他项目或全局凭据
+- [ ] **类型与文档**：为 `apps/agent/src/watch.ts` 的 `watchEvents`（SSE 断线重连、指令路由与 stale 定时器清理）与 `apps/agent/src/presence.ts` 的 `AgentPresenceReporter` 补齐单元测试
 
 ---
 
@@ -50,7 +51,6 @@
 
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
-| 2026-12-02 09:32 | 代码结构重构与性能优化 | 将 `apps/api/src/domain/cards.ts`（1402→458 行）拆分为 `cards/` 下 5 个无环子模块；`previewOutputFile` 改为 64 KiB 有界读取，`getCardDetail` 响应判定降至 $O(E+T)$，`resolveMentionAgents` 改为 `IN` 批量查询并补单测 | `pnpm check` / `pnpm build` 全通过 | `refactor(api): split cards domain into submodules and optimize detail and preview IO` |
 | 2026-12-02 09:47 | UI 与交互体验优化 | 为 `App.tsx` 项目弹窗与 `StatusBarProjectControls.tsx` 补齐分层 `Escape`/IME 保护、保存防重提交禁用态、内联错误提示、当前项目可用 Agent 过滤与清空默认 Agent 操作 | `pnpm check` / `pnpm build` 全通过 | `fix(web): harden project modal and status bar controls keyboard and error states` |
 | 2026-12-02 09:56 | 功能细节与边界 Bug 修复 | `updateCard` 增加多层父子环检测与缺失父卡 404、`changeCardStatus` 同列重排保 `completed_at`/`version`、`archiveCard` 幂等、`dismissCardDecision` 区分 404/409，并补齐产出/停止/回复/默认 Agent 跨项目与停用隔离 | `pnpm check` / `pnpm build` 全通过 | `fix(api): prevent multi-level parent cycles and harden card domain boundaries` |
 | 2026-12-02 10:50 | 类型安全与工程/文档完善 | 为 `packages/contracts` 补齐 `checklist` 项 ID 唯一性校验与独立合约单测套件（接入 `pnpm test`），并同步更新 `README.md` 补全项目助手、`slate ask` 与 `pnpm check` 门禁说明 | `pnpm check` / `pnpm build` 全通过 | `feat(contracts): enforce unique checklist IDs with contract tests and sync README` |
@@ -65,6 +65,7 @@
 | 2026-12-02 20:35 | 代码结构重构与性能优化 | 抽离 `apps/web/src/board-state.ts` 为顶部搜索引入 220ms 防抖（清空即时生效）并拆分仅刷 `/cards` 的 `loadCards` 路径，避免打字触发全量 `/projects`+`/agents`+`/cards` 请求与子抽屉多余刷新；为 `streamByRunId` 增加终态（`draftRun`/`ProjectAssistantPanel`）精准清理、重复 delta 跳过与 12 条 LRU 上限，并新增 `apps/web/test/board-state.test.mjs` 单测 | `pnpm lint` / `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `perf(web): debounce board search requests and evict terminal assistant streams` |
 | 2026-12-02 21:34 | UI 与交互体验优化 | 在 `apps/web/src/card-drawer/utils.ts` 抽离对齐 `@slate/contracts` 的标签/子卡片标题校验函数，并在 `CardDrawer.tsx` 加固 `addTag`/`removeTag`/`addChildCard` 的失败草稿保留、重复与上限提示、IME Enter/Escape 保护、防重提交、内联错误与键盘交互样式，补充 `@slate/web` 单测 | `pnpm lint` / `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(web): harden card drawer tag and sub-card forms with inline validation` |
 | 2026-12-02 22:20 | 功能细节与边界 Bug 修复 | 修复 `apps/api/src/domain/cards/outputs.ts` 中 `readBoundedFile` 截断 64 KiB 时改用流式 `TextDecoder` 消除尾部多字节 UTF-8 乱码，并为 `previewOutputFile` 的 `rootPath`/`sandboxRoot`/`output.path` 补齐安全 `~/` 展开（兼容 `~//` 与根目录边界）及 API 边界单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): prevent UTF-8 truncation garbling and expand tilde paths in output preview` |
+| 2026-12-02 23:22 | 类型安全与工程/文档完善 | 为 `apps/agent/src/api.ts` 补齐 `loginProgress` 显式返回类型 `AgentLoginProgressResponse`、`BoardApi.request` Bearer Token 错误脱敏与 `null`/非 JSON 错误体兜底；加固 `eventStream` 的跨分片 `\r\n` 兼容、`close` 断连兜底与中止保护，并新增 `apps/agent/test/board-api.test.ts` 单测套件 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): type loginProgress, redact tokens in BoardApi errors, and harden SSE stream` |
 
 ---
 

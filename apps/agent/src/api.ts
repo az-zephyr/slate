@@ -2,6 +2,7 @@ import http from 'node:http';
 import type {
   AgentIdentity,
   AgentLoginProgress,
+  AgentLoginRequest,
   AgentPresenceAck,
   AgentPresenceReport,
   AssistantRunProgressInput,
@@ -17,12 +18,14 @@ import type {
 import type { Credential } from './local.js';
 
 export type StreamFrame = { event: string; data: string };
+export type AgentLoginProgressResponse = Omit<AgentLoginRequest, 'userCode' | 'verificationUri'>;
 
 export class BoardApi {
   readonly base: string;
   constructor(
     private readonly cred: Credential,
     private readonly fetcher: typeof fetch = fetch,
+    private readonly httpRequest: typeof http.request = http.request,
   ) {
     this.base = cred.apiBase;
   }
@@ -39,8 +42,13 @@ export class BoardApi {
       signal: init.signal ?? AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
-      const body = (await response.json().catch(() => ({}))) as { message?: string };
-      throw new Error(`看板 API ${response.status}: ${body.message ?? '请求失败'}`);
+      const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
+      const rawMessage =
+        body && typeof body === 'object' && typeof body.message === 'string' && body.message.trim()
+          ? body.message
+          : '请求失败';
+      const safeMessage = this.cred.token ? rawMessage.replaceAll(this.cred.token, '[redacted]') : rawMessage;
+      throw new Error(`看板 API ${response.status}: ${safeMessage}`);
     }
     return (await response.json()) as T;
   }
@@ -92,7 +100,7 @@ export class BoardApi {
   }
 
   loginProgress(requestId: string, body: AgentLoginProgress) {
-    return this.request(`/agents/login/${requestId}/progress`, {
+    return this.request<AgentLoginProgressResponse>(`/agents/login/${requestId}/progress`, {
       method: 'POST',
       body: JSON.stringify(body),
     });
@@ -120,7 +128,7 @@ export class BoardApi {
   }
 
   eventStream(signal: AbortSignal, onFrame: (frame: StreamFrame) => void): Promise<void> {
-    const qs = this.cred.projectId ? `?projectId=${this.cred.projectId}` : '';
+    const qs = this.cred.projectId ? `?${new URLSearchParams({ projectId: this.cred.projectId }).toString()}` : '';
     const url = new URL(`${this.base}/events/stream${qs}`);
     return new Promise((resolve, reject) => {
       if (signal.aborted) {
@@ -128,6 +136,7 @@ export class BoardApi {
         return;
       }
       let settled = false;
+      let responseReceived = false;
       const done = (err?: Error) => {
         if (settled) return;
         settled = true;
@@ -135,15 +144,16 @@ export class BoardApi {
         if (err && !signal.aborted) reject(err);
         else resolve();
       };
-      const req = http.request(
+      const req = this.httpRequest(
         {
           hostname: url.hostname,
-          port: url.port,
+          port: url.port || undefined,
           path: url.pathname + url.search,
           method: 'GET',
           headers: { authorization: `Bearer ${this.cred.token}`, accept: 'text/event-stream' },
         },
         res => {
+          responseReceived = true;
           if (res.statusCode !== 200) {
             res.resume();
             done(new Error(`SSE 状态码 ${res.statusCode}`));
@@ -151,9 +161,10 @@ export class BoardApi {
           }
           let buf = '';
           res.setEncoding('utf8');
-          res.on('data', chunk => {
-            buf += chunk;
+          res.on('data', (chunk: string) => {
+            buf = (buf + chunk).replaceAll('\r\n', '\n');
             for (let idx = buf.indexOf('\n\n'); idx >= 0; idx = buf.indexOf('\n\n')) {
+              if (settled || signal.aborted) break;
               const block = buf.slice(0, idx);
               buf = buf.slice(idx + 2);
               let event = 'message';
@@ -162,10 +173,19 @@ export class BoardApi {
                 if (line.startsWith('event:')) event = line.slice(6).trim();
                 else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
               }
-              if (dataLines.length) onFrame({ event, data: dataLines.join('\n') });
+              if (dataLines.length) {
+                try {
+                  onFrame({ event, data: dataLines.join('\n') });
+                } catch (err) {
+                  req.destroy();
+                  done(err instanceof Error ? err : new Error(String(err)));
+                  return;
+                }
+              }
             }
           });
           res.on('end', () => done());
+          res.on('close', () => done(res.complete ? undefined : new Error('SSE 连接中断')));
           res.on('error', err => done(err));
         },
       );
@@ -175,6 +195,9 @@ export class BoardApi {
       };
       signal.addEventListener('abort', abort, { once: true });
       req.on('error', err => done(err));
+      req.on('close', () => {
+        if (!responseReceived) done(new Error('SSE 连接中断'));
+      });
       req.end();
     });
   }
