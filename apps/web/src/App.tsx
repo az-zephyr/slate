@@ -12,9 +12,13 @@ import { AgentDrawer } from './AgentDrawer';
 import { api, subscribeBoardStream } from './api';
 import {
   buildCardsQueryString,
+  buildCardUrl,
+  buildProjectUrl,
   isTerminalAssistantRunStatus,
   pruneAssistantStreamCache,
+  resolveInitialProjectId,
   SEARCH_DEBOUNCE_MS,
+  SELECTED_PROJECT_STORAGE_KEY,
   upsertAssistantStreamDelta,
 } from './board-state';
 import { CardDrawer } from './CardDrawer';
@@ -32,9 +36,36 @@ interface FloatingToastState {
   onAction?: () => void;
 }
 
+function readStoredProjectId(): string | null {
+  try {
+    return window.localStorage.getItem(SELECTED_PROJECT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredProjectId(projectId: string) {
+  try {
+    if (projectId) window.localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, projectId);
+    else window.localStorage.removeItem(SELECTED_PROJECT_STORAGE_KEY);
+  } catch {
+    // Ignore storage quota or restricted browser context errors
+  }
+}
+
+function syncProjectUrl(projectId: string) {
+  const nextUrl = buildProjectUrl(location.pathname, location.search, location.hash, projectId);
+  const currentUrl = `${location.pathname}${location.search}${location.hash}`;
+  if (nextUrl !== currentUrl) {
+    history.replaceState(null, '', nextUrl);
+  }
+}
+
 export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(() =>
+    resolveInitialProjectId(location.search, readStoredProjectId()),
+  );
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(() =>
@@ -154,11 +185,18 @@ export function App() {
       ]);
       if (signal.aborted || seq !== loadSeqRef.current) return;
 
+      const isFirstMetaLoad = !hasLoadedMetaRef.current;
       hasLoadedMetaRef.current = true;
       setProjects(projList);
       setAgents(agentRes.agents);
       const activeProjId = projList.find(p => p.id === selectedProjectId)?.id ?? projList[0]?.id ?? '';
-      if (activeProjId && activeProjId !== selectedProjectId) setSelectedProjectId(activeProjId);
+      if (activeProjId !== selectedProjectId) {
+        setSelectedProjectId(activeProjId);
+      }
+      if (isFirstMetaLoad || activeProjId !== selectedProjectId) {
+        writeStoredProjectId(activeProjId);
+      }
+      syncProjectUrl(activeProjId);
 
       const cardsSeq = ++cardsSeqRef.current;
       cardsAbortRef.current?.abort();
@@ -334,8 +372,13 @@ export function App() {
 
   const openCard = useCallback((id: string | null) => {
     setSelectedCardId(id);
-    if (id) history.replaceState(null, '', `#card=${id}`);
-    else history.replaceState(null, '', location.pathname);
+    history.replaceState(null, '', buildCardUrl(location.pathname, location.search, id));
+  }, []);
+
+  const selectProject = useCallback((projectId: string) => {
+    setSelectedProjectId(projectId);
+    writeStoredProjectId(projectId);
+    syncProjectUrl(projectId);
   }, []);
 
   function openCreateCardModal(status: CardStatus = 'todo') {
@@ -389,12 +432,12 @@ export function App() {
     (createdProjectId?: string) => {
       setProjectModal(null);
       if (createdProjectId) {
-        setSelectedProjectId(createdProjectId);
+        selectProject(createdProjectId);
         return;
       }
       void loadAll();
     },
-    [loadAll],
+    [loadAll, selectProject],
   );
 
   async function quickUpdateRootPath(rootPath: string) {
@@ -483,7 +526,7 @@ export function App() {
             <ProjectMenu
               projects={projects}
               currentProject={currentProject}
-              onSelectProject={setSelectedProjectId}
+              onSelectProject={selectProject}
               onCreateProject={() => setProjectModal('create')}
               onEditProject={() => setProjectModal('edit')}
             />

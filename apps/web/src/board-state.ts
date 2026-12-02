@@ -2,6 +2,40 @@ import type { AssistantRunStatus, AssistantStreamDelta, ProjectAssistantRun } fr
 
 export const SEARCH_DEBOUNCE_MS = 220;
 export const MAX_ASSISTANT_STREAM_CACHE_ENTRIES = 12;
+export const SELECTED_PROJECT_STORAGE_KEY = 'slate.selectedProjectId';
+export const PROJECT_QUERY_PARAM = 'project';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeProjectId(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? '';
+  return UUID_PATTERN.test(trimmed) ? trimmed : '';
+}
+
+export function parseProjectIdFromSearch(search: string): string {
+  const params = new URLSearchParams(search);
+  return normalizeProjectId(params.get(PROJECT_QUERY_PARAM));
+}
+
+export function resolveInitialProjectId(search: string, storedProjectId: string | null | undefined): string {
+  return parseProjectIdFromSearch(search) || normalizeProjectId(storedProjectId);
+}
+
+export function buildProjectUrl(pathname: string, search: string, hash: string, projectId: string): string {
+  const params = new URLSearchParams(search);
+  const normalized = normalizeProjectId(projectId);
+  if (normalized) {
+    params.set(PROJECT_QUERY_PARAM, normalized);
+  } else {
+    params.delete(PROJECT_QUERY_PARAM);
+  }
+  const qs = params.toString();
+  return `${pathname}${qs ? `?${qs}` : ''}${hash}`;
+}
+
+export function buildCardUrl(pathname: string, search: string, cardId: string | null): string {
+  return `${pathname}${search}${cardId ? `#card=${cardId}` : ''}`;
+}
 
 export interface BoardCardFilterParams {
   projectId?: string;
