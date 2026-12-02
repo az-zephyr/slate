@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -1932,5 +1932,162 @@ describe('V2 Collaborative Kanban API', () => {
     ).json().claimed;
     expect(claimA2.run.id).toBe(runANoCards.id);
     expect(claimA2.cards).toEqual([]);
+  });
+
+  it('avoids UTF-8 replacement garbling on 64 KiB output truncation and expands tilde paths safely', async () => {
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: 'UTF-8 预览测试', rootPath: sandboxDir },
+      })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '多字节截断测试卡' },
+      })
+    ).json();
+
+    // 1. Multi-byte UTF-8 boundary cases around 64 KiB
+    const cases = [
+      {
+        file: 'utf8-3b-split1.txt',
+        content: `${'a'.repeat(64 * 1024 - 1)}中`,
+        expected: 'a'.repeat(64 * 1024 - 1),
+        truncated: true,
+      },
+      {
+        file: 'utf8-3b-split2.txt',
+        content: `${'a'.repeat(64 * 1024 - 2)}中`,
+        expected: 'a'.repeat(64 * 1024 - 2),
+        truncated: true,
+      },
+      {
+        file: 'utf8-4b-split3.txt',
+        content: `${'a'.repeat(64 * 1024 - 3)}🚀`,
+        expected: 'a'.repeat(64 * 1024 - 3),
+        truncated: true,
+      },
+      {
+        file: 'utf8-3b-exact.txt',
+        content: `${'a'.repeat(64 * 1024 - 3)}中`,
+        expected: `${'a'.repeat(64 * 1024 - 3)}中`,
+        truncated: false,
+      },
+      {
+        file: 'utf8-3b-exact-plus1.txt',
+        content: `${'a'.repeat(64 * 1024 - 3)}中!`,
+        expected: `${'a'.repeat(64 * 1024 - 3)}中`,
+        truncated: true,
+      },
+    ];
+
+    for (const tc of cases) {
+      writeFileSync(path.join(sandboxDir, tc.file), tc.content, 'utf8');
+      const added = (
+        await app.inject({
+          method: 'POST',
+          url: `/v1/cards/${card.id}/outputs`,
+          payload: { label: tc.file, path: tc.file },
+        })
+      ).json();
+      const preview = (
+        await app.inject({
+          method: 'GET',
+          url: `/v1/cards/${card.id}/outputs/${added.output.id}/preview`,
+        })
+      ).json();
+      expect(preview.truncated).toBe(tc.truncated);
+      expect(preview.content).toBe(tc.expected);
+      expect(preview.content).not.toContain('\uFFFD');
+    }
+
+    // 2. Tilde (~/) expansion for project rootPath and output.path while keeping directory isolation intact
+    const fakeHome = mkdtempSync(path.join(tmpdir(), 'wb-v2-home-'));
+    const previousHome = process.env.HOME;
+    try {
+      process.env.HOME = fakeHome;
+      const tildeProjectDir = path.join(fakeHome, 'demo-proj');
+      mkdirSync(path.join(tildeProjectDir, 'docs'), { recursive: true });
+      writeFileSync(path.join(tildeProjectDir, 'docs', 'report.md'), '# 波浪线路径预览\n正常读取', 'utf8');
+      writeFileSync(path.join(fakeHome, 'outside-secret.txt'), 'TOP_SECRET', 'utf8');
+
+      const tildeProject = (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/projects',
+          payload: { name: '波浪线项目', rootPath: '~/demo-proj' },
+        })
+      ).json();
+      const tildeCard = (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/cards',
+          payload: { projectId: tildeProject.id, title: '波浪线预览卡片' },
+        })
+      ).json();
+
+      const relOut = (
+        await app.inject({
+          method: 'POST',
+          url: `/v1/cards/${tildeCard.id}/outputs`,
+          payload: { label: '相对路径产出', path: 'docs/report.md' },
+        })
+      ).json();
+      const tildeOut = (
+        await app.inject({
+          method: 'POST',
+          url: `/v1/cards/${tildeCard.id}/outputs`,
+          payload: { label: '波浪线路径产出', path: '~/demo-proj/docs/report.md' },
+        })
+      ).json();
+      const doubleSlashTildeOut = (
+        await app.inject({
+          method: 'POST',
+          url: `/v1/cards/${tildeCard.id}/outputs`,
+          payload: { label: '双斜杠波浪线产出', path: '~//demo-proj/docs/report.md' },
+        })
+      ).json();
+      const outsideTildeOut = (
+        await app.inject({
+          method: 'POST',
+          url: `/v1/cards/${tildeCard.id}/outputs`,
+          payload: { label: '越权波浪线路径', path: '~/outside-secret.txt' },
+        })
+      ).json();
+
+      const relPreview = await app.inject({
+        method: 'GET',
+        url: `/v1/cards/${tildeCard.id}/outputs/${relOut.output.id}/preview`,
+      });
+      expect(relPreview.statusCode).toBe(200);
+      expect(relPreview.json().content).toContain('# 波浪线路径预览');
+
+      const tildePreview = await app.inject({
+        method: 'GET',
+        url: `/v1/cards/${tildeCard.id}/outputs/${tildeOut.output.id}/preview`,
+      });
+      expect(tildePreview.statusCode).toBe(200);
+      expect(tildePreview.json().content).toContain('正常读取');
+
+      const doubleSlashPreview = await app.inject({
+        method: 'GET',
+        url: `/v1/cards/${tildeCard.id}/outputs/${doubleSlashTildeOut.output.id}/preview`,
+      });
+      expect(doubleSlashPreview.statusCode).toBe(200);
+      expect(doubleSlashPreview.json().content).toContain('正常读取');
+
+      const outsidePreview = await app.inject({
+        method: 'GET',
+        url: `/v1/cards/${tildeCard.id}/outputs/${outsideTildeOut.output.id}/preview`,
+      });
+      expect(outsidePreview.statusCode).toBe(403);
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
+      rmSync(fakeHome, { recursive: true, force: true });
+    }
   });
 });
