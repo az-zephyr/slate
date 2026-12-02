@@ -307,6 +307,31 @@ function sanitizeDraft(
   };
 }
 
+function allocateProposalId(rawId: unknown, usedIds: Set<string>, nextAuto: () => number): string {
+  const raw = typeof rawId === 'string' ? rawId.trim().slice(0, 64) : '';
+  if (!raw) {
+    let candidate = `p-${nextAuto()}`;
+    while (usedIds.has(candidate)) {
+      candidate = `p-${nextAuto()}`;
+    }
+    usedIds.add(candidate);
+    return candidate;
+  }
+  if (!usedIds.has(raw)) {
+    usedIds.add(raw);
+    return raw;
+  }
+  let suffixIdx = 2;
+  while (true) {
+    const suffix = `-${suffixIdx++}`;
+    const candidate = `${raw.slice(0, 64 - suffix.length)}${suffix}`;
+    if (!usedIds.has(candidate)) {
+      usedIds.add(candidate);
+      return candidate;
+    }
+  }
+}
+
 export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantRunPayload): AssistantRunResult {
   const cardsById = new Map(payload.cards.map(c => [c.id, c]));
   const parsed = extractJsonObject(rawText);
@@ -397,14 +422,16 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
   const proposals: AssistantProposalAction[] = [];
   if (Array.isArray(parsed.proposals)) {
     let idx = 1;
+    const usedProposalIds = new Set<string>();
+    const nextAuto = () => idx++;
     for (const item of parsed.proposals) {
       if (!item || typeof item !== 'object') continue;
       const obj = item as Record<string, unknown>;
-      const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 64) : `p-${idx++}`;
       const summary = typeof obj.summary === 'string' ? obj.summary.trim().slice(0, 200) : '';
       if (obj.type === 'archive_card') {
         const card = typeof obj.cardId === 'string' ? cardsById.get(obj.cardId) : undefined;
         if (!card) continue;
+        const id = allocateProposalId(obj.id, usedProposalIds, nextAuto);
         proposals.push({
           id,
           type: 'archive_card',
@@ -433,6 +460,7 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
           patch.status = rawPatch.status as CardStatus;
         }
         if (Object.keys(patch).length === 0) continue;
+        const id = allocateProposalId(obj.id, usedProposalIds, nextAuto);
         proposals.push({
           id,
           type: 'update_card',
@@ -445,6 +473,7 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
         const draft = sanitizeDraft(obj.draft, cardsById, payload.agents);
         if (!draft) continue;
         const mentions = resolveAgentIds(obj.mentions ?? draft.suggestedAgentIds, payload.agents);
+        const id = allocateProposalId(obj.id, usedProposalIds, nextAuto);
         proposals.push({
           id,
           type: 'create_card',

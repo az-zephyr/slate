@@ -167,7 +167,7 @@ export const agentLoginProgressSchema = z
     status: z.enum(['starting', 'waiting_user', 'succeeded', 'failed', 'cancelled', 'expired']),
     verificationUri: httpUrlSchema(500).optional(),
     userCode: z.string().trim().min(1).max(40).optional(),
-    expiresAt: z.string().trim().min(1).max(40).optional(),
+    expiresAt: z.string().trim().datetime({ offset: true }).max(40).optional(),
     message: z.string().trim().max(500).optional(),
   })
   .strict();
@@ -557,9 +557,17 @@ export const assistantRunResultSchema = z
     reply: z.string().trim().max(50000).default(''),
     clarifyQuestion: z.string().trim().max(1000).optional(),
     splitSuggestion: z.string().trim().max(500).optional(),
-    cardRefs: z.array(assistantCardRefSchema).max(30).default([]),
+    cardRefs: z
+      .array(assistantCardRefSchema)
+      .max(30)
+      .refine(refs => new Set(refs.map(r => r.cardId)).size === refs.length, '引用卡片 ID 不能重复')
+      .default([]),
     drafts: z.array(assistantCardDraftSchema).max(20).default([]),
-    proposals: z.array(assistantProposalActionSchema).max(30).default([]),
+    proposals: z
+      .array(assistantProposalActionSchema)
+      .max(30)
+      .refine(items => new Set(items.map(i => i.id)).size === items.length, '提案 ID 不能重复')
+      .default([]),
   })
   .strict();
 export type AssistantRunResult = z.infer<typeof assistantRunResultSchema>;

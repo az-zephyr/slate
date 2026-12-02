@@ -1,7 +1,14 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
-import type { CardDetail, CardEvent, ClaimedAssistantRunPayload, Project, ProjectAssistantRun } from '@slate/contracts';
+import {
+  assistantRunResultSchema,
+  type CardDetail,
+  type CardEvent,
+  type ClaimedAssistantRunPayload,
+  type Project,
+  type ProjectAssistantRun,
+} from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   AssistantRunner,
@@ -479,5 +486,126 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
       ),
     ).toBe('Error: invalid flag');
     expect(extractAgyStderrSummary('warning: only a warning')).toBeUndefined();
+  });
+
+  it('deduplicates colliding and max-length LLM proposal IDs to satisfy assistantRunResultSchema', () => {
+    const agentId = '11111111-1111-4111-8111-111111111111';
+    const projectId = '44444444-4444-4444-8444-444444444444';
+    const cardA = '33333333-3333-4333-8333-333333333333';
+    const cardB = '33333333-3333-4333-8333-333333333334';
+    const longId = 'x'.repeat(64);
+    const now = new Date().toISOString();
+
+    const payload: ClaimedAssistantRunPayload = {
+      run: {
+        id: '66666666-6666-4666-8666-666666666666',
+        projectId,
+        threadId: '77777777-7777-4777-8777-777777777777',
+        agentId,
+        agentName: 'Codex',
+        driver: 'codex',
+        kind: 'assistant_chat',
+        preset: 'cleanup',
+        prompt: '清理看板',
+        options: { includeExistingCards: true, readWorkspace: false, allowMultipleCards: false },
+        status: 'running',
+        activityText: '',
+        sessionId: null,
+        result: null,
+        appliedActionIds: [],
+        errorMessage: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      project: {
+        id: projectId,
+        name: 'Slate',
+        description: '',
+        rootPath: '',
+        defaultAgentId: agentId,
+        parallelMode: 'auto',
+        createdAt: now,
+      },
+      cards: [
+        {
+          id: cardA,
+          projectId,
+          projectName: 'Slate',
+          parentId: null,
+          title: '卡片 A',
+          bodyPreview: '',
+          status: 'done',
+          priority: 'medium',
+          tags: [],
+          checklistTotal: 0,
+          checklistDone: 0,
+          outputCount: 0,
+          commentCount: 0,
+          pendingDecisionCount: 0,
+          position: 0,
+          version: 1,
+          participants: [],
+          archivedAt: null,
+          completedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: cardB,
+          projectId,
+          projectName: 'Slate',
+          parentId: null,
+          title: '卡片 B',
+          bodyPreview: '',
+          status: 'todo',
+          priority: 'low',
+          tags: [],
+          checklistTotal: 0,
+          checklistDone: 0,
+          outputCount: 0,
+          commentCount: 0,
+          pendingDecisionCount: 0,
+          position: 1,
+          version: 1,
+          participants: [],
+          archivedAt: null,
+          completedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+      agents: [{ id: agentId, name: 'Codex', driver: 'codex', online: true, enabled: true }],
+    };
+
+    const raw = [
+      '发现若干待整理项。',
+      '```slate-json',
+      JSON.stringify({
+        cardRefs: [
+          { cardId: cardA, title: '卡片 A', status: 'done' },
+          { cardId: cardA, title: '卡片 A 重复', status: 'done' },
+        ],
+        proposals: [
+          {
+            id: 'p-1',
+            type: 'archive_card',
+            cardId: '00000000-0000-4000-8000-000000000099',
+            summary: '无效项应被丢弃',
+          },
+          { id: 'p-1', type: 'archive_card', cardId: cardA, summary: '归档卡片 A' },
+          { type: 'update_card', cardId: cardB, summary: '提高卡片 B 优先级', patch: { priority: 'high' } },
+          { id: 'p-1', type: 'create_card', summary: '新建跟进任务', draft: { title: '跟进任务' } },
+          { id: longId, type: 'create_card', summary: '超长 ID 1', draft: { title: '超长 ID 任务 1' } },
+          { id: longId, type: 'create_card', summary: '超长 ID 2', draft: { title: '超长 ID 任务 2' } },
+        ],
+      }),
+      '```',
+    ].join('\n');
+
+    const result = parseAssistantOutput(raw, payload);
+    expect(result.cardRefs).toHaveLength(1);
+    expect(result.proposals.map(p => p.id)).toEqual(['p-1', 'p-2', 'p-1-2', longId, `${'x'.repeat(62)}-2`]);
+    expect(result.proposals.every(p => p.id.length <= 64)).toBe(true);
+    expect(assistantRunResultSchema.safeParse(result).success).toBe(true);
   });
 });

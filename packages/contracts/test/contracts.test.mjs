@@ -3,15 +3,24 @@ import test from 'node:test';
 import {
   agentLoginProgressSchema,
   agentPresenceReportSchema,
+  agentRegisterSchema,
+  agentUpdateSchema,
   assistantProposalApplySchema,
   assistantRunCreateSchema,
+  assistantRunProgressSchema,
+  assistantRunResultSchema,
   assistantRunStreamSchema,
   cardCreateSchema,
   cardDecisionCreateSchema,
   cardDecisionResolveSchema,
   cardOutputInputSchema,
+  cardStatusChangeSchema,
   cardUpdateSchema,
   checklistSchema,
+  commentCreateSchema,
+  processingReportSchema,
+  projectCreateSchema,
+  projectUpdateSchema,
 } from '../src/index.ts';
 
 const VALID_UUID_1 = '00000000-0000-4000-8000-000000000001';
@@ -216,4 +225,130 @@ test('agentPresenceReportSchema and assistant schemas enforce strict boundaries'
     }).success,
     true,
   );
+});
+
+test('agentLoginProgressSchema enforces ISO-8601 expiresAt timestamps', () => {
+  for (const badTs of ['not-a-date', '2026-12-02', '2026-13-45T99:99:99Z', '   ']) {
+    assert.equal(
+      agentLoginProgressSchema.safeParse({ status: 'waiting_user', expiresAt: badTs }).success,
+      false,
+      `should reject invalid expiresAt: ${badTs}`,
+    );
+  }
+
+  for (const goodTs of ['2026-12-02T14:50:00.000Z', ' 2026-12-02T22:50:00+08:00 ']) {
+    const parsed = agentLoginProgressSchema.safeParse({ status: 'waiting_user', expiresAt: goodTs });
+    assert.equal(parsed.success, true, `should accept ISO-8601 expiresAt: ${goodTs}`);
+    if (parsed.success) {
+      assert.equal(parsed.data.expiresAt, goodTs.trim());
+    }
+  }
+});
+
+test('assistantRunResultSchema enforces unique proposal IDs and cardRef IDs', () => {
+  const defaults = assistantRunResultSchema.safeParse({});
+  assert.equal(defaults.success, true);
+  if (defaults.success) {
+    assert.deepEqual(defaults.data, { reply: '', cardRefs: [], drafts: [], proposals: [] });
+  }
+
+  const dupProposals = assistantRunResultSchema.safeParse({
+    reply: '分析完成',
+    proposals: [
+      {
+        id: 'p1',
+        type: 'archive_card',
+        cardId: VALID_UUID_1,
+        cardTitle: '卡片 A',
+        summary: '归档卡片 A',
+      },
+      {
+        id: ' p1 ',
+        type: 'archive_card',
+        cardId: VALID_UUID_2,
+        cardTitle: '卡片 B',
+        summary: '归档卡片 B',
+      },
+    ],
+  });
+  assert.equal(dupProposals.success, false);
+  if (!dupProposals.success) {
+    assert.match(dupProposals.error.issues[0]?.message ?? '', /提案 ID 不能重复/);
+  }
+
+  const dupRefs = assistantRunResultSchema.safeParse({
+    reply: '分析完成',
+    cardRefs: [
+      { cardId: VALID_UUID_1, title: '卡片 A', status: 'doing' },
+      { cardId: VALID_UUID_1, title: '卡片 A 重复', status: 'doing' },
+    ],
+  });
+  assert.equal(dupRefs.success, false);
+  if (!dupRefs.success) {
+    assert.match(dupRefs.error.issues[0]?.message ?? '', /引用卡片 ID 不能重复/);
+  }
+
+  const validProgress = assistantRunProgressSchema.safeParse({
+    status: 'succeeded',
+    result: {
+      reply: '已整理',
+      cardRefs: [
+        { cardId: VALID_UUID_1, title: '卡片 A', status: 'doing' },
+        { cardId: VALID_UUID_2, title: '卡片 B', status: 'done' },
+      ],
+      proposals: [
+        {
+          id: 'p1',
+          type: 'archive_card',
+          cardId: VALID_UUID_2,
+          cardTitle: '卡片 B',
+          summary: '归档卡片 B',
+        },
+        {
+          id: 'p2',
+          type: 'update_card',
+          cardId: VALID_UUID_1,
+          cardTitle: '卡片 A',
+          summary: '调整优先级',
+          patch: { priority: 'high' },
+        },
+      ],
+    },
+  });
+  assert.equal(validProgress.success, true);
+});
+
+test('project, agent, comment, status, and processing schemas enforce strict contracts', () => {
+  const proj = projectCreateSchema.safeParse({ name: '  Slate  ' });
+  assert.equal(proj.success, true);
+  if (proj.success) {
+    assert.equal(proj.data.name, 'Slate');
+    assert.equal(proj.data.description, '');
+    assert.equal(proj.data.rootPath, '');
+    assert.equal(proj.data.parallelMode, 'auto');
+  }
+  assert.equal(projectCreateSchema.safeParse({ name: 'Slate', defaultAgentId: 'not-a-uuid' }).success, false);
+  assert.equal(projectUpdateSchema.safeParse({ defaultAgentId: null, parallelMode: 'worktree' }).success, true);
+  assert.equal(projectUpdateSchema.safeParse({ unknown: 1 }).success, false);
+
+  assert.equal(agentRegisterSchema.safeParse({ name: 'Codex', driver: 'codex', projectId: null }).success, true);
+  assert.equal(agentRegisterSchema.safeParse({ name: 'Codex', driver: 'invalid-driver' }).success, false);
+  assert.equal(agentUpdateSchema.safeParse({ enabled: false, projectId: VALID_UUID_1 }).success, true);
+
+  assert.equal(cardStatusChangeSchema.safeParse({ status: 'review', position: 0, note: '已完成' }).success, true);
+  assert.equal(cardStatusChangeSchema.safeParse({ status: 'review', position: -1 }).success, false);
+
+  assert.equal(commentCreateSchema.safeParse({ text: '   ' }).success, false);
+  const okComment = commentCreateSchema.safeParse({ text: ' 请验收 ', mentions: [VALID_UUID_1] });
+  assert.equal(okComment.success, true);
+  if (okComment.success) {
+    assert.equal(okComment.data.text, '请验收');
+  }
+
+  const okProc = processingReportSchema.safeParse({ eventId: VALID_UUID_1, branch: 'slate/abc/codex' });
+  assert.equal(okProc.success, true);
+  if (okProc.success) {
+    assert.equal(okProc.data.activityText, '');
+  }
+  assert.equal(processingReportSchema.safeParse({ eventId: 'bad-id' }).success, false);
 });

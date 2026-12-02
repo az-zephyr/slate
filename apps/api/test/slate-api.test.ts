@@ -305,6 +305,52 @@ describe('V2 Collaborative Kanban API', () => {
     expect(streamRes.statusCode).toBe(200);
     expect(streamRes.json()).toEqual({ ok: true });
 
+    const dupProposalProgressRes = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/assistant-runs/${run1.id}/progress`,
+      headers: codexHeader,
+      payload: {
+        status: 'succeeded',
+        result: {
+          reply: '重复提案 ID 校验',
+          proposals: [
+            {
+              id: 'p-dup',
+              type: 'archive_card',
+              cardId: existingCard.id,
+              cardTitle: existingCard.title,
+              summary: '归档 1',
+            },
+            {
+              id: ' p-dup ',
+              type: 'archive_card',
+              cardId: existingCard.id,
+              cardTitle: existingCard.title,
+              summary: '归档 2',
+            },
+          ],
+        },
+      },
+    });
+    expect(dupProposalProgressRes.statusCode).toBe(400);
+
+    const dupRefProgressRes = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/assistant-runs/${run1.id}/progress`,
+      headers: codexHeader,
+      payload: {
+        status: 'succeeded',
+        result: {
+          reply: '重复引用卡片校验',
+          cardRefs: [
+            { cardId: existingCard.id, title: existingCard.title, status: 'done' },
+            { cardId: existingCard.id, title: existingCard.title, status: 'done' },
+          ],
+        },
+      },
+    });
+    expect(dupRefProgressRes.statusCode).toBe(400);
+
     const progressRes = await app.inject({
       method: 'POST',
       url: `/v1/agents/assistant-runs/${run1.id}/progress`,
@@ -599,6 +645,19 @@ describe('V2 Collaborative Kanban API', () => {
     });
     expect(badUriRes.statusCode).toBe(400);
 
+    const badExpiresRes = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/login/${loginReq.id}/progress`,
+      headers: codexHeader,
+      payload: {
+        status: 'waiting_user',
+        verificationUri: 'https://auth.example.com/codex/device',
+        userCode: 'ABCD-12345',
+        expiresAt: 'not-a-timestamp',
+      },
+    });
+    expect(badExpiresRes.statusCode).toBe(400);
+
     const okUriRes = await app.inject({
       method: 'POST',
       url: `/v1/agents/login/${loginReq.id}/progress`,
@@ -607,6 +666,7 @@ describe('V2 Collaborative Kanban API', () => {
         status: 'waiting_user',
         verificationUri: 'https://auth.example.com/codex/device',
         userCode: 'ABCD-12345',
+        expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
       },
     });
     expect(okUriRes.statusCode).toBe(200);
