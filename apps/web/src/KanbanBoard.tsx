@@ -1,0 +1,392 @@
+import { type AgentInfo, type CardStatus, type CardSummary, type Project, priorityLabels } from '@slate/contracts';
+import { CheckSquare, MessageSquare, Paperclip, Plus } from 'lucide-react';
+import {
+  type DragEvent,
+  type FormEvent,
+  memo,
+  type KeyboardEvent as ReactKeyboardEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { api } from './api';
+
+export const BOARD_COLUMNS: { id: CardStatus; label: string; dotColor: string }[] = [
+  { id: 'todo', label: '待办', dotColor: '#2563eb' },
+  { id: 'doing', label: '进行中', dotColor: '#ff6b35' },
+  { id: 'review', label: '待验收', dotColor: '#eab308' },
+  { id: 'done', label: '已完成', dotColor: '#06d6a0' },
+];
+
+export interface QuickCardCreatedInfo {
+  title: string;
+  wakeDefault: boolean;
+  defaultAgentId: string | null;
+}
+
+export interface KanbanBoardProps {
+  cardsByColumn: Record<CardStatus, CardSummary[]>;
+  initialLoading: boolean;
+  hasActiveFilter: boolean;
+  selectedCardId: string | null;
+  currentProject: Project | null;
+  defaultAgent: AgentInfo | null;
+  onOpenCard: (cardId: string) => void;
+  onMoveCard: (cardId: string, status: CardStatus) => Promise<void>;
+  onQuickCardCreated: (info: QuickCardCreatedInfo) => Promise<void>;
+}
+
+interface KanbanCardProps {
+  card: CardSummary;
+  selected: boolean;
+  dragging: boolean;
+  onDragStart: (e: DragEvent, cardId: string) => void;
+  onDragEnd: () => void;
+  onOpen: (cardId: string) => void;
+}
+
+function preventImeEnterSubmit(e: ReactKeyboardEvent<HTMLInputElement>) {
+  if (e.key === 'Enter' && e.nativeEvent.isComposing) {
+    e.preventDefault();
+  }
+}
+
+const KanbanCard = memo(function KanbanCard({
+  card,
+  selected,
+  dragging,
+  onDragStart,
+  onDragEnd,
+  onOpen,
+}: KanbanCardProps) {
+  const hasRunning = card.participants.some(p => p.processing);
+  const needsDecision = card.pendingDecisionCount > 0;
+  const hasMeta =
+    card.priority !== 'medium' ||
+    card.checklistTotal > 0 ||
+    card.outputCount > 0 ||
+    card.commentCount > 0 ||
+    Boolean(card.archivedAt);
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      draggable
+      onDragStart={e => onDragStart(e, card.id)}
+      onDragEnd={onDragEnd}
+      className={`kanban-card ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
+      onClick={() => onOpen(card.id)}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen(card.id);
+        }
+      }}
+    >
+      <div className="card-head-row">
+        <h3 className="card-title">{card.title}</h3>
+        {(needsDecision || card.priority === 'high') && (
+          <div className="card-head-badges">
+            {needsDecision && (
+              <span className="decision-pill">
+                待确认{card.pendingDecisionCount > 1 ? ` · ${card.pendingDecisionCount}` : ''}
+              </span>
+            )}
+            {card.priority === 'high' && <span className="prio-pill high">高优</span>}
+          </div>
+        )}
+      </div>
+      {card.bodyPreview && <p className="card-preview">{card.bodyPreview}</p>}
+
+      {card.tags.length > 0 && (
+        <div className="card-tags">
+          {card.tags.map(t => (
+            <span key={t} className="tag-chip">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {card.participants.length > 0 && (
+        <div className="card-participants">
+          {card.participants.map(p => (
+            <span
+              key={p.agentId}
+              className={`participant-pill ${p.processing ? 'running' : ''}`}
+              title={p.activityText || p.agentName}
+            >
+              {p.processing && <span className="pulse-dot" />}
+              {p.agentName}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {hasMeta && (
+        <div className="card-foot">
+          {card.priority === 'low' && <span className="prio-pill low">{priorityLabels.low}</span>}
+          {card.archivedAt && <span className="tag-chip muted">已归档</span>}
+          {card.checklistTotal > 0 && (
+            <span>
+              <CheckSquare size={12} /> {card.checklistDone}/{card.checklistTotal}
+            </span>
+          )}
+          {card.outputCount > 0 && (
+            <span>
+              <Paperclip size={12} /> {card.outputCount}
+            </span>
+          )}
+          {card.commentCount > 0 && (
+            <span>
+              <MessageSquare size={12} /> {card.commentCount}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+
+export const KanbanBoard = memo(function KanbanBoard({
+  cardsByColumn,
+  initialLoading,
+  hasActiveFilter,
+  selectedCardId,
+  currentProject,
+  defaultAgent,
+  onOpenCard,
+  onMoveCard,
+  onQuickCardCreated,
+}: KanbanBoardProps) {
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverCol, setDragOverCol] = useState<CardStatus | null>(null);
+
+  const [quickAddCol, setQuickAddCol] = useState<CardStatus | null>(null);
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickWakeDefault, setQuickWakeDefault] = useState(true);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const currentProjectId = currentProject?.id ?? '';
+  const prevProjectIdRef = useRef(currentProjectId);
+  const quickSavingRef = useRef(quickSaving);
+  quickSavingRef.current = quickSaving;
+
+  useEffect(() => {
+    if (prevProjectIdRef.current === currentProjectId) return;
+    prevProjectIdRef.current = currentProjectId;
+    if (!quickSavingRef.current) {
+      setQuickAddCol(null);
+      setQuickError('');
+    }
+  }, [currentProjectId]);
+
+  const handleDragStart = useCallback((e: DragEvent, cardId: string) => {
+    setDraggingId(cardId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', cardId);
+  }, []);
+
+  const handleDragEnd = useCallback(() => {
+    setDraggingId(null);
+    setDragOverCol(null);
+  }, []);
+
+  function onDropColumn(e: DragEvent, status: CardStatus) {
+    e.preventDefault();
+    const cardId = e.dataTransfer.getData('text/plain') || draggingId;
+    setDraggingId(null);
+    setDragOverCol(null);
+    if (cardId) void onMoveCard(cardId, status);
+  }
+
+  const closeQuickAdd = useCallback((restoreFocus = false) => {
+    setQuickAddCol(null);
+    setQuickError('');
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        quickAddTriggerRef.current?.focus();
+      });
+    }
+  }, []);
+
+  async function submitQuickAdd(e: FormEvent, status: CardStatus) {
+    e.preventDefault();
+    if (quickSaving || !currentProject) return;
+    const title = quickTitle.trim();
+    if (!title) {
+      setQuickError('请输入任务标题');
+      return;
+    }
+    const targetProjectId = currentProject.id;
+    const wakeDefault = quickWakeDefault;
+    const currentDefaultAgentId = currentProject.defaultAgentId;
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      await api('/cards', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId: targetProjectId,
+          title,
+          status,
+          skipDefaultAgent: !wakeDefault,
+        }),
+      });
+      setQuickTitle('');
+      setQuickError('');
+      setQuickAddCol(null);
+      await onQuickCardCreated({
+        title,
+        wakeDefault,
+        defaultAgentId: currentDefaultAgentId,
+      });
+    } catch (err) {
+      setQuickError(err instanceof Error ? err.message : '快速建卡失败');
+    } finally {
+      setQuickSaving(false);
+    }
+  }
+
+  return (
+    <div className="kanban-board" aria-busy={initialLoading}>
+      {BOARD_COLUMNS.map(col => {
+        const colCards = cardsByColumn[col.id];
+        const isOver = dragOverCol === col.id;
+        return (
+          <section
+            key={col.id}
+            className={`kanban-col col-${col.id} ${isOver ? 'drag-over' : ''}`}
+            onDragOver={e => {
+              e.preventDefault();
+              if (dragOverCol !== col.id) setDragOverCol(col.id);
+            }}
+            onDragLeave={e => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOverCol(prev => (prev === col.id ? null : prev));
+              }
+            }}
+            onDrop={e => onDropColumn(e, col.id)}
+          >
+            <div className="col-head">
+              <div className="col-title">
+                <span className={`status-dot ${col.id}`} />
+                <h2>{col.label}</h2>
+                <span className="col-count">{initialLoading ? '…' : colCards.length}</span>
+              </div>
+            </div>
+
+            <div className="col-cards">
+              {initialLoading ? (
+                <>
+                  <div className="kanban-card-skeleton" aria-hidden="true">
+                    <span className="skeleton-line w-75" />
+                    <span className="skeleton-line w-100" />
+                    <span className="skeleton-line w-45" />
+                  </div>
+                  <div className="kanban-card-skeleton" aria-hidden="true">
+                    <span className="skeleton-line w-60" />
+                    <span className="skeleton-line w-90" />
+                  </div>
+                </>
+              ) : colCards.length === 0 && quickAddCol !== col.id ? (
+                <p className="col-empty-hint">{hasActiveFilter ? '无匹配任务' : `暂无${col.label}任务`}</p>
+              ) : null}
+
+              {!initialLoading &&
+                colCards.map(card => (
+                  <KanbanCard
+                    key={card.id}
+                    card={card}
+                    selected={selectedCardId === card.id}
+                    dragging={draggingId === card.id}
+                    onDragStart={handleDragStart}
+                    onDragEnd={handleDragEnd}
+                    onOpen={onOpenCard}
+                  />
+                ))}
+
+              {col.id === 'todo' &&
+                (quickAddCol === col.id ? (
+                  <form
+                    className={`quick-add-card ${quickError ? 'has-error' : ''}`}
+                    onSubmit={e => void submitQuickAdd(e, col.id)}
+                    onKeyDown={e => {
+                      if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        if (!quickSaving) {
+                          closeQuickAdd(true);
+                        }
+                      }
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      value={quickTitle}
+                      disabled={quickSaving}
+                      onChange={e => {
+                        setQuickTitle(e.target.value);
+                        if (quickError) setQuickError('');
+                      }}
+                      placeholder="输入一句话标题，回车建卡…"
+                      aria-label="快速添加任务标题"
+                      aria-invalid={Boolean(quickError)}
+                      onKeyDown={preventImeEnterSubmit}
+                    />
+                    {defaultAgent && (
+                      <label className={`quick-wake-toggle ${quickSaving ? 'disabled' : ''}`}>
+                        <input
+                          type="checkbox"
+                          checked={quickWakeDefault}
+                          disabled={quickSaving}
+                          onChange={e => setQuickWakeDefault(e.target.checked)}
+                        />
+                        <span>自动唤醒默认 Agent：{defaultAgent.name}</span>
+                      </label>
+                    )}
+                    {quickError && (
+                      <div className="quick-add-error" role="alert">
+                        {quickError}
+                      </div>
+                    )}
+                    <div className="quick-add-actions">
+                      <button type="submit" className="btn primary xs" disabled={quickSaving || !quickTitle.trim()}>
+                        {quickSaving ? '创建中…' : '创建任务'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost xs"
+                        disabled={quickSaving}
+                        onClick={() => closeQuickAdd(true)}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <button
+                    ref={quickAddTriggerRef}
+                    type="button"
+                    className="col-quick-add-btn"
+                    disabled={initialLoading || !currentProject}
+                    onClick={() => {
+                      setQuickAddCol(col.id);
+                      setQuickTitle('');
+                      setQuickError('');
+                      setQuickWakeDefault(Boolean(defaultAgent));
+                    }}
+                  >
+                    <Plus size={14} /> 快速添加
+                  </button>
+                ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+});

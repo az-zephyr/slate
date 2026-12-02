@@ -39,7 +39,7 @@
 - [x] **结构与性能**：将 `apps/api/src/domain/cards.ts`（1402 行 → 458 行）按职责拆分为 `apps/api/src/domain/cards/` 下的无环子模块（`shared.ts` / `queries.ts` / `decisions.ts` / `outputs.ts` / `collaboration.ts`），复用 `DECISION_SELECT`，并将 `previewOutputFile` 改为 64 KiB 有界流式读取、`getCardDetail` 响应状态降为 $O(E + T)$ 且按需查表、`resolveMentionAgents` 合并为单条 `IN` 批量查询
 - [ ] **结构与性能**：抽取 `apps/web/src/AgentDrawer.tsx` 中重复的 `pending/error/onRefresh` 异步操作封装，并拆分 `apps/agent/src/assistant.ts`（682 行）的提示词构建、JSON 清洗与运行调度逻辑
 - [x] **结构与性能**：优化 `apps/api/src/domain/cards/shared.ts` 中 `CARD_SELECT` 对 `card_events` 与 `card_decisions` 的每行相关子查询（改为按卡片 ID 集合分块批量聚合，统一 `buildCardSummaries` 并在 `listCards`/`getCardDetail`/`changeCardStatus` 消除重复与多余查表）
-- [ ] **结构与性能**：拆分 `apps/web/src/App.tsx`（1078 行）中的项目新建/设置弹窗（`ProjectModal`）与看板列/卡片渲染子组件，隔离表单与拖拽局部状态重渲染
+- [x] **结构与性能**：拆分 `apps/web/src/App.tsx`（1152 行 → 633 行）中的项目新建/设置弹窗（`ProjectModal`）与看板列/卡片渲染子组件（`KanbanBoard` / `KanbanCard`），隔离表单、拖拽与快速添加局部状态重渲染
 - [ ] **结构与性能**：优化 `apps/api/src/domain/cards/queries.ts` 中 `getCardDetail` 复用已查询的 `card_participants` 租约字段，消除存在 `targetActorIds` 时的重复 `card_participants` 查询
 - [x] **类型与文档**：收紧 `packages/contracts` 决策选项 ID 唯一性与设备登录 `verificationUri` 的 `http/https` 校验，并同步 `docs/architecture.md` 补全 `002`/`003` 迁移与核心协同流程
 - [x] **类型与文档**：清理 `pnpm lint` 中现存的全部 16 条 Biome 告警与 2 条 info（`pool.ts` 去除 `noExplicitAny`、`CreateCardModal.tsx` 稳定清单与草稿 ID `key`、`App.tsx`/`CardDrawer.tsx`/`ProjectAssistantPanel.tsx` 补全 Hook 依赖并消除定时重建/冗余刷新、以及 `useOptionalChain`/`useTemplate`）实现全仓零告警
@@ -52,6 +52,8 @@
 - [ ] **类型与文档**：同步更新 `skills/slate-card/SKILL.md` 补齐 `slate list` 的 `--search`/`--tag`/`--parent` 参数、`slate events` 命令及 `slate ask` 选项约束，并补充 `scripts/slate-cli.test.mjs` 对 `main()`/`loadRuntime()`/`0600` 权限与 Bearer Token 脱敏的覆盖
 - [ ] **功能与边界**：修复 `apps/api/src/domain/assistant.ts` 中 `claimNextAssistantRun` 未校验 `agent.enabled` 与 `agent.projectId` 归属就先将排队任务置为 `running`，导致 Agent 在任务排队后被停用或改绑到其他项目时触发 403 且任务永久卡死在 `running` 态的问题
 - [ ] **结构与性能**：优化 `apps/api/src/domain/agents.ts` 中 `registerAgent`/`updateAgent` 全表拉取 `listAgents(pool)` 再 `.find()` 的冗余查询，支持按 `agentId` 定向读取单条 `AgentInfo`
+- [ ] **结构与性能**：为 `apps/web/src/App.tsx` 的顶部搜索框（`search`）增加防抖并清理 `streamByRunId` 中已终态的助手流式缓存，避免每次按键触发全量 `/projects`+`/agents`+`/cards` 请求及长会话内存缓慢增长
+- [ ] **UI 与交互**：为 `apps/web/src/App.tsx` 的搜索框补充 `Escape` 快速清空交互与错误横幅重试防连点状态
 
 ---
 
@@ -78,6 +80,7 @@
 | 2026-12-02 12:50 | UI 与交互体验优化 | 为 `App.tsx` 快速添加卡片（`submitQuickAdd`）补齐 `quickSaving` 防重提交与禁用态（按钮显示「创建中…」、提交中防 `Escape` 误关）、内联错误提示（`quickError` + 表单红框，保留草稿便于重试）、取消/`Escape` 关闭后焦点回落到「快速添加」按钮、切项目自动收起、初始化加载中禁用入口及被当前筛选隐藏时的 Toast 引导；统一 `FilterPopover.tsx`、`ProjectMenu.tsx`、`Select.tsx` 与 `ConfirmDialog.tsx` 的 `Escape` 键盘事件分层（`defaultPrevented`、IME `isComposing`、`[aria-modal="true"]` 隔离与 `ConfirmDialog` `pending` 态防穿透），并在 `style.css` 补齐内联错误与禁用态样式 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(web): harden quick-add submission states and unify Escape layering` |
 | 2026-12-02 13:50 | 功能细节与边界 Bug 修复 | 修复 `apps/api/src/domain/agents.ts` 中 `updateAgent` 将 Agent 绑定或改绑到特定项目时未清理其他项目 `projects.default_agent_id` 冲突的问题（同事务仅保留目标项目的默认关联，解绑回全局时保持原默认关联）；在 `apps/api/src/http/routes.ts` 中为 `GET /v1/agents` 补齐项目专属 Agent 的 `projectId` 自动收窄与跨项目查询 403 拦截，并同步在 `listAgents` 中按 `projectId` 过滤 `activeCards` 防止全局 Agent 泄漏其他项目的活跃卡片信息；在 `apps/api/test/slate-api.test.ts` 补充完整边界单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): clear conflicting defaultAgentId on agent rebind and scope GET /v1/agents` |
 | 2026-12-02 14:56 | 类型安全与工程/文档完善 | 收紧 `packages/contracts/src/index.ts`：为 `agentLoginProgressSchema.expiresAt` 补齐 ISO-8601 时间戳（含时区偏移）校验，为 `assistantRunResultSchema.proposals` 与 `cardRefs` 分别增加 `id` / `cardId` 唯一性约束（防止前端 `ProjectAssistantPanel` 复选框键冲突与应用跳过）；同步在 `apps/agent/src/assistant.ts` 新增 `allocateProposalId` 仅对有效提案分配并确定性去重重复/碰撞/64 字符上限的 LLM 提案 ID；扩展 `packages/contracts/test/contracts.test.mjs` 覆盖项目/Agent/评论/状态/处理上报与助手结果合约，并在 `apps/agent/test/slate-agent.test.ts` 与 `apps/api/test/slate-api.test.ts` 补齐对应解析及 HTTP 400 边界单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `feat(contracts): tighten login expiresAt and unique assistant proposal IDs` |
+| 2026-12-02 15:58 | 代码结构重构与性能优化 | 将 `apps/web/src/App.tsx`（1152 行 → 633 行）按业务职责扁平拆出 `apps/web/src/ProjectModal.tsx`（264 行）与 `apps/web/src/KanbanBoard.tsx`（392 行，含 `BOARD_COLUMNS` 与 `memo` 化 `KanbanCard`）：将项目新建/编辑弹窗的 7 个表单状态与 `Escape` 监听下沉至按需挂载的 `ProjectModalDialog`，将看板拖拽（`draggingId`/`dragOverCol`）与行内快速添加状态（`quickAddCol`/`quickTitle` 等，含切项目自动收起）下沉至 `KanbanBoard`；在 `App.tsx` 用 `useCallback` 稳定传参并以 `memo` 包裹 `KanbanBoard`/`ProjectModal`，隔离表单输入、拖拽高亮与高频 SSE 助手流式增量更新引发的整板重渲染，同时新建项目切换 `selectedProjectId` 时避免先发一次立即被中止的旧项目 `loadAll()` | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `refactor(web): extract ProjectModal and KanbanBoard to isolate local state renders` |
 
 ---
 
