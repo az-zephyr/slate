@@ -407,26 +407,13 @@ export function App() {
         <header className="topbar">
           <div className="topbar-left">
             <span className="brand-mark">
-              <span className="brand-wordmark">
-                <span className="brand-wordmark-row">
-                  <span className="brand-wordmark-text">Slate</span>
-                  <span className="brand-wordmark-dot" aria-hidden="true" />
-                </span>
-                <svg className="brand-wordmark-swoosh" viewBox="0 0 64 7" fill="none" aria-hidden="true">
-                  <path
-                    d="M2 5.2C18 1.8 44 1.5 62 4.2"
-                    stroke="url(#slate-swoosh-grad)"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                  />
-                  <defs>
-                    <linearGradient id="slate-swoosh-grad" x1="2" y1="4" x2="62" y2="4" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#ff5a1f" />
-                      <stop offset="1" stopColor="#ffd166" />
-                    </linearGradient>
-                  </defs>
-                </svg>
-              </span>
+              <svg className="brand-slabs" width="18" height="20" viewBox="0 0 18 20" fill="none" aria-hidden="true">
+                <g transform="translate(4.5 0) skewX(-14)">
+                  <rect x="0.5" y="2" width="6.5" height="15" rx="2" fill="var(--citrus-cta)" />
+                  <rect x="8.5" y="5.5" width="4.2" height="11.5" rx="1.5" fill="var(--accent)" />
+                </g>
+              </svg>
+              <span className="brand-word">slate</span>
             </span>
             <span className="topbar-slash" aria-hidden="true">
               /

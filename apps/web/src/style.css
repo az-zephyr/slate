@@ -165,51 +165,23 @@ select {
 .brand-mark {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   flex-shrink: 0;
   user-select: none;
   padding-right: 2px;
 }
-.brand-wordmark {
-  position: relative;
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1;
-}
-.brand-wordmark-row {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
-}
-.brand-wordmark-text {
-  font-family: "Iowan Old Style", "New York", "Palatino Linotype", "Palatino", Georgia, serif;
-  font-style: italic;
-  font-weight: 800;
-  font-size: 22px;
-  line-height: 1;
-  letter-spacing: -0.025em;
-  padding: 0 3px 1px 1px;
-  background: linear-gradient(125deg, #ff4d1a 0%, #ff6b35 55%, #ff922b 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 1px 0 rgba(255, 209, 102, 0.45));
-}
-.brand-wordmark-dot {
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-  transform: translateY(-1px);
+.brand-slabs {
+  display: block;
   flex-shrink: 0;
 }
-.brand-wordmark-swoosh {
-  width: 56px;
-  height: 6px;
-  margin-top: -1px;
-  margin-left: 1px;
-  display: block;
+.brand-word {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+  font-weight: 850;
+  font-size: 19px;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  color: var(--ink);
+  transform: translateY(-0.5px);
 }
 .topbar-slash {
   color: var(--border-strong);
