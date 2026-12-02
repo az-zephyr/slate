@@ -41,7 +41,9 @@
 - [ ] **结构与性能**：优化 `apps/api/src/domain/cards/shared.ts` 中 `CARD_SELECT` 对 `card_events` 与 `card_decisions` 的每行相关子查询（改为按卡片 ID 集合批量聚合），并排查 `apps/web/src/App.tsx`（975 行）的大组件拆分机会
 - [x] **类型与文档**：收紧 `packages/contracts` 决策选项 ID 唯一性与设备登录 `verificationUri` 的 `http/https` 校验，并同步 `docs/architecture.md` 补全 `002`/`003` 迁移与核心协同流程
 - [x] **类型与文档**：清理 `pnpm lint` 中现存的全部 16 条 Biome 告警与 2 条 info（`pool.ts` 去除 `noExplicitAny`、`CreateCardModal.tsx` 稳定清单与草稿 ID `key`、`App.tsx`/`CardDrawer.tsx`/`ProjectAssistantPanel.tsx` 补全 Hook 依赖并消除定时重建/冗余刷新、以及 `useOptionalChain`/`useTemplate`）实现全仓零告警
-- [ ] **类型与文档**：为 `packages/contracts` 补齐 `checklist` 项 ID 唯一性校验与合约单元测试，并同步更新 `README.md`（补全项目助手、`slate ask` 结构化拍板与 `pnpm check` 门禁说明）
+- [x] **类型与文档**：为 `packages/contracts` 补齐 `checklist` 项 ID 唯一性校验与合约单元测试，并同步更新 `README.md`（补全项目助手、`slate ask` 结构化拍板与 `pnpm check` 门禁说明）
+- [ ] **功能与边界**：加固 `scripts/slate-cli.mjs` 中 `ask` 命令对非对象/`null`/空 `label` 选项与非法 `list --status` 参数的本地校验，避免运行时抛 `TypeError` 并补充 `scripts/slate-cli.test.mjs` 边界单测
+- [ ] **UI 与交互**：加固 `apps/web/src/CardDrawer.tsx` 添加任务清单项的客户端 ID 生成（避免同毫秒连点导致 `chk-${Date.now().toString(36)}` 冲突触发唯一性校验失败），并补齐添加清单项的内联错误提示
 
 ---
 
@@ -63,6 +65,7 @@
 | 2026-12-02 09:32 | 代码结构重构与性能优化 | 将 `apps/api/src/domain/cards.ts`（1402 行 → 458 行）拆分为 `apps/api/src/domain/cards/` 下 5 个无环子模块（`shared.ts`、`queries.ts`、`decisions.ts`、`outputs.ts`、`collaboration.ts`）并保持原导出入口兼容；抽出公共 `DECISION_SELECT` 消除 3 处重复 SQL；`previewOutputFile` 改用 `open` + 64 KiB+1 有界缓冲读取避免整文件载入内存；`getCardDetail` 预计算 `lastAgentEventSeq` 与 `leaseByAgent` 将事件响应判定从 $O(E^2 \times T)$ 降至 $O(E + T)$ 并仅在存在目标事件时按 ID 查 `agents` 与租约；`resolveMentionAgents` 改为单条 `IN` 批量查询；补充 64 KiB 预览边界与多 Agent 响应状态单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `refactor(api): split cards domain into submodules and optimize detail and preview IO` |
 | 2026-12-02 09:47 | UI 与交互体验优化 | 为 `App.tsx` 的项目新建/编辑弹窗（`projectModal`）补齐与 `Select`/IME/提交中态协调的分层 `Escape` 关闭、弹窗内联错误提示（`projError`）与 `projSaving` 防重提交禁用态、输入法组合回车保护、跨项目 Agent 过滤及默认 Agent 可清空选项，同时为快速建卡输入框补齐 IME 保护；为 `StatusBarProjectControls.tsx` 补齐 `Escape`/回车 IME 保护、保存中防误关、内联错误提示（消除未捕获 Promise 异常）、当前项目可用 Agent 过滤与「取消默认」操作，并在 `style.css` 补充内联错误与禁用输入样式 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(web): harden project modal and status bar controls keyboard and error states` |
 | 2026-12-02 09:56 | 功能细节与边界 Bug 修复 | 修复 `apps/api/src/domain/cards.ts`：`updateCard` 新增 `assertValidParentCard` 祖先链巡检拦截多层父子环引用（`A -> B -> C -> A`）并将缺失父卡统一为 404，同时跳过无变化的空更新；`changeCardStatus` 同列重排时保留 `completed_at` 与 `version`、跳过无位移写入及 Agent 参与者误覆写；`archiveCard` 重复归档/取消归档保持幂等。修复 `cards/decisions.ts` 中 `dismissCardDecision` 区分 404（不存在）与 409（已处理）；为 `cards/outputs.ts` 的 `previewOutputFile`、`cards/collaboration.ts` 的 `stopCardAgent`/单参与者/回复路由及 `cards/shared.ts` 的 `getProjectDefaultAgent` 补齐跨项目与停用 Agent 隔离，并补充完整 API 单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): prevent multi-level parent cycles and harden card domain boundaries` |
+| 2026-12-02 10:50 | 类型安全与工程/文档完善 | 为 `packages/contracts/src/index.ts` 新增 `checklistSchema` 并在 `cardCreateSchema` / `cardUpdateSchema` 中强制清单项 ID 去空格后唯一（上限 100 项）；新增零依赖 `packages/contracts/test/contracts.test.mjs` 合约单测套件（覆盖清单、卡片、决策、http/https 链接、在线态与助手提案边界）并接入 `pnpm test` / `pnpm check`，同时在 `apps/api/test/slate-api.test.ts` 补齐 HTTP 层重复清单项 400 单测；同步更新 `README.md` 补全项目助手、AI 建卡、`slate ask` 结构化拍板、`pnpm check` 门禁与架构/协作文档入口 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `feat(contracts): enforce unique checklist IDs with contract tests and sync README` |
 
 ---
 

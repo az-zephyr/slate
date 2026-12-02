@@ -64,6 +64,11 @@ export const checklistItemSchema = z
   .strict();
 export type ChecklistItem = z.infer<typeof checklistItemSchema>;
 
+export const checklistSchema = z
+  .array(checklistItemSchema)
+  .max(100)
+  .refine(items => new Set(items.map(i => i.id)).size === items.length, '清单项 ID 不能重复');
+
 const httpUrlSchema = (max: number) =>
   z
     .string()
@@ -226,7 +231,7 @@ export const cardCreateSchema = z
     status: cardStatusSchema.default('todo'),
     priority: prioritySchema.default('medium'),
     tags: z.array(tagSchema).max(20).default([]),
-    checklist: z.array(checklistItemSchema).max(100).default([]),
+    checklist: checklistSchema.default([]),
     mentions: z.array(z.string().uuid()).max(10).default([]),
     skipDefaultAgent: z.boolean().default(false),
   })
@@ -239,7 +244,7 @@ export const cardUpdateSchema = z
     body: longText.optional(),
     priority: prioritySchema.optional(),
     tags: z.array(tagSchema).max(20).optional(),
-    checklist: z.array(checklistItemSchema).max(100).optional(),
+    checklist: checklistSchema.optional(),
     parentId: z.string().uuid().nullable().optional(),
     position: z.number().int().min(0).optional(),
     summary: optionalShortText.optional(),

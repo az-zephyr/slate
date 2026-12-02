@@ -1328,4 +1328,49 @@ describe('V2 Collaborative Kanban API', () => {
     expect(replyToDisabled.data.targetActorIds).toEqual([]);
     expect(replyToDisabled.data.routingReason).toBe('none');
   });
+
+  it('rejects duplicate checklist item IDs on card creation and update', async () => {
+    const project = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '清单校验项目' } })
+    ).json();
+
+    const createDupRes = await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: {
+        projectId: project.id,
+        title: '重复清单项建卡',
+        checklist: [
+          { id: 'c1', text: '步骤一' },
+          { id: ' c1 ', text: '步骤二' },
+        ],
+      },
+    });
+    expect(createDupRes.statusCode).toBe(400);
+
+    const validCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: {
+          projectId: project.id,
+          title: '正常清单建卡',
+          checklist: [{ id: 'c1', text: '步骤一' }],
+        },
+      })
+    ).json();
+    expect(validCard.checklistTotal).toBe(1);
+
+    const updateDupRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${validCard.id}`,
+      payload: {
+        checklist: [
+          { id: 'c1', text: '步骤一', done: true },
+          { id: 'c1', text: '重复项', done: false },
+        ],
+      },
+    });
+    expect(updateDupRes.statusCode).toBe(400);
+  });
 });
