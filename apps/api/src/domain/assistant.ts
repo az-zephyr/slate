@@ -192,74 +192,91 @@ export async function claimNextAssistantRun(
   agent: AgentIdentity,
   publish?: PublishNotification,
 ): Promise<ClaimedAssistantRunPayload | null> {
+  if (!agent.enabled) return null;
+
   const claimed = await transaction(pool, async client => {
+    const freshAgent = (
+      await client.query<{
+        id: string;
+        name: string;
+        driver: DriverType;
+        project_id: string | null;
+        enabled: number;
+      }>('SELECT id, name, driver, project_id, enabled FROM agents WHERE id = $1', [agent.id])
+    ).rows[0];
+    if (!freshAgent?.enabled) return null;
+
     const next = (
       await client.query<{ id: string; project_id: string }>(
         `SELECT id, project_id FROM project_assistant_runs
-         WHERE agent_id = $1 AND status = 'queued'
-         ORDER BY created_at ASC LIMIT 1`,
-        [agent.id],
+         WHERE agent_id = $1
+           AND status = 'queued'
+           AND ($2 IS NULL OR project_id = $2)
+         ORDER BY created_at ASC, id ASC LIMIT 1`,
+        [freshAgent.id, freshAgent.project_id],
       )
     ).rows[0];
     if (!next) return null;
 
-    await client.query(
+    const projRow = (
+      await client.query<{
+        id: string;
+        name: string;
+        description: string;
+        root_path: string;
+        default_agent_id: string | null;
+        parallel_mode: Project['parallelMode'];
+        created_at: string;
+      }>(
+        `SELECT id, name, description, root_path, default_agent_id, parallel_mode, created_at
+         FROM projects WHERE id = $1`,
+        [next.project_id],
+      )
+    ).rows[0];
+    if (!projRow) return null;
+
+    const updated = await client.query(
       `UPDATE project_assistant_runs
        SET status = 'running',
            activity_text = '正在读取项目看板上下文…',
            updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'queued'`,
       [next.id],
     );
+    if (!updated.rowCount) return null;
+
+    const run = mapRun(await readRunRow(client, next.id));
+    const project: Project = {
+      id: projRow.id,
+      name: projRow.name,
+      description: projRow.description,
+      rootPath: projRow.root_path,
+      defaultAgentId: projRow.default_agent_id,
+      parallelMode: projRow.parallel_mode,
+      createdAt: iso(projRow.created_at),
+    };
+    const actor: RequestActor = {
+      kind: 'agent',
+      id: freshAgent.id,
+      name: freshAgent.name,
+      driver: freshAgent.driver,
+      projectId: freshAgent.project_id,
+    };
+
     notifyAfterCommit(client, publish, {
       type: 'board_updated',
       projectId: next.project_id,
       reason: 'assistant_run_running',
     });
-    return next;
+    return { run, project, actor };
   });
 
   if (!claimed) return null;
 
-  const run = mapRun(await readRunRow(pool, claimed.id));
-  const projRow = (
-    await pool.query<{
-      id: string;
-      name: string;
-      description: string;
-      root_path: string;
-      default_agent_id: string | null;
-      parallel_mode: Project['parallelMode'];
-      created_at: string;
-    }>(
-      `SELECT id, name, description, root_path, default_agent_id, parallel_mode, created_at
-       FROM projects WHERE id = $1`,
-      [run.projectId],
-    )
-  ).rows[0];
-  if (!projRow) throw new HttpError(404, '项目不存在');
-
-  const project: Project = {
-    id: projRow.id,
-    name: projRow.name,
-    description: projRow.description,
-    rootPath: projRow.root_path,
-    defaultAgentId: projRow.default_agent_id,
-    parallelMode: projRow.parallel_mode,
-    createdAt: iso(projRow.created_at),
-  };
-
-  const actor: RequestActor = {
-    kind: 'agent',
-    id: agent.id,
-    name: agent.name,
-    driver: agent.driver,
-    projectId: agent.projectId,
-  };
-  const cards = run.options.includeExistingCards
-    ? await listCards(pool, actor, { projectId: run.projectId, includeArchived: false })
+  const cards = claimed.run.options.includeExistingCards
+    ? await listCards(pool, claimed.actor, { projectId: claimed.run.projectId, includeArchived: false })
     : [];
-  const allAgents = await listAgents(pool, run.projectId);
+  const allAgents = await listAgents(pool, claimed.run.projectId);
   const agents = allAgents.map(a => ({
     id: a.id,
     name: a.name,
@@ -268,7 +285,7 @@ export async function claimNextAssistantRun(
     enabled: a.enabled,
   }));
 
-  return { run, project, cards, agents };
+  return { run: claimed.run, project: claimed.project, cards, agents };
 }
 
 const activeRunMeta = new Map<

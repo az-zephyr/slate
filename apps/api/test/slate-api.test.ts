@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { cancelAssistantRun, streamAssistantRunDelta } from '../src/domain/assistant.js';
+import { cancelAssistantRun, claimNextAssistantRun, streamAssistantRunDelta } from '../src/domain/assistant.js';
 import { fetchCardCountsByCards } from '../src/domain/cards/shared.js';
 import type { BoardNotification } from '../src/domain/notifications.js';
 import { createTestDatabase } from './test-database.js';
@@ -1751,5 +1751,186 @@ describe('V2 Collaborative Kanban API', () => {
     const humanScoped = humanScopedRes.json().agents as ListedAgent[];
     expect(humanScoped.map(a => a.id).sort()).toEqual([globalAgent.agent.id, scopedB.agent.id].sort());
     expect(humanScoped.find(a => a.id === globalAgent.agent.id)!.activeCards.map(c => c.cardId)).toEqual([cardB.id]);
+  });
+
+  it('enforces agent enabled and projectId scope in claimNextAssistantRun without stranding queued runs', async () => {
+    const reg = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: '助手测试 Agent', driver: 'codex' },
+      })
+    ).json();
+    const agentHeader = { authorization: `Bearer ${reg.token}` };
+
+    const projectA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '助手项目 A', rootPath: sandboxDir },
+      })
+    ).json();
+    const projectB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '助手项目 B', rootPath: sandboxDir },
+      })
+    ).json();
+
+    const cardB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectB.id, title: '项目 B 卡片' },
+      })
+    ).json();
+
+    // Queue two runs in projectA: one with includeExistingCards=true and one with includeExistingCards=false
+    const runAWithCards = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: projectA.id,
+          agentId: reg.agent.id,
+          kind: 'assistant_chat',
+          prompt: '读取项目 A 卡片',
+          options: { includeExistingCards: true },
+        },
+      })
+    ).json();
+    const runANoCards = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: projectA.id,
+          agentId: reg.agent.id,
+          kind: 'card_draft',
+          prompt: '不读卡片的项目 A 草稿',
+          options: { includeExistingCards: false },
+        },
+      })
+    ).json();
+
+    // 1. Disable agent after runs were queued -> claim returns null (HTTP + stale-identity domain call) and keeps runs queued
+    const disableRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${reg.agent.id}`,
+      payload: { enabled: false },
+    });
+    expect(disableRes.statusCode).toBe(200);
+
+    const disabledClaimRes = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/assistant-runs/claim',
+      headers: agentHeader,
+      payload: {},
+    });
+    expect(disabledClaimRes.statusCode).toBe(200);
+    expect(disabledClaimRes.json()).toEqual({ claimed: null });
+
+    const staleIdentityClaim = await claimNextAssistantRun(db.pool, {
+      id: reg.agent.id,
+      name: reg.agent.name,
+      driver: reg.agent.driver,
+      authMode: reg.agent.authMode,
+      projectId: null,
+      enabled: true,
+    });
+    expect(staleIdentityClaim).toBeNull();
+
+    expect((await app.inject({ method: 'GET', url: `/v1/assistant/runs/${runAWithCards.id}` })).json().status).toBe(
+      'queued',
+    );
+    expect((await app.inject({ method: 'GET', url: `/v1/assistant/runs/${runANoCards.id}` })).json().status).toBe(
+      'queued',
+    );
+
+    // 2. Re-enable and rebind agent to projectB -> must not 403, must not leak projectA runs, and must keep them queued
+    const rebindRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${reg.agent.id}`,
+      payload: { enabled: true, projectId: projectB.id },
+    });
+    expect(rebindRes.statusCode).toBe(200);
+
+    const crossProjectClaimRes = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/assistant-runs/claim',
+      headers: agentHeader,
+      payload: {},
+    });
+    expect(crossProjectClaimRes.statusCode).toBe(200);
+    expect(crossProjectClaimRes.json()).toEqual({ claimed: null });
+
+    expect((await app.inject({ method: 'GET', url: `/v1/assistant/runs/${runAWithCards.id}` })).json().status).toBe(
+      'queued',
+    );
+    expect((await app.inject({ method: 'GET', url: `/v1/assistant/runs/${runANoCards.id}` })).json().status).toBe(
+      'queued',
+    );
+
+    // 3. Queue a run in projectB -> agent skips projectA's queued runs and claims projectB's run cleanly
+    const runB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: projectB.id,
+          agentId: reg.agent.id,
+          kind: 'assistant_chat',
+          prompt: '汇总项目 B',
+          options: { includeExistingCards: true },
+        },
+      })
+    ).json();
+
+    const claimBRes = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/assistant-runs/claim',
+      headers: agentHeader,
+      payload: {},
+    });
+    expect(claimBRes.statusCode).toBe(200);
+    const claimedB = claimBRes.json().claimed;
+    expect(claimedB.run.id).toBe(runB.id);
+    expect(claimedB.run.status).toBe('running');
+    expect(claimedB.project.id).toBe(projectB.id);
+    expect(claimedB.cards.map((c: { id: string }) => c.id)).toEqual([cardB.id]);
+
+    // Project A runs are still untouched and queued
+    expect((await app.inject({ method: 'GET', url: `/v1/assistant/runs/${runAWithCards.id}` })).json().status).toBe(
+      'queued',
+    );
+
+    // 4. Unbind agent back to global -> queued runs in projectA can now be claimed in FIFO order
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${reg.agent.id}`,
+      payload: { projectId: null },
+    });
+    const claimA1 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents/assistant-runs/claim',
+        headers: agentHeader,
+        payload: {},
+      })
+    ).json().claimed;
+    expect(claimA1.run.id).toBe(runAWithCards.id);
+    expect(claimA1.run.status).toBe('running');
+
+    const claimA2 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents/assistant-runs/claim',
+        headers: agentHeader,
+        payload: {},
+      })
+    ).json().claimed;
+    expect(claimA2.run.id).toBe(runANoCards.id);
+    expect(claimA2.cards).toEqual([]);
   });
 });
