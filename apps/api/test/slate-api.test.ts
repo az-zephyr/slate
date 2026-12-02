@@ -1067,4 +1067,265 @@ describe('V2 Collaborative Kanban API', () => {
     expect(largePreview.truncated).toBe(true);
     expect(largePreview.content).toBe('b'.repeat(64 * 1024));
   });
+
+  it('prevents multi-level parent cycles, preserves metadata on reorder/archive, and enforces card error and project boundaries', async () => {
+    const projectA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '边界项目 A', rootPath: sandboxDir },
+      })
+    ).json();
+    const projectB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '边界项目 B', rootPath: sandboxDir },
+      })
+    ).json();
+
+    const defaultAgentA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'A 默认 Agent', driver: 'codex', projectId: projectA.id },
+      })
+    ).json();
+    const replyAgentA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'A 协作者', driver: 'claude-code', projectId: projectA.id },
+      })
+    ).json();
+    const scopedAgentB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'B 专属 Agent', driver: 'antigravity', projectId: projectB.id },
+      })
+    ).json();
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/projects/${projectA.id}`,
+      payload: { defaultAgentId: defaultAgentA.agent.id },
+    });
+
+    // 1. Multi-level parent cycle detection & 404/400 parentId validation
+    const cardA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectA.id, title: '卡片 A', skipDefaultAgent: true },
+      })
+    ).json();
+    const cardB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectA.id, parentId: cardA.id, title: '卡片 B', skipDefaultAgent: true },
+      })
+    ).json();
+    const cardC = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectA.id, parentId: cardB.id, title: '卡片 C', skipDefaultAgent: true },
+      })
+    ).json();
+    const cardOtherProj = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectB.id, title: '项目 B 卡片', skipDefaultAgent: true },
+      })
+    ).json();
+
+    // Direct self-cycle (A -> A), 2-hop cycle (A -> B -> A), and 3-hop cycle (A -> C -> B -> A)
+    expect(
+      (await app.inject({ method: 'PATCH', url: `/v1/cards/${cardA.id}`, payload: { parentId: cardA.id } })).statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: 'PATCH', url: `/v1/cards/${cardA.id}`, payload: { parentId: cardB.id } })).statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: 'PATCH', url: `/v1/cards/${cardA.id}`, payload: { parentId: cardC.id } })).statusCode,
+    ).toBe(400);
+
+    // Non-existent parentId returns 404; cross-project parentId returns 400
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/v1/cards/${cardA.id}`,
+          payload: { parentId: '00000000-0000-4000-8000-000000000099' },
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (await app.inject({ method: 'PATCH', url: `/v1/cards/${cardA.id}`, payload: { parentId: cardOtherProj.id } }))
+        .statusCode,
+    ).toBe(400);
+
+    // Valid reparenting (C -> A) and detaching (C -> null) still succeed
+    const reparented = (
+      await app.inject({ method: 'PATCH', url: `/v1/cards/${cardC.id}`, payload: { parentId: cardA.id } })
+    ).json();
+    expect(reparented.parentId).toBe(cardA.id);
+    const detached = (
+      await app.inject({ method: 'PATCH', url: `/v1/cards/${cardC.id}`, payload: { parentId: null } })
+    ).json();
+    expect(detached.parentId).toBeNull();
+
+    // 2. Same-status reorder in done column preserves completedAt & version; no-op update/archive are idempotent
+    const doneRes = (
+      await app.inject({ method: 'POST', url: `/v1/cards/${cardA.id}/status`, payload: { status: 'done' } })
+    ).json();
+    expect(doneRes.changed).toBe(true);
+    const fixedPast = '2026-01-01T00:00:00.000000Z';
+    await db.pool.query('UPDATE cards SET completed_at = $2, updated_at = $2 WHERE id = $1', [cardA.id, fixedPast]);
+
+    const reorderDone = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${cardA.id}/status`,
+        payload: { status: 'done', position: 7 },
+      })
+    ).json();
+    expect(reorderDone.changed).toBe(false);
+    expect(reorderDone.card.position).toBe(7);
+    expect(reorderDone.card.version).toBe(doneRes.card.version);
+    expect(reorderDone.card.completedAt).toBe('2026-01-01T00:00:00.000Z');
+
+    // Exact same position reorder & no-op PATCH leave updatedAt untouched
+    await db.pool.query('UPDATE cards SET updated_at = $2 WHERE id = $1', [cardA.id, fixedPast]);
+    const samePosRes = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${cardA.id}/status`,
+        payload: { status: 'done', position: 7 },
+      })
+    ).json();
+    expect(samePosRes.card.updatedAt).toBe('2026-01-01T00:00:00.000Z');
+
+    const noopPatch = (
+      await app.inject({ method: 'PATCH', url: `/v1/cards/${cardA.id}`, payload: { title: '卡片 A' } })
+    ).json();
+    expect(noopPatch.updatedAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(noopPatch.version).toBe(doneRes.card.version);
+
+    // Archiving an already-archived card preserves original archivedAt
+    await app.inject({ method: 'POST', url: `/v1/cards/${cardC.id}/archive`, payload: { archived: true } });
+    await db.pool.query('UPDATE cards SET archived_at = $2, updated_at = $2 WHERE id = $1', [cardC.id, fixedPast]);
+    await app.inject({ method: 'POST', url: `/v1/cards/${cardC.id}/archive`, payload: { archived: true } });
+    const archivedDetail = (await app.inject({ method: 'GET', url: `/v1/cards/${cardC.id}` })).json();
+    expect(archivedDetail.archivedAt).toBe('2026-01-01T00:00:00.000Z');
+
+    // 3. dismissCardDecision returns 404 when missing and 409 when already dismissed or resolved
+    const ask1 = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${cardB.id}/decisions`,
+        headers: { authorization: `Bearer ${replyAgentA.token}` },
+        payload: { question: '决策 1' },
+      })
+    ).json();
+    const ask2 = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${cardB.id}/decisions`,
+        headers: { authorization: `Bearer ${replyAgentA.token}` },
+        payload: { question: '决策 2' },
+      })
+    ).json();
+
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: `/v1/cards/${cardB.id}/decisions/00000000-0000-4000-8000-000000000099/dismiss`,
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (await app.inject({ method: 'POST', url: `/v1/cards/${cardB.id}/decisions/${ask1.id}/dismiss`, payload: {} }))
+        .statusCode,
+    ).toBe(200);
+    expect(
+      (await app.inject({ method: 'POST', url: `/v1/cards/${cardB.id}/decisions/${ask1.id}/dismiss`, payload: {} }))
+        .statusCode,
+    ).toBe(409);
+
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: `/v1/cards/${cardB.id}/decisions/${ask2.id}/resolve`,
+          payload: { note: '通过', wakeAgent: false },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (await app.inject({ method: 'POST', url: `/v1/cards/${cardB.id}/decisions/${ask2.id}/dismiss`, payload: {} }))
+        .statusCode,
+    ).toBe(409);
+
+    // 4. Cross-project output preview & stopCardAgent are blocked with 403
+    writeFileSync(path.join(sandboxDir, 'secret-a.txt'), 'project A private output');
+    const outA = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${cardB.id}/outputs`,
+        headers: { authorization: `Bearer ${replyAgentA.token}` },
+        payload: { label: '项目 A 产物', path: 'secret-a.txt' },
+      })
+    ).json();
+
+    const crossPreview = await app.inject({
+      method: 'GET',
+      url: `/v1/cards/${cardB.id}/outputs/${outA.output.id}/preview`,
+      headers: { authorization: `Bearer ${scopedAgentB.token}` },
+    });
+    expect(crossPreview.statusCode).toBe(403);
+
+    const sameProjectPreview = await app.inject({
+      method: 'GET',
+      url: `/v1/cards/${cardB.id}/outputs/${outA.output.id}/preview`,
+      headers: { authorization: `Bearer ${replyAgentA.token}` },
+    });
+    expect(sameProjectPreview.statusCode).toBe(200);
+    expect(sameProjectPreview.json().content).toBe('project A private output');
+
+    const crossStop = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${cardB.id}/agents/${scopedAgentB.agent.id}/stop`,
+    });
+    expect(crossStop.statusCode).toBe(403);
+
+    // 5. Replying to a subsequently disabled agent does not wake it or fall back to defaultAgent
+    const agentComment = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${cardB.id}/comments`,
+        headers: { authorization: `Bearer ${replyAgentA.token}` },
+        payload: { text: '协作者留言' },
+      })
+    ).json();
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${replyAgentA.agent.id}`,
+      payload: { enabled: false },
+    });
+
+    const replyToDisabled = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${cardB.id}/comments`,
+        payload: { text: '回复已停用协作者', replyTo: agentComment.id },
+      })
+    ).json();
+    expect(replyToDisabled.data.targetActorIds).toEqual([]);
+    expect(replyToDisabled.data.routingReason).toBe('none');
+  });
 });

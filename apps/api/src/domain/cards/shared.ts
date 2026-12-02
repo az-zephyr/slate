@@ -142,7 +142,7 @@ export async function getProjectDefaultAgent(client: Client, projectId: string) 
     await client.query<{ id: string; name: string; driver: DriverType }>(
       `SELECT a.id, a.name, a.driver
      FROM projects p JOIN agents a ON a.id = p.default_agent_id
-     WHERE p.id = $1 AND a.enabled = 1`,
+     WHERE p.id = $1 AND a.enabled = 1 AND (a.project_id IS NULL OR a.project_id = p.id)`,
       [projectId],
     )
   ).rows[0];

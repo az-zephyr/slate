@@ -155,14 +155,22 @@ export async function dismissCardDecision(
 ): Promise<{ ok: true }> {
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
-    const res = await client.query(
+    const existing = (
+      await client.query<{ status: 'pending' | 'resolved' | 'dismissed' }>(
+        'SELECT status FROM card_decisions WHERE id = $1 AND card_id = $2',
+        [decisionId, cardId],
+      )
+    ).rows[0];
+    if (!existing) throw new HttpError(404, '待确认决策不存在');
+    if (existing.status !== 'pending') throw new HttpError(409, '该决策已处理');
+
+    await client.query(
       `UPDATE card_decisions
        SET status = 'dismissed',
            resolved_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
        WHERE id = $1 AND card_id = $2 AND status = 'pending'`,
       [decisionId, cardId],
     );
-    if (!res.rowCount) throw new HttpError(404, '待确认决策不存在或已处理');
     notifyAfterCommit(client, publish, {
       type: 'board_updated',
       projectId: current.project_id,

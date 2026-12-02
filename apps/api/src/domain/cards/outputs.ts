@@ -67,11 +67,13 @@ export async function addCardOutput(
 
 export async function previewOutputFile(
   pool: Pool,
+  actor: RequestActor,
   cardId: string,
   outputId: string,
   sandboxRoot: string,
 ): Promise<OutputPreview> {
   const row = await readCardRow(pool, cardId);
+  assertAgentProjectAccess(actor, row.project_id);
   const outputs = JSON.parse(row.outputs) as CardOutput[];
   const output = outputs.find(o => o.id === outputId);
   if (!output) throw new HttpError(404, '产出记录不存在');

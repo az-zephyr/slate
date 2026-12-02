@@ -50,20 +50,34 @@ export async function addComment(
 
     if (actor.kind === 'human') {
       mentionAgents = await resolveMentionAgents(client, current.project_id, input.mentions);
+      let replyAgentId: string | null = null;
+      if (replyEvent?.actor_kind === 'agent') {
+        const replyAgent = (
+          await client.query<{ id: string; project_id: string | null; enabled: number }>(
+            'SELECT id, project_id, enabled FROM agents WHERE id = $1',
+            [replyEvent.actor_id],
+          )
+        ).rows[0];
+        if (replyAgent?.enabled && (!replyAgent.project_id || replyAgent.project_id === current.project_id)) {
+          replyAgentId = replyAgent.id;
+        }
+      }
       if (mentionAgents.length > 0) {
         const ids = new Set(mentionAgents.map(a => a.id));
-        if (replyEvent?.actor_kind === 'agent') ids.add(replyEvent.actor_id);
+        if (replyAgentId) ids.add(replyAgentId);
         targetActorIds = [...ids];
         routingReason = 'mention';
       } else if (replyEvent?.actor_kind === 'agent') {
-        targetActorIds = [replyEvent.actor_id];
-        routingReason = 'reply';
+        if (replyAgentId) {
+          targetActorIds = [replyAgentId];
+          routingReason = 'reply';
+        }
       } else {
         const participants = (
           await client.query<{ agent_id: string }>(
             `SELECT cp.agent_id FROM card_participants cp JOIN agents a ON a.id = cp.agent_id
-           WHERE cp.card_id = $1 AND a.enabled = 1`,
-            [cardId],
+           WHERE cp.card_id = $1 AND a.enabled = 1 AND (a.project_id IS NULL OR a.project_id = $2)`,
+            [cardId, current.project_id],
           )
         ).rows;
         if (participants.length === 1) {
@@ -115,9 +129,15 @@ export async function stopCardAgent(
   return transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
     const agent = (
-      await client.query<{ id: string; name: string }>('SELECT id, name FROM agents WHERE id = $1', [agentId])
+      await client.query<{ id: string; name: string; project_id: string | null }>(
+        'SELECT id, name, project_id FROM agents WHERE id = $1',
+        [agentId],
+      )
     ).rows[0];
     if (!agent) throw new HttpError(404, 'Agent 不存在');
+    if (agent.project_id && agent.project_id !== current.project_id) {
+      throw new HttpError(403, `Agent「${agent.name}」不属于当前项目`);
+    }
 
     await client.query(
       `INSERT INTO card_participants(card_id, agent_id, state, activity_text, processing_event_id, processing_until, updated_at)

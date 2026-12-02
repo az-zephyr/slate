@@ -29,8 +29,8 @@
 - [x] **功能与边界**：修复 `apps/api/src/http/routes.ts` 中 `DELETE /v1/projects/:id` 先校验项目总数再判断目标是否存在导致仅剩 1 个项目时删除不存在 ID 返回 422 而非 404 的问题，并补齐 `POST /v1/projects` 跨项目 `defaultAgentId` 绑定校验
 - [x] **功能与边界**：修复 `apps/agent/src/drivers/` 三处细节：`findExecutable` 仅测 `X_OK` 可能误命中目录、`codex.ts` 硬编码 `/Users/xzhang/...` 回退路径、`antigravity.ts` 的 `runtimeAuthFailure` 未按本机凭据更新自恢复
 - [x] **功能与边界**：修复 `apps/api/src/domain/assistant.ts` 中 `cancelAssistantRun` 未清理 `activeRunMeta` 缓存导致已取消任务仍持续推送流式 `assistant_delta` 且内存滞留，以及 `applyAssistantProposals` 缺少重复应用幂等跳过与目标卡片跨项目归属校验的问题
-- [ ] **功能与边界**：修复 `apps/api/src/domain/cards.ts` 中 `updateCard` 仅校验直接自引用（`nextParentId === cardId`）而未拦截多层祖先环引用（`A -> B -> A`）的问题，并继续巡检 `apps/api/src/domain/` 其他并发状态流转与错误码边界
-- [ ] **功能与边界**：修复 `apps/api/src/domain/agents.ts` 中 `updateAgent` 将全局 Agent 绑定到特定项目时，未同步校验或清理其他项目 `projects.default_agent_id` 仍指向该 Agent 导致跨项目默认归属冲突的问题
+- [x] **功能与边界**：修复 `apps/api/src/domain/cards.ts` 中 `updateCard` 仅校验直接自引用而未拦截多层祖先环引用（`A -> B -> C -> A`）与缺失父卡未返回 404 的问题，补齐 `changeCardStatus` 同列重排保留 `completed_at`/`version`、`updateCard`/`archiveCard` 无变化幂等、`dismissCardDecision` 404/409 对齐，以及产出预览/停止/回复路由的跨项目与停用 Agent 隔离
+- [ ] **功能与边界**：修复 `apps/api/src/domain/agents.ts` 中 `updateAgent` 将全局 Agent 绑定到特定项目时未清理其他项目 `projects.default_agent_id` 冲突，以及 `apps/api/src/http/routes.ts` 中 `GET /v1/agents` 未对项目专属 Agent 收窄 `projectId` 查询范围的问题
 - [x] **UI 与交互**：完善 `apps/web/src/CardDrawer.tsx` 的分层 `Escape` 快捷键（`Select`/预览/标题/正文/子卡片/评论 `@` 菜单）与 IME 组合输入保护、正文 `⌘+Enter` 保存、防竞态加载与失败重试空态，以及归档/删除/停止操作的 `pending` 与错误捕获
 - [x] **UI 与交互**：完善 `apps/web/src/AgentDrawer.tsx` 与 `ProjectAssistantPanel.tsx` 的 `Escape` 分层关闭、关闭态重置、助手运行列表防竞态加载与 `selectedAgentId` 失效回退
 - [x] **UI 与交互**：为 `apps/web/src/App.tsx` 的项目新建/编辑弹窗（`projectModal`）补齐 `Escape` 关闭与 `Select`/IME 协调，并为 `StatusBarProjectControls.tsx` 补齐 IME 保护与内联错误提示
@@ -41,6 +41,7 @@
 - [ ] **结构与性能**：优化 `apps/api/src/domain/cards/shared.ts` 中 `CARD_SELECT` 对 `card_events` 与 `card_decisions` 的每行相关子查询（改为按卡片 ID 集合批量聚合），并排查 `apps/web/src/App.tsx`（975 行）的大组件拆分机会
 - [x] **类型与文档**：收紧 `packages/contracts` 决策选项 ID 唯一性与设备登录 `verificationUri` 的 `http/https` 校验，并同步 `docs/architecture.md` 补全 `002`/`003` 迁移与核心协同流程
 - [x] **类型与文档**：清理 `pnpm lint` 中现存的全部 16 条 Biome 告警与 2 条 info（`pool.ts` 去除 `noExplicitAny`、`CreateCardModal.tsx` 稳定清单与草稿 ID `key`、`App.tsx`/`CardDrawer.tsx`/`ProjectAssistantPanel.tsx` 补全 Hook 依赖并消除定时重建/冗余刷新、以及 `useOptionalChain`/`useTemplate`）实现全仓零告警
+- [ ] **类型与文档**：为 `packages/contracts` 补齐 `checklist` 项 ID 唯一性校验与合约单元测试，并同步更新 `README.md`（补全项目助手、`slate ask` 结构化拍板与 `pnpm check` 门禁说明）
 
 ---
 
@@ -61,6 +62,7 @@
 | 2026-12-02 09:24 | 功能细节与边界 Bug 修复 | 修复 `apps/api/src/domain/assistant.ts`：`cancelAssistantRun` 与 `reportAssistantRunProgress` 在事务提交及终态早退时清理 `activeRunMeta` 缓存，阻止已取消任务继续推送 `assistant_delta` 并消除内存滞留；`applyAssistantProposals` 补齐重复/已应用提案 ID 去重幂等跳过、执行前批量预校验目标卡片与 `parentId` 的存在性及同项目归属（避免半途副作用）、以及基于最新行合并并 `try/finally` 落盘 `applied_action_ids`；`createAssistantRun` 复用 `session_id` 时增加 `project_id` 隔离，并补充完整单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): evict assistant stream cache on cancel and harden proposal apply` |
 | 2026-12-02 09:32 | 代码结构重构与性能优化 | 将 `apps/api/src/domain/cards.ts`（1402 行 → 458 行）拆分为 `apps/api/src/domain/cards/` 下 5 个无环子模块（`shared.ts`、`queries.ts`、`decisions.ts`、`outputs.ts`、`collaboration.ts`）并保持原导出入口兼容；抽出公共 `DECISION_SELECT` 消除 3 处重复 SQL；`previewOutputFile` 改用 `open` + 64 KiB+1 有界缓冲读取避免整文件载入内存；`getCardDetail` 预计算 `lastAgentEventSeq` 与 `leaseByAgent` 将事件响应判定从 $O(E^2 \times T)$ 降至 $O(E + T)$ 并仅在存在目标事件时按 ID 查 `agents` 与租约；`resolveMentionAgents` 改为单条 `IN` 批量查询；补充 64 KiB 预览边界与多 Agent 响应状态单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `refactor(api): split cards domain into submodules and optimize detail and preview IO` |
 | 2026-12-02 09:47 | UI 与交互体验优化 | 为 `App.tsx` 的项目新建/编辑弹窗（`projectModal`）补齐与 `Select`/IME/提交中态协调的分层 `Escape` 关闭、弹窗内联错误提示（`projError`）与 `projSaving` 防重提交禁用态、输入法组合回车保护、跨项目 Agent 过滤及默认 Agent 可清空选项，同时为快速建卡输入框补齐 IME 保护；为 `StatusBarProjectControls.tsx` 补齐 `Escape`/回车 IME 保护、保存中防误关、内联错误提示（消除未捕获 Promise 异常）、当前项目可用 Agent 过滤与「取消默认」操作，并在 `style.css` 补充内联错误与禁用输入样式 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(web): harden project modal and status bar controls keyboard and error states` |
+| 2026-12-02 09:56 | 功能细节与边界 Bug 修复 | 修复 `apps/api/src/domain/cards.ts`：`updateCard` 新增 `assertValidParentCard` 祖先链巡检拦截多层父子环引用（`A -> B -> C -> A`）并将缺失父卡统一为 404，同时跳过无变化的空更新；`changeCardStatus` 同列重排时保留 `completed_at` 与 `version`、跳过无位移写入及 Agent 参与者误覆写；`archiveCard` 重复归档/取消归档保持幂等。修复 `cards/decisions.ts` 中 `dismissCardDecision` 区分 404（不存在）与 409（已处理）；为 `cards/outputs.ts` 的 `previewOutputFile`、`cards/collaboration.ts` 的 `stopCardAgent`/单参与者/回复路由及 `cards/shared.ts` 的 `getProjectDefaultAgent` 补齐跨项目与停用 Agent 隔离，并补充完整 API 单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): prevent multi-level parent cycles and harden card domain boundaries` |
 
 ---
 

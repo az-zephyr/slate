@@ -12,7 +12,7 @@ import type {
   StatusChangeResult,
 } from '@slate/contracts';
 import type { RequestActor } from '../auth/context.js';
-import { type Pool, transaction } from '../db/pool.js';
+import { type Client, type Pool, transaction } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
 import { getCardDetail } from './cards/queries.js';
 import {
@@ -198,6 +198,30 @@ function summarizeChanges(
   return parts.join('；') || '更新了卡片';
 }
 
+async function assertValidParentCard(client: Client, cardId: string, projectId: string, nextParentId: string) {
+  let cursorId: string | null = nextParentId;
+  const visited = new Set<string>([cardId]);
+  let isImmediateParent = true;
+  while (cursorId) {
+    if (visited.has(cursorId)) throw new HttpError(400, '不能形成循环父子卡片关系');
+    visited.add(cursorId);
+    const ancestor: { project_id: string; parent_id: string | null } | undefined = (
+      await client.query<{ project_id: string; parent_id: string | null }>(
+        'SELECT project_id, parent_id FROM cards WHERE id = $1',
+        [cursorId],
+      )
+    ).rows[0];
+    if (isImmediateParent) {
+      if (!ancestor) throw new HttpError(404, '父卡片不存在');
+      if (ancestor.project_id !== projectId) throw new HttpError(400, '父卡片必须属于同一项目');
+      isImmediateParent = false;
+    } else if (!ancestor) {
+      break;
+    }
+    cursorId = ancestor.parent_id;
+  }
+}
+
 export async function updateCard(
   pool: Pool,
   actor: RequestActor,
@@ -227,11 +251,8 @@ export async function updateCard(
     const nextPosition = input.position ?? current.position;
 
     if (nextParentId === cardId) throw new HttpError(400, '不能将卡片设为自己的父卡片');
-    if (nextParentId) {
-      const parent = (
-        await client.query<{ project_id: string }>('SELECT project_id FROM cards WHERE id = $1', [nextParentId])
-      ).rows[0];
-      if (!parent || parent.project_id !== current.project_id) throw new HttpError(400, '父卡片无效或不属于同一项目');
+    if (nextParentId && nextParentId !== beforeSnapshot.parentId) {
+      await assertValidParentCard(client, cardId, current.project_id, nextParentId);
     }
 
     const afterSnapshot = {
@@ -251,6 +272,11 @@ export async function updateCard(
     if (JSON.stringify(afterSnapshot.checklist) !== JSON.stringify(beforeSnapshot.checklist))
       changedFields.push('checklist');
     if (afterSnapshot.parentId !== beforeSnapshot.parentId) changedFields.push('parentId');
+
+    const positionChanged = nextPosition !== current.position;
+    if (changedFields.length === 0 && !positionChanged) {
+      return;
+    }
 
     const nextVersion = changedFields.length > 0 ? current.version + 1 : current.version;
     await client.query(
@@ -366,6 +392,7 @@ export async function changeCardStatus(
       };
     }
 
+    const statusChanged = current.status !== input.status;
     let nextPos = input.position;
     if (nextPos === undefined) {
       nextPos = (
@@ -376,8 +403,17 @@ export async function changeCardStatus(
       ).rows[0]!.next_pos;
     }
 
-    const completedAt = input.status === 'done' ? new Date() : null;
-    const nextVersion = current.version + 1;
+    if (!statusChanged && nextPos === current.position) {
+      return {
+        changed: false,
+        card: toSummary(current, participantsMap.get(cardId) ?? []),
+        currentStatus: current.status,
+      };
+    }
+
+    const completedAt =
+      input.status === 'done' ? (statusChanged || !current.completed_at ? new Date() : current.completed_at) : null;
+    const nextVersion = statusChanged ? current.version + 1 : current.version;
     await client.query(
       `UPDATE cards SET
          status = $2, position = $3, completed_at = $4, version = $5,
@@ -386,12 +422,12 @@ export async function changeCardStatus(
       [cardId, input.status, nextPos, completedAt, nextVersion],
     );
 
-    if (actor.kind === 'agent') {
+    if (actor.kind === 'agent' && statusChanged) {
       const state = input.status === 'doing' ? 'running' : 'idle';
       await touchParticipant(client, cardId, actor.id, state, input.note?.trim() || `将状态改为 ${input.status}`);
     }
 
-    if (current.status !== input.status) {
+    if (statusChanged) {
       await appendEvent(
         client,
         current.project_id,
@@ -419,7 +455,7 @@ export async function changeCardStatus(
     const updatedRow = await readCardRow(client, cardId);
     const updatedParticipants = await fetchParticipantsByCards(client, [cardId]);
     return {
-      changed: current.status !== input.status,
+      changed: statusChanged,
       card: toSummary(updatedRow, updatedParticipants.get(cardId) ?? []),
       currentStatus: updatedRow.status,
     };
@@ -429,6 +465,7 @@ export async function changeCardStatus(
 export async function archiveCard(pool: Pool, cardId: string, archived: boolean, publish?: PublishNotification) {
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
+    if (Boolean(current.archived_at) === archived) return;
     await client.query(
       `UPDATE cards SET archived_at = $2, updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`,
       [cardId, archived ? new Date() : null],
