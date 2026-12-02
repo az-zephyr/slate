@@ -11,18 +11,24 @@ description: Collaborate with the human and sibling CLI agents on Slate cards us
 
 | 命令 | 说明 | 示例 |
 | --- | --- | --- |
-| `slate list [--status todo\|doing\|review\|done]` | 查看当前项目下的任务卡片列表 | `slate list --status doing` |
-| `slate read [cardId]` | 读取卡片完整正文、Checklist、产出、并行参与者与评论 | `slate read` |
+| `slate list [--status todo\|doing\|review\|done] [--search 关键词] [--tag 标签] [--parent 父卡ID]` | 查看当前项目下的任务卡片列表，支持按状态、关键词、标签或父卡筛选 | `slate list --status doing --tag 后端` |
+| `slate read [cardId]` | 读取卡片完整正文、Checklist、产出、待确认决策、并行参与者与评论 | `slate read` |
+| `slate events [cursor] [limit] [cardId]` | 按游标增量拉取卡片（默认当前卡，无 `cardId` 时按项目）事件流与 `nextCursor`（`limit` 为 `1～200`，默认 `100`） | `slate events 0 50` |
 | `slate create` | 新建任务卡片或为当前卡**拆分子卡**（传 `parentId`） | `slate create <<'JSON' ... JSON` |
-| `slate update [cardId]` | 编辑卡片 `title`、`body`（Markdown 正文）、`priority`、`tags`、`checklist`、`summary`（自动留痕只读审计） | `slate update <<'JSON' ... JSON` |
+| `slate update [cardId]` | 编辑卡片 `title`、`body`（Markdown 正文）、`priority`、`tags`、`checklist`（项 `id` 须唯一）、`summary`（自动留痕只读审计） | `slate update <<'JSON' ... JSON` |
 | `slate status <todo\|doing\|review> [cardId]` | 直接切换工作状态（`done` 由人验收）；可从 stdin 附 `{"note":"..."}` | `slate status doing` / `slate status review` |
 | `slate comment [cardId]` | 在卡片评论区发表说明、进展汇报、审查意见或普通回复 | `slate comment <<'JSON' {"text":"..."} JSON` |
-| `slate ask [cardId]` | 遇到需要人拍板的取舍/阻塞时发起结构化待确认决策（在卡面亮出「待确认」并置顶选项卡片） | `slate ask <<'JSON' {"question":"...","options":[...]} JSON` |
+| `slate ask [cardId]` | 遇到需要人拍板的取舍/阻塞时发起结构化待确认决策（`options` 可省略作开放式提问；提供时须为 **2～6 项且 `id` 唯一**，支持对象或字符串数组简写） | `slate ask <<'JSON' {"question":"...","options":[...]} JSON` |
 | `slate output [cardId]` | 挂载结构化产出（文件路径 `path`、Git 分支 `branch`、说明 `summary`、链接 `url`） | `slate output <<'JSON' ... JSON` |
 
 ### 常用示例
 
 ```sh
+# 0. 按条件检索同项目卡片或增量拉取事件
+slate list --status doing --search 登录 --tag 后端
+slate list --parent <parentCardId>
+slate events 0 50
+
 # 1. 开始处理时切到进行中
 slate status doing <<'JSON'
 {"note":"开始实现后端接口与单元测试"}
@@ -70,5 +76,5 @@ JSON
 2. **目录隔离与只读互访**：
    - 请只在你当前的工作目录（独立 worktree 或专属子目录）内修改文件；
    - 如果同卡其他 Agent 已在卡片 `participants` 中上报了 `workDir` / `branch`，你可以**只读**查看他们的文件或代码来做 Review、联调或汇总，但不要直接往对方的隔离目录里写文件。
-3. **尊重人工验收与决策边界**：不要尝试直接设 `done`；遇到真正需要人拍板的方案取舍、范围冲突或对外操作时，优先调用 `slate ask` 给出 2～4 个清晰选项（并标记 1 个 `recommended: true`），然后结束本轮等待人在抽屉里一键拍板续跑。
+3. **尊重人工验收与决策边界**：不要尝试直接设 `done`；遇到真正需要人拍板的方案取舍、范围冲突或对外操作时，优先调用 `slate ask`（省略 `options` 可作开放式提问；提供选项时须为 2～6 项且 `id` 唯一，推荐给出 2～4 个清晰选项并标记 1 个 `recommended: true`），然后结束本轮等待人在抽屉里一键拍板续跑。
 4. **文档优先，评论精炼**：长方案与详细说明直接沉淀到卡片 `body`（`slate update`）中，`slate comment` 仅用于精炼交代变更结果、审查意见或需要人确认的问题。

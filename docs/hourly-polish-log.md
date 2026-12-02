@@ -32,7 +32,6 @@
 - [ ] **功能与边界**：加固 `scripts/slate-cli.mjs` 中 `ask` 命令对非对象/`null`/空 `label` 选项与非法 `list --status` 参数的本地校验，避免运行时抛 `TypeError` 并补充 `scripts/slate-cli.test.mjs` 边界单测
 - [ ] **UI 与交互**：优化 `apps/web/src/App.tsx` 看板拖拽 `moveCard` 跳过同列投放的冗余 `POST /cards/:id/status` 与 `loadAll()` 请求
 - [ ] **类型与文档**：修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu` 与自定义 `Select` 控件的旧定位器（`heading` / `toHaveValue` 以及看板 `<h3>` 与抽屉 `<h2>` 标题严格模式冲突），并在支持本地端口绑定与 Chrome 启动的环境运行 `pnpm test:e2e` 验证
-- [ ] **类型与文档**：同步更新 `skills/slate-card/SKILL.md` 补齐 `slate list` 的 `--search`/`--tag`/`--parent` 参数、`slate events` 命令及 `slate ask` 选项约束，并补充 `scripts/slate-cli.test.mjs` 对 `main()`/`loadRuntime()`/`0600` 权限与 Bearer Token 脱敏的覆盖
 - [ ] **结构与性能**：优化 `apps/api/src/domain/agents.ts` 中 `registerAgent`/`updateAgent` 全表拉取 `listAgents(pool)` 再 `.find()` 的冗余查询，支持按 `agentId` 定向读取单条 `AgentInfo`
 - [ ] **结构与性能**：为 `apps/web/src/App.tsx` 的顶部搜索框（`search`）增加防抖并清理 `streamByRunId` 中已终态的助手流式缓存，避免每次按键触发全量 `/projects`+`/agents`+`/cards` 请求及长会话内存缓慢增长
 - [ ] **UI 与交互**：为 `apps/web/src/App.tsx` 的搜索框补充 `Escape` 快速清空交互与错误横幅重试防连点状态
@@ -40,6 +39,8 @@
 - [ ] **功能与边界**：为 `apps/web/src/CardDrawer.tsx` 的 `patchCard` / `runCardMutation` 补充卡片切换序号校验，避免切换 `cardId` 时旧卡片写请求回包覆盖新卡片详情
 - [ ] **功能与边界**：修复 `apps/api/src/domain/cards/decisions.ts` 中 `resolveCardDecision` 在 `wakeAgent: true` 时未校验目标 Agent 是否启用且仍归属当前项目的问题，与 `addComment` 路由隔离保持一致并补单测
 - [ ] **功能与边界**：修复 `apps/api/src/domain/cards/outputs.ts` 中 `previewOutputFile` 截断 64 KiB 多字节 UTF-8 字符产生尾部乱码，且未展开项目 `rootPath` 的 `~/` 前缀导致无法预览的问题
+- [ ] **类型与文档**：为 `apps/agent/src/api.ts` 中 `BoardApi.request` 补充 Bearer Token 错误脱敏与 `loginProgress` 显式返回类型 `AgentLoginRequest`，并补齐 `eventStream` 的 `\r\n` 分隔兼容与连接中断 `close` 兜底单测
+- [ ] **类型与文档**：为 `packages/contracts/src/index.ts` 的 `assistantProposalApplySchema` 补充 `actions` ID 唯一性校验与对应契约单测，与 `assistantRunResultSchema` 保持一致
 
 ---
 
@@ -59,6 +60,7 @@
 | 2026-12-02 15:58 | 代码结构重构与性能优化 | 将 `apps/web/src/App.tsx`（1152→633 行）拆出 `ProjectModal.tsx` 与 `KanbanBoard.tsx` 并用 `memo`/`useCallback` 隔离表单、拖拽、快速建卡与高频 SSE 增量更新引起的整板重渲染 | `pnpm check` / `pnpm build` 全通过 | `refactor(web): extract ProjectModal and KanbanBoard to isolate local state renders` |
 | 2026-12-02 17:35 | UI 与交互体验优化 | 在 `apps/web/src/card-drawer/utils.ts` 与 `CardDrawer.tsx` 引入防碰撞 `createChecklistItemId`、清单操作防重提交/IME 保护/失败保留草稿、内联错误提示与切换卡片草稿重置，并新增 `@slate/web` 单测接入 `pnpm test` | `pnpm check` / `pnpm build` 全通过 | `fix(web): harden card drawer checklist IDs and inline error states` |
 | 2026-12-02 18:35 | 功能细节与边界 Bug 修复 | 修复 `apps/api/src/domain/assistant.ts` 的 `claimNextAssistantRun` 在事务内校验最新 `enabled` 与 `project_id` 归属并按项目范围捞取排队任务，消除停用/改绑后 403、跨项目越权泄露与任务永久卡死在 `running` 态的问题并补全单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): enforce agent enabled and project scope in claimNextAssistantRun` |
+| 2026-12-02 19:32 | 类型安全与工程/文档完善 | 同步更新 `skills/slate-card/SKILL.md` 补全 `slate list` 筛选参数（`--search`/`--tag`/`--parent`）、`slate events` 命令及 `slate ask` 选项约束；扩充 `scripts/slate-cli.test.mjs` 覆盖 `loadRuntime` 0600 权限与回环校验、`main()` 鉴权/stdin 边界、Bearer Token 脱敏与网络错误码提示 | `pnpm check` / `pnpm build` 全通过 | `docs(cli): sync slate-card skill guide and expand slate-cli unit tests` |
 
 ---
 
