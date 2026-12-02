@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { cancelAssistantRun, streamAssistantRunDelta } from '../src/domain/assistant.js';
+import { fetchCardCountsByCards } from '../src/domain/cards/shared.js';
 import type { BoardNotification } from '../src/domain/notifications.js';
 import { createTestDatabase } from './test-database.js';
 
@@ -1372,5 +1373,162 @@ describe('V2 Collaborative Kanban API', () => {
       },
     });
     expect(updateDupRes.statusCode).toBe(400);
+  });
+
+  it('batch-aggregates comment and pending decision counts across card list, detail children, status changes, and >500 ID chunks', async () => {
+    const agent = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'BatchAgent', driver: 'codex' } })
+    ).json();
+    const agentHeader = { authorization: `Bearer ${agent.token}` };
+    const project = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '批量聚合测试项目' } })
+    ).json();
+
+    const parentCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '父卡片' },
+      })
+    ).json();
+    const childCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, parentId: parentCard.id, title: '子卡片' },
+      })
+    ).json();
+    const emptyCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '无评论无决策卡片' },
+      })
+    ).json();
+
+    // Non-comment events should never inflate commentCount.
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${emptyCard.id}`,
+      payload: { body: '仅更新正文，无评论' },
+    });
+
+    // Parent card: 1 human comment + 2 decisions (each appends 1 comment), then resolve 1 decision (+1 comment) => 4 comments, 1 pending decision.
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${parentCard.id}/comments`,
+      payload: { text: '人工说明' },
+    });
+    const parentDec1 = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${parentCard.id}/decisions`,
+        headers: agentHeader,
+        payload: {
+          question: '选择缓存方案？',
+          options: [
+            { id: 'mem', label: '内存' },
+            { id: 'sqlite', label: 'SQLite' },
+          ],
+        },
+      })
+    ).json();
+    const parentDec2Res = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${parentCard.id}/decisions`,
+      headers: agentHeader,
+      payload: {
+        question: '是否开启限流？',
+        options: [
+          { id: 'yes', label: '开启' },
+          { id: 'no', label: '暂不开启' },
+        ],
+      },
+    });
+    expect(parentDec2Res.statusCode).toBe(201);
+    const resolveRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${parentCard.id}/decisions/${parentDec1.id}/resolve`,
+      payload: { optionId: 'sqlite', wakeAgent: false },
+    });
+    expect(resolveRes.statusCode).toBe(200);
+
+    // Child card: 2 open-ended decisions (2 comments), dismiss 1 (0 extra comments) => 2 comments, 1 pending decision.
+    const childDec1Res = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${childCard.id}/decisions`,
+      headers: agentHeader,
+      payload: { question: '子任务决策 1' },
+    });
+    expect(childDec1Res.statusCode).toBe(201);
+    const childDec1 = childDec1Res.json();
+    const childDec2Res = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${childCard.id}/decisions`,
+      headers: agentHeader,
+      payload: { question: '子任务决策 2' },
+    });
+    expect(childDec2Res.statusCode).toBe(201);
+    const dismissRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${childCard.id}/decisions/${childDec1.id}/dismiss`,
+    });
+    expect(dismissRes.statusCode).toBe(200);
+
+    const list = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json() as Array<{
+      id: string;
+      commentCount: number;
+      pendingDecisionCount: number;
+    }>;
+    const byId = new Map(list.map(c => [c.id, c]));
+    expect(byId.get(parentCard.id)).toMatchObject({ commentCount: 4, pendingDecisionCount: 1 });
+    expect(byId.get(childCard.id)).toMatchObject({ commentCount: 2, pendingDecisionCount: 1 });
+    expect(byId.get(emptyCard.id)).toMatchObject({ commentCount: 0, pendingDecisionCount: 0 });
+
+    const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${parentCard.id}` })).json();
+    expect(detail.commentCount).toBe(4);
+    expect(detail.pendingDecisionCount).toBe(1);
+    expect(detail.children).toHaveLength(1);
+    expect(detail.children[0]).toMatchObject({
+      id: childCard.id,
+      commentCount: 2,
+      pendingDecisionCount: 1,
+    });
+    expect(detail.children[0].participants).toHaveLength(1);
+    expect(detail.children[0].participants[0].agentId).toBe(agent.agent.id);
+
+    const moved = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${parentCard.id}/status`,
+        payload: { status: 'doing' },
+      })
+    ).json();
+    expect(moved.changed).toBe(true);
+    expect(moved.card).toMatchObject({ commentCount: 4, pendingDecisionCount: 1 });
+
+    const noop = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${parentCard.id}/status`,
+        payload: { status: 'doing' },
+      })
+    ).json();
+    expect(noop.changed).toBe(false);
+    expect(noop.card).toMatchObject({ commentCount: 4, pendingDecisionCount: 1 });
+
+    // Direct helper verification: empty input, duplicate IDs, and chunking beyond 500 IDs.
+    expect((await fetchCardCountsByCards(db.pool, [])).size).toBe(0);
+    const paddedIds = [
+      parentCard.id,
+      parentCard.id,
+      ...Array.from({ length: 505 }, (_, i) => `missing-card-${i}`),
+      childCard.id,
+      emptyCard.id,
+    ];
+    const chunkedCounts = await fetchCardCountsByCards(db.pool, paddedIds);
+    expect(chunkedCounts.get(parentCard.id)).toEqual({ commentCount: 4, pendingDecisionCount: 1 });
+    expect(chunkedCounts.get(childCard.id)).toEqual({ commentCount: 2, pendingDecisionCount: 1 });
+    expect(chunkedCounts.has(emptyCard.id)).toBe(false);
   });
 });

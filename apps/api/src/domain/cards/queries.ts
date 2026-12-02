@@ -13,17 +13,16 @@ import type { RequestActor } from '../../auth/context.js';
 import { type Pool, transaction } from '../../db/pool.js';
 import {
   assertAgentProjectAccess,
+  buildCardSummaries,
   CARD_SELECT,
   type CardRow,
   DECISION_SELECT,
   type DecisionRow,
   decodeEvent,
   type EventRow,
-  fetchParticipantsByCards,
   iso,
   mapDecision,
   readCardRow,
-  toSummary,
 } from './shared.js';
 
 export async function listCards(
@@ -68,15 +67,17 @@ export async function listCards(
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  const { rows } = await pool.query<CardRow>(
-    `${CARD_SELECT} ${where} ORDER BY c.position ASC, c.updated_at DESC LIMIT 300`,
-    params,
-  );
-  const participants = await fetchParticipantsByCards(
+  return transaction(
     pool,
-    rows.map(r => r.id),
+    async client => {
+      const { rows } = await client.query<CardRow>(
+        `${CARD_SELECT} ${where} ORDER BY c.position ASC, c.updated_at DESC LIMIT 300`,
+        params,
+      );
+      return buildCardSummaries(client, rows);
+    },
+    { readOnly: true },
   );
-  return rows.map(row => toSummary(row, participants.get(row.id) ?? []));
 }
 
 export async function getCardDetail(pool: Pool, actor: RequestActor, cardId: string): Promise<CardDetail> {
@@ -86,20 +87,13 @@ export async function getCardDetail(pool: Pool, actor: RequestActor, cardId: str
       const row = await readCardRow(client, cardId);
       assertAgentProjectAccess(actor, row.project_id);
 
-      const participantsMap = await fetchParticipantsByCards(client, [cardId]);
-      const participants = participantsMap.get(cardId) ?? [];
-
       const childRows = (
         await client.query<CardRow>(
           `${CARD_SELECT} WHERE c.parent_id = $1 AND c.archived_at IS NULL ORDER BY c.position ASC, c.created_at ASC`,
           [cardId],
         )
       ).rows;
-      const childParticipants = await fetchParticipantsByCards(
-        client,
-        childRows.map(c => c.id),
-      );
-      const children = childRows.map(c => toSummary(c, childParticipants.get(c.id) ?? []));
+      const [summary, ...children] = await buildCardSummaries(client, [row, ...childRows]);
 
       const rawEvents = (
         await client.query<EventRow>(
@@ -208,7 +202,7 @@ export async function getCardDetail(pool: Pool, actor: RequestActor, cardId: str
       const decisions = decisionRows.map(mapDecision);
 
       return {
-        ...toSummary(row, participants),
+        ...summary!,
         body: row.body,
         checklist: JSON.parse(row.checklist) as ChecklistItem[],
         outputs: JSON.parse(row.outputs) as CardOutput[],

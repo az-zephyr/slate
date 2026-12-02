@@ -40,8 +40,11 @@ export interface CardRow {
   completed_at: string | null;
   created_at: string;
   updated_at: string;
-  comment_count: number;
-  pending_decision_count: number;
+}
+
+export interface CardCounts {
+  commentCount: number;
+  pendingDecisionCount: number;
 }
 
 export interface DecisionRow {
@@ -89,9 +92,7 @@ export interface EventRow {
 }
 
 export const CARD_SELECT = `
-  SELECT c.*, p.name AS project_name,
-    (SELECT COUNT(*) FROM card_events e WHERE e.card_id = c.id AND e.type = 'comment') AS comment_count,
-    (SELECT COUNT(*) FROM card_decisions cd WHERE cd.card_id = c.id AND cd.status = 'pending') AS pending_decision_count
+  SELECT c.*, p.name AS project_name
   FROM cards c
   JOIN projects p ON p.id = c.project_id
 `;
@@ -206,42 +207,91 @@ export function decodeEvent(row: EventRow): CardEvent {
   };
 }
 
+const SQL_IN_CHUNK_SIZE = 500;
+
+function chunkUniqueIds(ids: readonly string[], chunkSize = SQL_IN_CHUNK_SIZE): string[][] {
+  const unique = [...new Set(ids)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += chunkSize) {
+    chunks.push(unique.slice(i, i + chunkSize));
+  }
+  return chunks;
+}
+
 export async function fetchParticipantsByCards(
   db: Queryable,
   cardIds: string[],
 ): Promise<Map<string, CardParticipant[]>> {
   const map = new Map<string, CardParticipant[]>();
-  if (!cardIds.length) return map;
-  const placeholders = cardIds.map((_, i) => `$${i + 1}`).join(', ');
-  const { rows } = await db.query<ParticipantRow>(
-    `SELECT cp.card_id, cp.agent_id, a.name AS agent_name, a.driver, cp.state, cp.activity_text,
-       cp.work_dir, cp.branch, cp.processing_event_id, cp.updated_at,
-       (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')) AS processing
-     FROM card_participants cp
-     JOIN agents a ON a.id = cp.agent_id
-     WHERE cp.card_id IN (${placeholders})
-     ORDER BY processing DESC, cp.updated_at DESC`,
-    cardIds,
-  );
-  for (const r of rows) {
-    const list = map.get(r.card_id) ?? [];
-    list.push({
-      agentId: r.agent_id,
-      agentName: r.agent_name,
-      driver: r.driver,
-      state: r.state,
-      processing: !!r.processing,
-      activityText: r.activity_text,
-      workDir: r.work_dir,
-      branch: r.branch,
-      updatedAt: iso(r.updated_at),
-    });
-    map.set(r.card_id, list);
+  for (const chunk of chunkUniqueIds(cardIds)) {
+    const placeholders = chunk.map((_, i) => `$${i + 1}`).join(', ');
+    const { rows } = await db.query<ParticipantRow>(
+      `SELECT cp.card_id, cp.agent_id, a.name AS agent_name, a.driver, cp.state, cp.activity_text,
+         cp.work_dir, cp.branch, cp.processing_event_id, cp.updated_at,
+         (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')) AS processing
+       FROM card_participants cp
+       JOIN agents a ON a.id = cp.agent_id
+       WHERE cp.card_id IN (${placeholders})
+       ORDER BY processing DESC, cp.updated_at DESC`,
+      chunk,
+    );
+    for (const r of rows) {
+      const list = map.get(r.card_id) ?? [];
+      list.push({
+        agentId: r.agent_id,
+        agentName: r.agent_name,
+        driver: r.driver,
+        state: r.state,
+        processing: !!r.processing,
+        activityText: r.activity_text,
+        workDir: r.work_dir,
+        branch: r.branch,
+        updatedAt: iso(r.updated_at),
+      });
+      map.set(r.card_id, list);
+    }
   }
   return map;
 }
 
-export function toSummary(row: CardRow, participants: CardParticipant[]): CardSummary {
+export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): Promise<Map<string, CardCounts>> {
+  const map = new Map<string, CardCounts>();
+  for (const chunk of chunkUniqueIds(cardIds)) {
+    const placeholders = chunk.map((_, i) => `$${i + 1}`).join(', ');
+    const [commentRows, decisionRows] = await Promise.all([
+      db.query<{ card_id: string; count: number }>(
+        `SELECT card_id, COUNT(*) AS count
+         FROM card_events
+         WHERE card_id IN (${placeholders}) AND type = 'comment'
+         GROUP BY card_id`,
+        chunk,
+      ),
+      db.query<{ card_id: string; count: number }>(
+        `SELECT card_id, COUNT(*) AS count
+         FROM card_decisions
+         WHERE card_id IN (${placeholders}) AND status = 'pending'
+         GROUP BY card_id`,
+        chunk,
+      ),
+    ]);
+
+    for (const r of commentRows.rows) {
+      const existing = map.get(r.card_id);
+      const commentCount = Number(r.count ?? 0);
+      if (existing) existing.commentCount = commentCount;
+      else map.set(r.card_id, { commentCount, pendingDecisionCount: 0 });
+    }
+    for (const r of decisionRows.rows) {
+      const existing = map.get(r.card_id);
+      const pendingDecisionCount = Number(r.count ?? 0);
+      if (existing) existing.pendingDecisionCount = pendingDecisionCount;
+      else map.set(r.card_id, { commentCount: 0, pendingDecisionCount });
+    }
+  }
+  return map;
+}
+
+export function toSummary(row: CardRow, participants: CardParticipant[], counts?: CardCounts): CardSummary {
   const checklist = JSON.parse(row.checklist) as ChecklistItem[];
   const outputs = JSON.parse(row.outputs) as CardOutput[];
   const tags = JSON.parse(row.tags) as string[];
@@ -258,8 +308,8 @@ export function toSummary(row: CardRow, participants: CardParticipant[]): CardSu
     checklistTotal: checklist.length,
     checklistDone: checklist.filter(i => i.done).length,
     outputCount: outputs.length,
-    commentCount: Number(row.comment_count ?? 0),
-    pendingDecisionCount: Number(row.pending_decision_count ?? 0),
+    commentCount: counts?.commentCount ?? 0,
+    pendingDecisionCount: counts?.pendingDecisionCount ?? 0,
     position: row.position,
     version: row.version,
     participants,
@@ -268,6 +318,21 @@ export function toSummary(row: CardRow, participants: CardParticipant[]): CardSu
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
+}
+
+export async function buildCardSummaries(db: Queryable, rows: CardRow[]): Promise<CardSummary[]> {
+  if (!rows.length) return [];
+  const cardIds = rows.map(row => row.id);
+  const [participants, counts] = await Promise.all([
+    fetchParticipantsByCards(db, cardIds),
+    fetchCardCountsByCards(db, cardIds),
+  ]);
+  return rows.map(row => toSummary(row, participants.get(row.id) ?? [], counts.get(row.id)));
+}
+
+export async function buildCardSummary(db: Queryable, row: CardRow): Promise<CardSummary> {
+  const [summary] = await buildCardSummaries(db, [row]);
+  return summary!;
 }
 
 export function mapDecision(row: DecisionRow): CardDecision {

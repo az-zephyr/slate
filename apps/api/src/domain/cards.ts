@@ -18,13 +18,12 @@ import { getCardDetail } from './cards/queries.js';
 import {
   appendEvent,
   assertAgentProjectAccess,
+  buildCardSummary,
   type EventRow,
-  fetchParticipantsByCards,
   getProjectDefaultAgent,
   iso,
   readCardRow,
   resolveMentionAgents,
-  toSummary,
   touchParticipant,
 } from './cards/shared.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
@@ -360,7 +359,6 @@ export async function changeCardStatus(
     }
 
     const outputs = JSON.parse(current.outputs) as CardOutput[];
-    const participantsMap = await fetchParticipantsByCards(client, [cardId]);
 
     // Idempotent & self-aware conflict response when card is already in target status.
     if (current.status === input.status && input.position === undefined) {
@@ -376,7 +374,7 @@ export async function changeCardStatus(
       const lastBy = lastStatusEv?.actor_name ?? current.created_by_name;
       return {
         changed: false,
-        card: toSummary(current, participantsMap.get(cardId) ?? []),
+        card: await buildCardSummary(client, current),
         currentStatus: current.status,
         ...(lastStatusEv
           ? {
@@ -406,7 +404,7 @@ export async function changeCardStatus(
     if (!statusChanged && nextPos === current.position) {
       return {
         changed: false,
-        card: toSummary(current, participantsMap.get(cardId) ?? []),
+        card: await buildCardSummary(client, current),
         currentStatus: current.status,
       };
     }
@@ -453,10 +451,9 @@ export async function changeCardStatus(
     }
 
     const updatedRow = await readCardRow(client, cardId);
-    const updatedParticipants = await fetchParticipantsByCards(client, [cardId]);
     return {
       changed: statusChanged,
-      card: toSummary(updatedRow, updatedParticipants.get(cardId) ?? []),
+      card: await buildCardSummary(client, updatedRow),
       currentStatus: updatedRow.status,
     };
   });
