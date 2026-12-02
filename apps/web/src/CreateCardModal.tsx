@@ -27,18 +27,31 @@ const PRIORITY_OPTIONS: { value: Priority; label: string; dotColor: string }[] =
   { value: 'low', label: '低优先', dotColor: '#06d6a0' },
 ];
 
+interface EditableChecklistItem {
+  id: string;
+  text: string;
+}
+
 interface EditableDraft {
+  id: string;
   checked: boolean;
   title: string;
   body: string;
   status: CardStatus;
   priority: Priority;
   tagsText: string;
-  checklist: string[];
+  checklist: EditableChecklistItem[];
   mentions: string[];
   parentId: string | null;
   duplicateOfCardId: string | null;
   duplicateReason?: string;
+}
+
+let nextDraftClientId = 0;
+
+function createDraftClientId(prefix: string): string {
+  nextDraftClientId += 1;
+  return `${prefix}-${nextDraftClientId}`;
 }
 
 interface CreateCardModalProps {
@@ -61,13 +74,14 @@ function toEditableDraft(draft: AssistantCardDraft, fallbackAgentId: string | nu
   const mentions =
     draft.suggestedAgentIds.length > 0 ? draft.suggestedAgentIds : fallbackAgentId ? [fallbackAgentId] : [];
   return {
+    id: createDraftClientId('draft'),
     checked: true,
     title: draft.title,
     body: draft.body,
     status: draft.status,
     priority: draft.priority,
     tagsText: draft.tags.join(' '),
-    checklist: [...draft.checklist],
+    checklist: draft.checklist.map(text => ({ id: createDraftClientId('check'), text })),
     mentions,
     parentId: draft.parentId ?? null,
     duplicateOfCardId: draft.duplicateOfCardId ?? null,
@@ -247,7 +261,7 @@ export function CreateCardModal({
             priority: draft.priority,
             tags,
             checklist: draft.checklist
-              .map(s => s.trim())
+              .map(item => item.text.trim())
               .filter(Boolean)
               .map((text, idx) => ({ id: `ai-${Date.now()}-${idx}`, text, done: false })),
             mentions: draft.mentions,
@@ -566,22 +580,26 @@ export function CreateCardModal({
             <div className="field">
               <span>任务清单 ({singleDraft.checklist.length})</span>
               <div className="draft-checklist">
-                {singleDraft.checklist.map((item, idx) => (
-                  <div key={idx} className="draft-check-row">
+                {singleDraft.checklist.map(item => (
+                  <div key={item.id} className="draft-check-row">
                     <CheckSquare size={14} className="muted" />
                     <input
-                      value={item}
+                      value={item.text}
                       onChange={e => {
-                        const next = [...singleDraft.checklist];
-                        next[idx] = e.target.value;
-                        updateDraft(0, { checklist: next });
+                        updateDraft(0, {
+                          checklist: singleDraft.checklist.map(entry =>
+                            entry.id === item.id ? { ...entry, text: e.target.value } : entry,
+                          ),
+                        });
                       }}
                     />
                     <button
                       type="button"
                       className="icon-btn xs"
                       aria-label="删除清单项"
-                      onClick={() => updateDraft(0, { checklist: singleDraft.checklist.filter((_, i) => i !== idx) })}
+                      onClick={() =>
+                        updateDraft(0, { checklist: singleDraft.checklist.filter(entry => entry.id !== item.id) })
+                      }
                     >
                       <Trash2 size={12} />
                     </button>
@@ -592,9 +610,14 @@ export function CreateCardModal({
                     value={newCheckItem}
                     onChange={e => setNewCheckItem(e.target.value)}
                     onKeyDown={e => {
-                      if (e.key === 'Enter' && newCheckItem.trim()) {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing && newCheckItem.trim()) {
                         e.preventDefault();
-                        updateDraft(0, { checklist: [...singleDraft.checklist, newCheckItem.trim()] });
+                        updateDraft(0, {
+                          checklist: [
+                            ...singleDraft.checklist,
+                            { id: createDraftClientId('check'), text: newCheckItem.trim() },
+                          ],
+                        });
                         setNewCheckItem('');
                       }
                     }}
@@ -605,7 +628,12 @@ export function CreateCardModal({
                       type="button"
                       className="btn ghost xs"
                       onClick={() => {
-                        updateDraft(0, { checklist: [...singleDraft.checklist, newCheckItem.trim()] });
+                        updateDraft(0, {
+                          checklist: [
+                            ...singleDraft.checklist,
+                            { id: createDraftClientId('check'), text: newCheckItem.trim() },
+                          ],
+                        });
                         setNewCheckItem('');
                       }}
                     >
@@ -703,7 +731,7 @@ export function CreateCardModal({
               {drafts.map((d, idx) => {
                 const dupCard = d.duplicateOfCardId ? cardsById.get(d.duplicateOfCardId) : undefined;
                 return (
-                  <div key={idx} className={`draft-card ${d.checked ? '' : 'unchecked'}`}>
+                  <div key={d.id} className={`draft-card ${d.checked ? '' : 'unchecked'}`}>
                     <div className="draft-card-top">
                       <input
                         type="checkbox"
@@ -720,8 +748,8 @@ export function CreateCardModal({
                     {d.body && <p className="draft-body">{d.body}</p>}
                     {d.checklist.length > 0 && (
                       <div className="draft-checklist-preview">
-                        {d.checklist.map((c, ci) => (
-                          <span key={ci}>☐ {c}</span>
+                        {d.checklist.map(c => (
+                          <span key={c.id}>☐ {c.text}</span>
                         ))}
                       </div>
                     )}

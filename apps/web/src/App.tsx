@@ -189,16 +189,22 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const activeDraftRunId =
+    draftRun && (draftRun.status === 'queued' || draftRun.status === 'running') ? draftRun.id : null;
+  const draftSyncTickRef = useRef(refreshTick);
+
   // Keep active AI card draft run synced with SSE updates & short fallback poll
   useEffect(() => {
-    if (!draftRun || (draftRun.status !== 'queued' && draftRun.status !== 'running')) return;
-    let cancelled = false;
+    if (!activeDraftRunId) return;
+    const controller = new AbortController();
     const sync = async () => {
       try {
-        const latest = await api<ProjectAssistantRun>(`/assistant/runs/${draftRun.id}`);
-        if (!cancelled) setDraftRun(latest);
+        const latest = await api<ProjectAssistantRun>(`/assistant/runs/${activeDraftRunId}`, {
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) setDraftRun(latest);
       } catch {
-        // Ignore transient fetch errors
+        // Ignore transient or aborted fetch errors
       }
     };
     void sync();
@@ -206,10 +212,25 @@ export function App() {
       void sync();
     }, 3000);
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearInterval(timer);
     };
-  }, [draftRun?.id, draftRun?.status, refreshTick]);
+  }, [activeDraftRunId]);
+
+  useEffect(() => {
+    if (draftSyncTickRef.current === refreshTick) return;
+    draftSyncTickRef.current = refreshTick;
+    if (!activeDraftRunId) return;
+    const controller = new AbortController();
+    void api<ProjectAssistantRun>(`/assistant/runs/${activeDraftRunId}`, { signal: controller.signal })
+      .then(latest => {
+        if (!controller.signal.aborted) setDraftRun(latest);
+      })
+      .catch(() => {
+        // Ignore transient or aborted fetch errors
+      });
+    return () => controller.abort();
+  }, [activeDraftRunId, refreshTick]);
 
   // Clear stale draft run when switching projects
   useEffect(() => {

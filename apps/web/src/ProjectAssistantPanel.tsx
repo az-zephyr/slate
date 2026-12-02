@@ -102,8 +102,12 @@ export function ProjectAssistantPanel({
     }
   }, [selectedAgentId, effectiveAgentId]);
 
+  const prevProjectIdRef = useRef(projectId);
+
   // Reset thread and agent selection when switching projects
   useEffect(() => {
+    if (prevProjectIdRef.current === projectId) return;
+    prevProjectIdRef.current = projectId;
     loadAbortRef.current?.abort();
     loadAbortRef.current = null;
     loadSeqRef.current += 1;
@@ -185,7 +189,12 @@ export function ProjectAssistantPanel({
     }
   }, [projectId, open, threadId]);
 
+  const lastRunsLoadRef = useRef<{ loadRuns: () => Promise<void>; refreshTick: number } | null>(null);
+
   useEffect(() => {
+    const prev = lastRunsLoadRef.current;
+    if (prev && prev.loadRuns === loadRuns && prev.refreshTick === refreshTick) return;
+    lastRunsLoadRef.current = { loadRuns, refreshTick };
     void loadRuns();
   }, [loadRuns, refreshTick]);
 
@@ -209,11 +218,18 @@ export function ProjectAssistantPanel({
 
   const activeRun = runs.find(r => r.status === 'queued' || r.status === 'running');
   const activeStreamText = activeRun ? (streamByRunId[activeRun.id]?.text ?? '') : '';
+  const scrollKey = `${runs.length}:${activeRun?.id ?? ''}:${activeStreamText.length}`;
+  const lastScrollKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open || !streamRef.current) return;
+    if (!open) {
+      lastScrollKeyRef.current = null;
+      return;
+    }
+    if (!streamRef.current || lastScrollKeyRef.current === scrollKey) return;
+    lastScrollKeyRef.current = scrollKey;
     streamRef.current.scrollTop = streamRef.current.scrollHeight;
-  }, [runs.length, activeStreamText, open]);
+  }, [open, scrollKey]);
 
   if (!open) return null;
 

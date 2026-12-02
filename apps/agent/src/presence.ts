@@ -96,7 +96,7 @@ export class AgentPresenceReporter {
     ) {
       this.activeLogin.controller.abort();
     }
-    if (!req || req.status !== 'pending' || this.activeLogin || this.handled.has(req.id)) return;
+    if (req?.status !== 'pending' || this.activeLogin || this.handled.has(req.id)) return;
     if (!this.driver.startDeviceLogin || !this.driver.parseDeviceOutput) return;
 
     const controller = new AbortController();

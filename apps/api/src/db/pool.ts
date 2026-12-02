@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 type Result<T> = { rows: T[]; rowCount: number };
-type Query = <T = Record<string, any>>(sql: string, params?: readonly unknown[]) => Promise<Result<T>>;
+type Query = <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) => Promise<Result<T>>;
 export type Client = { query: Query; exec(sql: string): void; afterCommit(publish: () => void): void };
 
 // Fixed-width UTC ISO timestamps preserve lexicographical chronology in SQLite TEXT columns.

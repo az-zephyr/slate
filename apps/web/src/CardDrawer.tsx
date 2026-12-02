@@ -29,7 +29,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
@@ -90,10 +90,12 @@ export function CardDrawer({
   const commentsRef = useRef<CardCommentsHandle>(null);
   const loadSeqRef = useRef(0);
   const previewSeqRef = useRef(0);
-  const skipNextRefreshLoadRef = useRef(false);
+  const latestRefreshTickRef = useRef(refreshTick);
+  latestRefreshTickRef.current = refreshTick;
+  const lastRefreshTickRef = useRef(refreshTick);
   const skipTitleBlurRef = useRef(false);
 
-  async function load(id: string, showLoader = false) {
+  const load = useCallback(async (id: string, showLoader = false) => {
     const seq = ++loadSeqRef.current;
     if (showLoader) {
       setLoading(true);
@@ -110,7 +112,7 @@ export function CardDrawer({
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
-  }
+  }, []);
 
   async function runCardMutation(
     action: (targetCardId: string) => Promise<void>,
@@ -134,17 +136,16 @@ export function CardDrawer({
   }
 
   useEffect(() => {
+    lastRefreshTickRef.current = latestRefreshTickRef.current;
     if (!cardId) {
       loadSeqRef.current += 1;
       previewSeqRef.current += 1;
-      skipNextRefreshLoadRef.current = false;
       setCard(null);
       setLoading(false);
       setError('');
       return;
     }
     previewSeqRef.current += 1;
-    skipNextRefreshLoadRef.current = true;
     skipTitleBlurRef.current = false;
     setCard(prev => (prev?.id === cardId ? prev : null));
     setEditingTitle(false);
@@ -154,17 +155,14 @@ export function CardDrawer({
     setPreview(null);
     setAuditOpen(false);
     void load(cardId, true);
-  }, [cardId]);
+  }, [cardId, load]);
 
   useEffect(() => {
-    if (skipNextRefreshLoadRef.current) {
-      skipNextRefreshLoadRef.current = false;
-      return;
-    }
-    if (cardId && !editingBody && !editingTitle) {
-      void load(cardId);
-    }
-  }, [refreshTick, cardId, editingBody, editingTitle]);
+    if (lastRefreshTickRef.current === refreshTick) return;
+    if (!cardId || editingBody || editingTitle) return;
+    lastRefreshTickRef.current = refreshTick;
+    void load(cardId);
+  }, [refreshTick, cardId, editingBody, editingTitle, load]);
 
   useEffect(() => {
     if (!cardId) return;

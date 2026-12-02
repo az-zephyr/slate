@@ -307,8 +307,7 @@ export async function reportPresence(
     );
     await expireLogins(client, agent.id);
     const changed =
-      !prev ||
-      !prev.online ||
+      !prev?.online ||
       Boolean(prev.sse_connected) !== report.sseConnected ||
       prev.login_state !== report.loginState ||
       (prev.login_message ?? null) !== (report.loginMessage ?? null) ||

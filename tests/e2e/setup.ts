@@ -15,7 +15,7 @@ export default async function resetTestDatabase() {
       const { rows } = await db.query<{ name: string }>(
         "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
       );
-      for (const { name } of rows) db.exec('DROP TABLE "' + name.replaceAll('"', '""') + '"');
+      for (const { name } of rows) db.exec(`DROP TABLE "${name.replaceAll('"', '""')}"`);
     });
     await pool.query('PRAGMA foreign_keys=ON');
     await migrate(pool);

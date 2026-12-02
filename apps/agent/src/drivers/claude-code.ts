@@ -193,7 +193,7 @@ export function createClaudeCodeDriver(): CliDriver {
         };
 
         const handleLine = (line: string) => {
-          stdoutTail = (stdoutTail + '\n' + line).slice(-8192);
+          stdoutTail = `${stdoutTail}\n${line}`.slice(-8192);
           try {
             const ev = JSON.parse(line) as Record<string, unknown>;
             const sid = typeof ev.session_id === 'string' ? ev.session_id : undefined;
