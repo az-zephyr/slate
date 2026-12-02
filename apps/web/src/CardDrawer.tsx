@@ -35,6 +35,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
+import { CHECKLIST_MAX_ITEMS, CHECKLIST_TEXT_MAX_LENGTH, createChecklistItemId } from './card-drawer/utils';
 import { Select } from './Select';
 
 const STATUS_DOTS: Record<CardStatus, string> = {
@@ -81,6 +82,8 @@ export function CardDrawer({
   const [bodyDraft, setBodyDraft] = useState('');
   const [newTag, setNewTag] = useState('');
   const [newCheck, setNewCheck] = useState('');
+  const [checklistError, setChecklistError] = useState('');
+  const [addingCheck, setAddingCheck] = useState(false);
   const [newChildTitle, setNewChildTitle] = useState('');
   const [addingChild, setAddingChild] = useState(false);
   const [preview, setPreview] = useState<OutputPreview | null>(null);
@@ -88,6 +91,7 @@ export function CardDrawer({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const commentsRef = useRef<CardCommentsHandle>(null);
+  const checklistInputRef = useRef<HTMLInputElement>(null);
   const loadSeqRef = useRef(0);
   const previewSeqRef = useRef(0);
   const latestRefreshTickRef = useRef(refreshTick);
@@ -143,6 +147,10 @@ export function CardDrawer({
       setCard(null);
       setLoading(false);
       setError('');
+      setNewTag('');
+      setNewCheck('');
+      setChecklistError('');
+      setAddingCheck(false);
       return;
     }
     previewSeqRef.current += 1;
@@ -150,6 +158,10 @@ export function CardDrawer({
     setCard(prev => (prev?.id === cardId ? prev : null));
     setEditingTitle(false);
     setEditingBody(false);
+    setNewTag('');
+    setNewCheck('');
+    setChecklistError('');
+    setAddingCheck(false);
     setAddingChild(false);
     setNewChildTitle('');
     setPreview(null);
@@ -223,16 +235,24 @@ export function CardDrawer({
 
   if (!cardId) return null;
 
-  async function patchCard(body: Record<string, unknown>) {
-    if (!card) return;
+  async function patchCard(
+    body: Record<string, unknown>,
+    options?: { onError?: (message: string) => void },
+  ): Promise<boolean> {
+    if (!card) return false;
+    const targetCardId = card.id;
     setPending(true);
-    setError('');
+    if (!options?.onError) setError('');
     try {
-      const next = await api<CardDetail>(`/cards/${card.id}`, { method: 'PATCH', body: JSON.stringify(body) });
+      const next = await api<CardDetail>(`/cards/${targetCardId}`, { method: 'PATCH', body: JSON.stringify(body) });
       setCard(next);
       await onChanged();
+      return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : '更新卡片失败');
+      const message = err instanceof Error ? err.message : '更新卡片失败';
+      if (options?.onError) options.onError(message);
+      else setError(message);
+      return false;
     } finally {
       setPending(false);
     }
@@ -308,24 +328,49 @@ export function CardDrawer({
 
   async function addChecklistItem(e: FormEvent) {
     e.preventDefault();
-    if (!card || !newCheck.trim()) return;
-    const next: ChecklistItem[] = [
-      ...card.checklist,
-      { id: `chk-${Date.now().toString(36)}`, text: newCheck.trim(), done: false, updatedBy: '我' },
-    ];
-    setNewCheck('');
-    await patchCard({ checklist: next });
+    if (!card || pending) return;
+    const text = newCheck.trim();
+    if (!text) return;
+    if (card.checklist.length >= CHECKLIST_MAX_ITEMS) {
+      setChecklistError(`任务清单最多支持 ${CHECKLIST_MAX_ITEMS} 项，请先清理不需要的条目`);
+      return;
+    }
+    if (text.length > CHECKLIST_TEXT_MAX_LENGTH) {
+      setChecklistError(`清单项内容最多 ${CHECKLIST_TEXT_MAX_LENGTH} 字`);
+      return;
+    }
+    setChecklistError('');
+    setAddingCheck(true);
+    const id = createChecklistItemId(card.checklist.map(item => item.id));
+    const next: ChecklistItem[] = [...card.checklist, { id, text, done: false, updatedBy: '我' }];
+    try {
+      const ok = await patchCard(
+        { checklist: next },
+        { onError: message => setChecklistError(message || '添加清单项失败') },
+      );
+      if (ok) {
+        setNewCheck('');
+        requestAnimationFrame(() => checklistInputRef.current?.focus());
+      }
+    } finally {
+      setAddingCheck(false);
+    }
   }
 
   async function toggleCheck(id: string) {
-    if (!card) return;
+    if (!card || pending) return;
+    setChecklistError('');
     const next = card.checklist.map(item => (item.id === id ? { ...item, done: !item.done, updatedBy: '我' } : item));
-    await patchCard({ checklist: next });
+    await patchCard({ checklist: next }, { onError: message => setChecklistError(message || '更新清单项状态失败') });
   }
 
   async function removeCheck(id: string) {
-    if (!card) return;
-    await patchCard({ checklist: card.checklist.filter(item => item.id !== id) });
+    if (!card || pending) return;
+    setChecklistError('');
+    await patchCard(
+      { checklist: card.checklist.filter(item => item.id !== id) },
+      { onError: message => setChecklistError(message || '删除清单项失败') },
+    );
   }
 
   async function addChildCard(e: FormEvent) {
@@ -775,7 +820,12 @@ export function CardDrawer({
                     <div className="checklist-items">
                       {card.checklist.map(item => (
                         <div key={item.id} className={`check-row ${item.done ? 'done' : ''}`}>
-                          <button type="button" className="check-toggle" onClick={() => void toggleCheck(item.id)}>
+                          <button
+                            type="button"
+                            className="check-toggle"
+                            disabled={pending}
+                            onClick={() => void toggleCheck(item.id)}
+                          >
                             {item.done ? (
                               <CheckSquare size={15} className="check-done-icon" />
                             ) : (
@@ -790,6 +840,7 @@ export function CardDrawer({
                               className="icon-btn xs danger check-del has-tooltip tooltip-right"
                               data-tooltip="删除此项"
                               aria-label="删除此项"
+                              disabled={pending}
                               onClick={() => void removeCheck(item.id)}
                             >
                               <Trash2 size={12} />
@@ -799,12 +850,43 @@ export function CardDrawer({
                       ))}
                     </div>
                   )}
-                  <form className="inline-add" onSubmit={e => void addChecklistItem(e)}>
-                    <input
-                      value={newCheck}
-                      onChange={e => setNewCheck(e.target.value)}
-                      placeholder="+ 添加任务清单项，回车保存…"
-                    />
+                  <form
+                    className={`inline-add ${checklistError ? 'has-error' : ''}`}
+                    onSubmit={e => void addChecklistItem(e)}
+                  >
+                    <div className="inline-add-row">
+                      <input
+                        ref={checklistInputRef}
+                        value={newCheck}
+                        disabled={pending}
+                        maxLength={CHECKLIST_TEXT_MAX_LENGTH}
+                        onChange={e => {
+                          setNewCheck(e.target.value);
+                          if (checklistError) setChecklistError('');
+                        }}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter' && e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                          }
+                        }}
+                        placeholder="+ 添加任务清单项，回车保存…"
+                        aria-label="添加任务清单项"
+                        aria-invalid={Boolean(checklistError)}
+                        aria-describedby={checklistError ? 'checklist-inline-error' : undefined}
+                      />
+                      <button
+                        type="submit"
+                        className="btn ghost xs inline-add-submit"
+                        disabled={pending || !newCheck.trim()}
+                      >
+                        {addingCheck ? '添加中…' : '添加'}
+                      </button>
+                    </div>
+                    {checklistError && (
+                      <div id="checklist-inline-error" className="inline-add-error" role="alert">
+                        {checklistError}
+                      </div>
+                    )}
                   </form>
                 </section>
 

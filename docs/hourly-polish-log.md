@@ -30,7 +30,6 @@
 - [ ] **结构与性能**：抽取 `apps/web/src/AgentDrawer.tsx` 中重复的 `pending/error/onRefresh` 异步操作封装，并拆分 `apps/agent/src/assistant.ts`（682 行）的提示词构建、JSON 清洗与运行调度逻辑
 - [ ] **结构与性能**：优化 `apps/api/src/domain/cards/queries.ts` 中 `getCardDetail` 复用已查询的 `card_participants` 租约字段，消除存在 `targetActorIds` 时的重复 `card_participants` 查询
 - [ ] **功能与边界**：加固 `scripts/slate-cli.mjs` 中 `ask` 命令对非对象/`null`/空 `label` 选项与非法 `list --status` 参数的本地校验，避免运行时抛 `TypeError` 并补充 `scripts/slate-cli.test.mjs` 边界单测
-- [ ] **UI 与交互**：加固 `apps/web/src/CardDrawer.tsx` 添加任务清单项的客户端 ID 生成（避免同毫秒连点导致 `chk-${Date.now().toString(36)}` 冲突触发唯一性校验失败），并补齐添加清单项的内联错误提示
 - [ ] **UI 与交互**：优化 `apps/web/src/App.tsx` 看板拖拽 `moveCard` 跳过同列投放的冗余 `POST /cards/:id/status` 与 `loadAll()` 请求
 - [ ] **类型与文档**：修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu` 与自定义 `Select` 控件的旧定位器（`heading` / `toHaveValue` 以及看板 `<h3>` 与抽屉 `<h2>` 标题严格模式冲突），并在支持本地端口绑定与 Chrome 启动的环境运行 `pnpm test:e2e` 验证
 - [ ] **类型与文档**：同步更新 `skills/slate-card/SKILL.md` 补齐 `slate list` 的 `--search`/`--tag`/`--parent` 参数、`slate events` 命令及 `slate ask` 选项约束，并补充 `scripts/slate-cli.test.mjs` 对 `main()`/`loadRuntime()`/`0600` 权限与 Bearer Token 脱敏的覆盖
@@ -38,6 +37,8 @@
 - [ ] **结构与性能**：优化 `apps/api/src/domain/agents.ts` 中 `registerAgent`/`updateAgent` 全表拉取 `listAgents(pool)` 再 `.find()` 的冗余查询，支持按 `agentId` 定向读取单条 `AgentInfo`
 - [ ] **结构与性能**：为 `apps/web/src/App.tsx` 的顶部搜索框（`search`）增加防抖并清理 `streamByRunId` 中已终态的助手流式缓存，避免每次按键触发全量 `/projects`+`/agents`+`/cards` 请求及长会话内存缓慢增长
 - [ ] **UI 与交互**：为 `apps/web/src/App.tsx` 的搜索框补充 `Escape` 快速清空交互与错误横幅重试防连点状态
+- [ ] **UI 与交互**：加固 `apps/web/src/CardDrawer.tsx` 标签新增（`addTag`）与子卡片拆分（`addChildCard`）的失败草稿保留、数量上限提示、IME Enter 保护与内联错误反馈
+- [ ] **功能与边界**：为 `apps/web/src/CardDrawer.tsx` 的 `patchCard` / `runCardMutation` 补充卡片切换序号校验，避免切换 `cardId` 时旧卡片写请求回包覆盖新卡片详情
 
 ---
 
@@ -55,6 +56,7 @@
 | 2026-12-02 13:50 | 功能细节与边界 Bug 修复 | 修复 `updateAgent` 改绑特定项目时未清理其他项目 `default_agent_id` 冲突；`GET /v1/agents` 补齐项目专属 Agent 范围收窄与跨项目 403，且 `listAgents` 按 `projectId` 过滤 `activeCards` | `pnpm check` / `pnpm build` 全通过 | `fix(api): clear conflicting defaultAgentId on agent rebind and scope GET /v1/agents` |
 | 2026-12-02 14:56 | 类型安全与工程/文档完善 | 收紧 `agentLoginProgressSchema.expiresAt` ISO-8601 校验与 `assistantRunResultSchema` 的提案/引用 ID 唯一性约束，`assistant.ts` 对 LLM 重复提案 ID 做确定性去重并扩展三端单测 | `pnpm check` / `pnpm build` 全通过 | `feat(contracts): tighten login expiresAt and unique assistant proposal IDs` |
 | 2026-12-02 15:58 | 代码结构重构与性能优化 | 将 `apps/web/src/App.tsx`（1152→633 行）拆出 `ProjectModal.tsx` 与 `KanbanBoard.tsx` 并用 `memo`/`useCallback` 隔离表单、拖拽、快速建卡与高频 SSE 增量更新引起的整板重渲染 | `pnpm check` / `pnpm build` 全通过 | `refactor(web): extract ProjectModal and KanbanBoard to isolate local state renders` |
+| 2026-12-02 17:35 | UI 与交互体验优化 | 在 `apps/web/src/card-drawer/utils.ts` 与 `CardDrawer.tsx` 引入防碰撞 `createChecklistItemId`、清单操作防重提交/IME 保护/失败保留草稿、内联错误提示与切换卡片草稿重置，并新增 `@slate/web` 单测接入 `pnpm test` | `pnpm check` / `pnpm build` 全通过 | `fix(web): harden card drawer checklist IDs and inline error states` |
 
 ---
 

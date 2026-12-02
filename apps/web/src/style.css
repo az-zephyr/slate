@@ -2298,9 +2298,32 @@ select {
   padding: 3px 0;
   color: var(--ink);
 }
+.check-toggle:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.check-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
 .check-row.done .check-toggle span {
   text-decoration: line-through;
   color: var(--ink-muted);
+}
+.inline-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.inline-add-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inline-add-row input {
+  flex: 1;
+  min-width: 0;
 }
 .inline-add input {
   width: 100%;
@@ -2314,6 +2337,29 @@ select {
 .inline-add input:focus {
   border-color: var(--accent);
   background: #ffffff;
+}
+.inline-add input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.inline-add.has-error input {
+  border-style: solid;
+  border-color: var(--danger);
+  background: #ffffff;
+}
+.inline-add-submit {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.inline-add-error {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #fecdd3;
+  font-size: 11.5px;
+  line-height: 1.4;
+  word-break: break-word;
 }
 
 .subcards-list {
