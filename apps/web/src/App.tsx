@@ -10,7 +10,16 @@ import {
   priorityLabels,
 } from '@slate/contracts';
 import { CheckSquare, MessageSquare, Paperclip, Plus, Search, Sparkles, X } from 'lucide-react';
-import { type DragEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AgentDrawer } from './AgentDrawer';
 import { api, subscribeBoardStream } from './api';
 import { CardDrawer } from './CardDrawer';
@@ -97,11 +106,32 @@ export function App() {
   const [projRootPath, setProjRootPath] = useState('');
   const [projDefaultAgent, setProjDefaultAgent] = useState('');
   const [projParallelMode, setProjParallelMode] = useState<ParallelMode>('auto');
+  const [projSaving, setProjSaving] = useState(false);
+  const [projError, setProjError] = useState('');
 
   const currentProject = useMemo(
     () => projects.find(p => p.id === selectedProjectId) ?? projects[0] ?? null,
     [projects, selectedProjectId],
   );
+
+  const projectModalAgents = useMemo(() => {
+    if (projectModal === 'edit' && currentProject) {
+      return agents.filter(a => !a.projectId || a.projectId === currentProject.id);
+    }
+    return agents.filter(a => !a.projectId);
+  }, [agents, projectModal, currentProject]);
+
+  const closeProjectModal = useCallback(() => {
+    if (projSaving) return;
+    setProjectModal(null);
+    setProjError('');
+  }, [projSaving]);
+
+  function preventImeEnterSubmit(e: ReactKeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter' && e.nativeEvent.isComposing) {
+      e.preventDefault();
+    }
+  }
 
   const loadAll = useCallback(async () => {
     const seq = ++loadSeqRef.current;
@@ -176,6 +206,20 @@ export function App() {
   }, []);
 
   useEffect(() => () => window.clearTimeout(toastTimerRef.current), []);
+
+  // Escape closes project modal unless Select dropdown is open, IME is composing, or submit is in flight
+  useEffect(() => {
+    if (!projectModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (document.querySelector('.ui-select-menu')) return;
+      e.preventDefault();
+      if (projSaving) return;
+      closeProjectModal();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [projectModal, projSaving, closeProjectModal]);
 
   // Global ⌘K / Ctrl+K shortcut toggles docked Project Assistant
   useEffect(() => {
@@ -298,12 +342,21 @@ export function App() {
   }
 
   function openProjectModal(mode: 'create' | 'edit') {
-    const fallbackAgentId = (agents.find(a => a.online) ?? agents[0])?.id ?? '';
+    const eligible =
+      mode === 'edit' && currentProject
+        ? agents.filter(a => !a.projectId || a.projectId === currentProject.id)
+        : agents.filter(a => !a.projectId);
+    const fallbackAgentId = (eligible.find(a => a.online) ?? eligible[0])?.id ?? '';
+    setProjError('');
     if (mode === 'edit' && currentProject) {
+      const validDefaultAgentId =
+        currentProject.defaultAgentId && eligible.some(a => a.id === currentProject.defaultAgentId)
+          ? currentProject.defaultAgentId
+          : '';
       setProjName(currentProject.name);
       setProjDesc(currentProject.description);
       setProjRootPath(currentProject.rootPath);
-      setProjDefaultAgent(currentProject.defaultAgentId ?? fallbackAgentId);
+      setProjDefaultAgent(validDefaultAgentId);
       setProjParallelMode(currentProject.parallelMode === 'worktree' ? 'auto' : currentProject.parallelMode);
     } else {
       setProjName('');
@@ -317,7 +370,13 @@ export function App() {
 
   async function submitProject(e: FormEvent) {
     e.preventDefault();
-    if (!projName.trim()) return;
+    if (projSaving) return;
+    if (!projName.trim()) {
+      setProjError('请输入项目名称');
+      return;
+    }
+    setProjSaving(true);
+    setProjError('');
     try {
       const payload = {
         name: projName.trim(),
@@ -333,44 +392,41 @@ export function App() {
         setSelectedProjectId(created.id);
       }
       setProjectModal(null);
+      setProjError('');
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '保存项目失败');
+      setProjError(err instanceof Error ? err.message : '保存项目失败');
+    } finally {
+      setProjSaving(false);
     }
   }
 
   async function quickUpdateRootPath(rootPath: string) {
     if (!currentProject) return;
-    try {
-      await api(`/projects/${currentProject.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ rootPath }),
-      });
-      await loadAll();
-      showToast({
-        message: rootPath ? `工作目录已更新：${rootPath.split('/').slice(-2).join('/')}` : '已切换为默认沙箱目录',
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '更新工作目录失败');
-      throw err;
-    }
+    await api(`/projects/${currentProject.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ rootPath }),
+    });
+    await loadAll();
+    showToast({
+      message: rootPath ? `工作目录已更新：${rootPath.split('/').slice(-2).join('/')}` : '已切换为默认沙箱目录',
+    });
   }
 
-  async function quickUpdateDefaultAgent(agentId: string) {
+  async function quickUpdateDefaultAgent(agentId: string | null) {
     if (!currentProject) return;
-    try {
-      await api(`/projects/${currentProject.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ defaultAgentId: agentId }),
-      });
-      await loadAll();
-      const picked = agents.find(a => a.id === agentId);
-      if (picked) {
-        showToast({ message: `默认 Agent 已切换为 ${picked.name}` });
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '切换默认 Agent 失败');
-      throw err;
+    await api(`/projects/${currentProject.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ defaultAgentId: agentId }),
+    });
+    await loadAll();
+    if (agentId === null) {
+      showToast({ message: '已取消项目默认 Agent' });
+      return;
+    }
+    const picked = agents.find(a => a.id === agentId);
+    if (picked) {
+      showToast({ message: `默认 Agent 已切换为 ${picked.name}` });
     }
   }
 
@@ -699,7 +755,12 @@ export function App() {
                             onChange={e => setQuickTitle(e.target.value)}
                             placeholder="输入一句话标题，回车建卡…"
                             onKeyDown={e => {
-                              if (e.key === 'Escape') setQuickAddCol(null);
+                              if (e.key === 'Enter' && e.nativeEvent.isComposing) {
+                                e.preventDefault();
+                              } else if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                                e.preventDefault();
+                                setQuickAddCol(null);
+                              }
                             }}
                           />
                           {defaultAgent && (
@@ -889,40 +950,67 @@ export function App() {
 
       {/* Project Create/Edit Modal */}
       {projectModal && (
-        <div className="modal-overlay" onClick={() => setProjectModal(null)}>
+        <div className="modal-overlay" onClick={closeProjectModal}>
           <form
             className="modal-card"
             role="dialog"
             aria-modal="true"
-            aria-label="项目设置"
+            aria-label={projectModal === 'edit' ? '项目设置' : '新建项目'}
             onClick={e => e.stopPropagation()}
             onSubmit={e => void submitProject(e)}
           >
             <div className="modal-head">
               <h2>{projectModal === 'edit' ? '项目设置' : '新建项目'}</h2>
-              <button type="button" className="icon-btn" aria-label="关闭窗口" onClick={() => setProjectModal(null)}>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="关闭窗口"
+                disabled={projSaving}
+                onClick={closeProjectModal}
+              >
                 <X size={16} />
               </button>
             </div>
+            {projError && (
+              <div className="banner danger" role="alert">
+                {projError}
+              </div>
+            )}
             <label className="field">
               <span>项目名称 *</span>
               <input
                 autoFocus
                 required
+                disabled={projSaving}
                 value={projName}
-                onChange={e => setProjName(e.target.value)}
+                onChange={e => {
+                  setProjName(e.target.value);
+                  if (projError) setProjError('');
+                }}
+                onKeyDown={preventImeEnterSubmit}
                 placeholder="例如：Slate / 客户端重构"
               />
             </label>
             <label className="field">
               <span>项目说明</span>
-              <input value={projDesc} onChange={e => setProjDesc(e.target.value)} placeholder="一句话描述协作范围" />
+              <input
+                disabled={projSaving}
+                value={projDesc}
+                onChange={e => setProjDesc(e.target.value)}
+                onKeyDown={preventImeEnterSubmit}
+                placeholder="一句话描述协作范围"
+              />
             </label>
             <label className="field">
               <span>本机工作目录 / Git 仓库路径（留空则使用默认沙箱）</span>
               <input
+                disabled={projSaving}
                 value={projRootPath}
-                onChange={e => setProjRootPath(e.target.value)}
+                onChange={e => {
+                  setProjRootPath(e.target.value);
+                  if (projError) setProjError('');
+                }}
+                onKeyDown={preventImeEnterSubmit}
                 placeholder="~/workspace/my-project"
               />
             </label>
@@ -932,15 +1020,23 @@ export function App() {
                 <Select
                   aria-label="默认 Agent"
                   value={projDefaultAgent}
-                  onChange={setProjDefaultAgent}
-                  placeholder={agents.length > 0 ? '选择默认 Agent' : '暂无可用 Agent'}
-                  disabled={agents.length === 0}
-                  options={agents.map(a => {
-                    const driverLabel = driverLabels[a.driver];
-                    const label =
-                      driverLabel.toLowerCase() === a.name.trim().toLowerCase() ? a.name : `${a.name} (${driverLabel})`;
-                    return { value: a.id, label };
-                  })}
+                  onChange={v => {
+                    setProjDefaultAgent(v);
+                    if (projError) setProjError('');
+                  }}
+                  placeholder={projectModalAgents.length > 0 ? '不自动指派（手动 @ 指定）' : '暂无可用 Agent'}
+                  disabled={projSaving || (projectModalAgents.length === 0 && !projDefaultAgent)}
+                  options={[
+                    { value: '', label: '不自动指派（手动 @ 指定）' },
+                    ...projectModalAgents.map(a => {
+                      const driverLabel = driverLabels[a.driver];
+                      const label =
+                        driverLabel.toLowerCase() === a.name.trim().toLowerCase()
+                          ? a.name
+                          : `${a.name} (${driverLabel})`;
+                      return { value: a.id, label };
+                    }),
+                  ]}
                 />
                 <small className="field-hint">建卡未 @ 指定时自动接手</small>
               </div>
@@ -950,6 +1046,7 @@ export function App() {
                   aria-label="Agent 工作区"
                   value={projParallelMode}
                   onChange={setProjParallelMode}
+                  disabled={projSaving}
                   options={PARALLEL_MODE_OPTIONS}
                 />
                 <small className="field-hint">
@@ -960,11 +1057,17 @@ export function App() {
               </div>
             </div>
             <div className="modal-actions">
-              <button type="button" className="btn ghost" onClick={() => setProjectModal(null)}>
+              <button type="button" className="btn ghost" disabled={projSaving} onClick={closeProjectModal}>
                 取消
               </button>
-              <button type="submit" className="btn primary">
-                {projectModal === 'edit' ? '保存更改' : '创建项目'}
+              <button type="submit" className="btn primary" disabled={projSaving || !projName.trim()}>
+                {projSaving
+                  ? projectModal === 'edit'
+                    ? '保存中…'
+                    : '创建中…'
+                  : projectModal === 'edit'
+                    ? '保存更改'
+                    : '创建项目'}
               </button>
             </div>
           </form>

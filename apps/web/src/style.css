@@ -1352,6 +1352,23 @@ select {
   gap: 2px;
   padding: 2px 4px 0;
 }
+.status-popover-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.status-popover-error {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #fecdd3;
+  font-size: 11.5px;
+  line-height: 1.4;
+  word-break: break-word;
+}
 .status-popover-sub {
   font-size: 11.5px;
   font-weight: 450;
@@ -2794,6 +2811,13 @@ select {
 .field select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+.field input:disabled,
+.field textarea:disabled,
+.field select:disabled {
+  background: var(--bg);
+  color: var(--ink-muted);
+  cursor: not-allowed;
 }
 .form-row {
   display: grid;

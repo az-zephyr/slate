@@ -1,13 +1,13 @@
 import { type AgentInfo, driverLabels, type Project } from '@slate/contracts';
 import { Check, FolderGit2, Star } from 'lucide-react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 interface StatusBarProjectControlsProps {
   project: Project;
   agents: AgentInfo[];
   defaultAgent: AgentInfo | null;
   onUpdateRootPath: (rootPath: string) => Promise<void>;
-  onUpdateDefaultAgent: (agentId: string) => Promise<void>;
+  onUpdateDefaultAgent: (agentId: string | null) => Promise<void>;
   onOpenAgents: () => void;
 }
 
@@ -24,25 +24,36 @@ export function StatusBarProjectControls({
   const [openPopover, setOpenPopover] = useState<ActivePopover>(null);
   const [rootPathDraft, setRootPathDraft] = useState(project.rootPath);
   const [saving, setSaving] = useState(false);
+  const [popoverError, setPopoverError] = useState('');
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const rootTriggerRef = useRef<HTMLButtonElement>(null);
   const agentTriggerRef = useRef<HTMLButtonElement>(null);
 
+  const eligibleAgents = useMemo(
+    () => agents.filter(a => !a.projectId || a.projectId === project.id),
+    [agents, project.id],
+  );
+
+  const closePopover = useCallback((restoreFocusTo?: ActivePopover) => {
+    setOpenPopover(null);
+    setPopoverError('');
+    if (restoreFocusTo === 'rootPath') rootTriggerRef.current?.focus();
+    else if (restoreFocusTo === 'defaultAgent') agentTriggerRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     if (!openPopover) return;
     const onPointerDown = (e: MouseEvent) => {
+      if (saving) return;
       if (wrapRef.current?.contains(e.target as Node)) return;
-      setOpenPopover(null);
+      closePopover();
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        const prev = openPopover;
-        setOpenPopover(null);
-        if (prev === 'rootPath') rootTriggerRef.current?.focus();
-        else agentTriggerRef.current?.focus();
-      }
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      e.preventDefault();
+      if (saving) return;
+      closePopover(openPopover);
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -50,46 +61,58 @@ export function StatusBarProjectControls({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [openPopover]);
+  }, [openPopover, saving, closePopover]);
 
   function toggleRootPathPopover() {
+    if (saving) return;
     if (openPopover === 'rootPath') {
-      setOpenPopover(null);
+      closePopover();
       return;
     }
     setRootPathDraft(project.rootPath);
+    setPopoverError('');
     setOpenPopover('rootPath');
   }
 
   function toggleDefaultAgentPopover() {
+    if (saving) return;
+    setPopoverError('');
     setOpenPopover(prev => (prev === 'defaultAgent' ? null : 'defaultAgent'));
   }
 
   async function submitRootPath(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     const nextPath = rootPathDraft.trim();
     if (nextPath === project.rootPath.trim()) {
-      setOpenPopover(null);
+      closePopover('rootPath');
       return;
     }
     setSaving(true);
+    setPopoverError('');
     try {
       await onUpdateRootPath(nextPath);
-      setOpenPopover(null);
+      closePopover('rootPath');
+    } catch (err) {
+      setPopoverError(err instanceof Error ? err.message : '更新工作目录失败');
     } finally {
       setSaving(false);
     }
   }
 
-  async function pickDefaultAgent(agentId: string) {
+  async function pickDefaultAgent(agentId: string | null) {
+    if (saving) return;
     if (project.defaultAgentId === agentId) {
-      setOpenPopover(null);
+      closePopover('defaultAgent');
       return;
     }
     setSaving(true);
+    setPopoverError('');
     try {
       await onUpdateDefaultAgent(agentId);
-      setOpenPopover(null);
+      closePopover('defaultAgent');
+    } catch (err) {
+      setPopoverError(err instanceof Error ? err.message : '切换默认 Agent 失败');
     } finally {
       setSaving(false);
     }
@@ -133,14 +156,27 @@ export function StatusBarProjectControls({
               <input
                 autoFocus
                 value={rootPathDraft}
-                onChange={e => setRootPathDraft(e.target.value)}
+                onChange={e => {
+                  setRootPathDraft(e.target.value);
+                  if (popoverError) setPopoverError('');
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                  }
+                }}
                 placeholder="/path/to/your-project"
                 disabled={saving}
               />
               <small className="field-hint">填写本机代码目录或 Git 仓库路径；留空则使用默认沙箱。</small>
             </label>
+            {popoverError && (
+              <div className="status-popover-error" role="alert">
+                {popoverError}
+              </div>
+            )}
             <div className="status-popover-actions">
-              <button type="button" className="btn ghost xs" disabled={saving} onClick={() => setOpenPopover(null)}>
+              <button type="button" className="btn ghost xs" disabled={saving} onClick={() => closePopover('rootPath')}>
                 取消
               </button>
               <button type="submit" className="btn primary xs" disabled={saving}>
@@ -176,12 +212,29 @@ export function StatusBarProjectControls({
         {openPopover === 'defaultAgent' && (
           <div role="dialog" aria-label="切换默认 Agent" className="status-popover-panel default-agent">
             <div className="status-popover-head stack">
-              <span>默认 Agent</span>
+              <div className="status-popover-head-row">
+                <span>默认 Agent</span>
+                {project.defaultAgentId && (
+                  <button
+                    type="button"
+                    className="text-link xs"
+                    disabled={saving}
+                    onClick={() => void pickDefaultAgent(null)}
+                  >
+                    取消默认
+                  </button>
+                )}
+              </div>
               <small className="status-popover-sub">建卡未 @ 指定时自动接手</small>
             </div>
-            {agents.length > 0 ? (
+            {popoverError && (
+              <div className="status-popover-error" role="alert">
+                {popoverError}
+              </div>
+            )}
+            {eligibleAgents.length > 0 ? (
               <div className="status-popover-list" role="listbox" aria-label="选择默认 Agent">
-                {agents.map(a => {
+                {eligibleAgents.map(a => {
                   const isSelected = project.defaultAgentId === a.id;
                   const driverLabel = driverLabels[a.driver];
                   const showDriverMeta = driverLabel.toLowerCase() !== a.name.trim().toLowerCase();
@@ -207,12 +260,13 @@ export function StatusBarProjectControls({
               </div>
             ) : (
               <div className="status-popover-empty">
-                <span>暂无已接入的 Agent</span>
+                <span>暂无可用的 Agent</span>
                 <button
                   type="button"
                   className="text-link xs"
+                  disabled={saving}
                   onClick={() => {
-                    setOpenPopover(null);
+                    closePopover();
                     onOpenAgents();
                   }}
                 >
