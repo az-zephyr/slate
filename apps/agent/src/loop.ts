@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type {
   CardAttachment,
   CardDetail,
@@ -13,6 +14,18 @@ import type { CliDriver } from './drivers/index.js';
 import { atomicJson } from './local.js';
 import { CardSessions, type SessionBinding } from './sessions.js';
 import { type PreparedWorkspace, prepareCardWorkspace } from './workspace.js';
+
+export const DEFAULT_MAX_CONCURRENCY = 3;
+export const MAX_ALLOWED_CONCURRENCY = 16;
+
+export function parseMaxConcurrency(raw: string | number | undefined): number {
+  if (raw === undefined || raw === '') return DEFAULT_MAX_CONCURRENCY;
+  const parsed = typeof raw === 'number' ? raw : Number(raw.trim());
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_ALLOWED_CONCURRENCY) {
+    throw new Error(`并发数必须是 1～${MAX_ALLOWED_CONCURRENCY} 之间的整数`);
+  }
+  return parsed;
+}
 
 export type Job = { event: CardEvent; phase: 'queued' | 'running' | 'recover' | 'done' };
 export interface LoopState {
@@ -150,15 +163,29 @@ export function buildPrompt(options: {
   return [...commonHeader, `当前完整卡片数据（JSON）：${JSON.stringify(card)}`, triggerLine].join('\n');
 }
 
+interface ActiveCardRun {
+  cardId: string;
+  jobs: Job[];
+  controller: AbortController;
+  promise: Promise<void>;
+  workDir?: string;
+}
+
 export class AgentLoop {
   state!: LoopState;
   onIdle?: () => void;
   loginBlocked = false;
   get busy() {
-    return !!this.active;
+    return this.active.size > 0;
+  }
+  get activeCount() {
+    return this.active.size;
   }
 
-  private active?: { cardId: string; jobs: Job[]; controller: AbortController; promise: Promise<void> };
+  private readonly maxConcurrency: number;
+  private readonly active = new Map<string, ActiveCardRun>();
+  private readonly activeWorkDirs = new Set<string>();
+  private readonly deferredWorkDirs = new Map<string, string>();
   private stopped = false;
   private saves = Promise.resolve();
   private readonly sessions: CardSessions;
@@ -174,11 +201,13 @@ export class AgentLoop {
       sessionsFile: string;
       recordsDir: string;
       cardId?: string;
+      maxConcurrency?: number;
       workspacePreparer?: typeof prepareCardWorkspace;
       onAuthChanged?: () => void;
       log?: (msg: string) => void;
     },
   ) {
+    this.maxConcurrency = parseMaxConcurrency(options.maxConcurrency);
     this.sessions = new CardSessions(options.sessionsFile);
   }
 
@@ -231,12 +260,84 @@ export class AgentLoop {
       job.phase = 'done';
       cancelledQueued += 1;
     }
+    const hasRemainingQueued = this.state.jobs.some(j => j.phase === 'queued' && j.event.cardId === cardId);
+    if (!hasRemainingQueued) {
+      this.deferredWorkDirs.delete(cardId);
+    }
     if (cancelledQueued > 0) {
       this.log(`收到停止指令，取消卡片 ${cardId.slice(0, 8)} 的 ${cancelledQueued} 条排队事件`);
     }
-    if (this.active && this.active.cardId === cardId) {
+    const activeRun = this.active.get(cardId);
+    if (activeRun) {
       this.log(`收到停止指令，中止卡片 ${cardId.slice(0, 8)} 的执行`);
-      this.active.controller.abort();
+      activeRun.controller.abort();
+    }
+  }
+
+  private releaseWorkDir(workDirKey: string) {
+    this.activeWorkDirs.delete(workDirKey);
+    for (const [cardId, blockedDir] of this.deferredWorkDirs) {
+      if (blockedDir === workDirKey) {
+        this.deferredWorkDirs.delete(cardId);
+      }
+    }
+  }
+
+  private findNextRunnableJob(): Job | undefined {
+    for (const job of this.state.jobs) {
+      if (job.phase !== 'queued' && job.phase !== 'recover') continue;
+      const cardId = job.event.cardId;
+      if (this.active.has(cardId)) continue;
+      const blockedDir = this.deferredWorkDirs.get(cardId);
+      if (blockedDir) {
+        if (this.activeWorkDirs.has(blockedDir)) continue;
+        this.deferredWorkDirs.delete(cardId);
+      }
+      return job;
+    }
+    return undefined;
+  }
+
+  private dispatch() {
+    while (this.active.size < this.maxConcurrency && !this.stopped && !this.loginBlocked) {
+      const nextJob = this.findNextRunnableJob();
+      if (!nextJob) break;
+      const cardId = nextJob.event.cardId;
+      const batch =
+        nextJob.phase === 'queued'
+          ? this.state.jobs.filter(j => j.phase === 'queued' && j.event.cardId === cardId)
+          : [nextJob];
+      const run: ActiveCardRun = {
+        cardId,
+        jobs: batch,
+        controller: new AbortController(),
+        promise: Promise.resolve(),
+      };
+      this.active.set(cardId, run);
+      run.promise = this.runCard(run);
+    }
+  }
+
+  private async runCard(run: ActiveCardRun) {
+    let deferred = false;
+    try {
+      const outcome = await this.handle(run, run.controller.signal);
+      deferred = outcome === 'deferred';
+    } catch (err) {
+      this.log(`处理异常：${err instanceof Error ? err.message : String(err)}`);
+      for (const j of run.jobs) j.phase = 'done';
+      run.jobs.at(-1)!.phase = 'recover';
+      await this.save().catch(() => {});
+    } finally {
+      this.active.delete(run.cardId);
+      if (run.workDir) {
+        this.releaseWorkDir(run.workDir);
+      }
+      if (deferred) {
+        this.dispatch();
+      } else {
+        this.onIdle?.();
+      }
     }
   }
 
@@ -256,31 +357,12 @@ export class AgentLoop {
     this.state.cursor = page.nextCursor;
     await this.save();
 
-    if (!this.active && !this.stopped && !this.loginBlocked) {
-      const nextJob = this.state.jobs.find(j => j.phase === 'queued' || j.phase === 'recover');
-      if (nextJob) {
-        const batch =
-          nextJob.phase === 'queued'
-            ? this.state.jobs.filter(j => j.phase === 'queued' && j.event.cardId === nextJob.event.cardId)
-            : [nextJob];
-        const controller = new AbortController();
-        const promise = this.handle(batch, controller.signal)
-          .catch(err => {
-            this.log(`处理异常：${err instanceof Error ? err.message : String(err)}`);
-            for (const j of batch) j.phase = 'done';
-            batch.at(-1)!.phase = 'recover';
-          })
-          .finally(() => {
-            this.active = undefined;
-            this.onIdle?.();
-          });
-        this.active = { cardId: nextJob.event.cardId, jobs: batch, controller, promise };
-      }
-    }
+    this.dispatch();
     return page.hasMore;
   }
 
-  private async handle(jobs: Job[], signal: AbortSignal) {
+  private async handle(run: ActiveCardRun, signal: AbortSignal): Promise<'completed' | 'deferred'> {
+    const jobs = run.jobs;
     const firstJob = jobs[0]!;
     const card = await this.api.card(firstJob.event.cardId);
     if (firstJob.phase === 'recover') {
@@ -291,7 +373,7 @@ export class AgentLoop {
       );
       firstJob.phase = 'done';
       await this.save();
-      return;
+      return 'completed';
     }
 
     const binding = this.sessions.get(card.id);
@@ -305,18 +387,12 @@ export class AgentLoop {
     }
     if (pendingJobs.length === 0) {
       await this.save();
-      return;
+      return 'completed';
     }
 
     const latestJob = pendingJobs.at(-1)!;
     const coalescedEvents = pendingJobs.map(j => j.event);
     const coalescedEventIds = new Set(coalescedEvents.map(e => e.id));
-    if (pendingJobs.length > 1) {
-      this.log(`合并卡片 ${card.id.slice(0, 8)} 的 ${pendingJobs.length} 条连续排队事件为 1 轮执行`);
-    }
-
-    for (const j of pendingJobs) j.phase = 'running';
-    await this.save();
 
     const project: Project = await this.api.project(card.projectId);
     const preparer = this.options.workspacePreparer ?? prepareCardWorkspace;
@@ -328,6 +404,33 @@ export class AgentLoop {
       credentialFile: this.options.credentialFile,
       runId: latestJob.event.id,
     });
+
+    if (signal.aborted) {
+      if (!this.stopped) {
+        for (const j of pendingJobs) j.phase = 'done';
+        await this.save();
+        await this.api.comment(card.id, `已停止本轮执行（工作目录保留：${workspace.workDir}）。`, latestJob.event.id);
+      }
+      return 'completed';
+    }
+
+    const workDirKey = path.resolve(workspace.workDir);
+    if (this.activeWorkDirs.has(workDirKey)) {
+      this.deferredWorkDirs.set(card.id, workDirKey);
+      this.log(`工作目录 ${workspace.workDir} 正被其他卡片占用，卡片 ${card.id.slice(0, 8)} 暂缓排队`);
+      return 'deferred';
+    }
+
+    this.deferredWorkDirs.delete(card.id);
+    this.activeWorkDirs.add(workDirKey);
+    run.workDir = workDirKey;
+
+    if (pendingJobs.length > 1) {
+      this.log(`合并卡片 ${card.id.slice(0, 8)} 的 ${pendingJobs.length} 条连续排队事件为 1 轮执行`);
+    }
+
+    for (const j of pendingJobs) j.phase = 'running';
+    await this.save();
 
     let latestActivity = '正在阅读卡片并准备执行…';
     let lastPush = 0;
@@ -427,7 +530,7 @@ export class AgentLoop {
         for (const j of pendingJobs) j.phase = 'done';
         latestJob.phase = 'recover';
         await this.save();
-        return;
+        return 'completed';
       }
       if (result.aborted) {
         clearPayload = { eventId: latestJob.event.id, outcome: 'stopped', summary: '已停止本轮执行' };
@@ -453,6 +556,7 @@ export class AgentLoop {
       }
       for (const j of pendingJobs) j.phase = 'done';
       await this.save();
+      return 'completed';
     } finally {
       if (timer) clearInterval(timer);
       await this.api.processingClear(card.id, clearPayload).catch(() => {});
@@ -461,8 +565,11 @@ export class AgentLoop {
 
   async stop() {
     this.stopped = true;
-    this.active?.controller.abort();
-    await this.active?.promise;
+    const running = [...this.active.values()];
+    for (const run of running) {
+      run.controller.abort();
+    }
+    await Promise.allSettled(running.map(run => run.promise));
     await this.save();
   }
 }

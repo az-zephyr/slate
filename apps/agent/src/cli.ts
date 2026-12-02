@@ -6,7 +6,7 @@ import { BoardApi } from './api.js';
 import { AssistantRunner } from './assistant.js';
 import { createDriver } from './drivers/index.js';
 import { ensureCredential, local, processLock } from './local.js';
-import { AgentLoop } from './loop.js';
+import { AgentLoop, parseMaxConcurrency } from './loop.js';
 import { AgentPresenceReporter } from './presence.js';
 import { watchEvents } from './watch.js';
 
@@ -16,8 +16,10 @@ export async function runAgentProcess(options: {
   apiBase?: string;
   credentialFile?: string;
   cardId?: string;
+  maxConcurrency?: number;
   signal?: AbortSignal;
 }) {
+  const maxConcurrency = parseMaxConcurrency(options.maxConcurrency ?? process.env.SLATE_AGENT_CONCURRENCY);
   await mkdir(local, { recursive: true, mode: 0o700 });
   const { file, credential } = await ensureCredential({
     driver: options.driver,
@@ -41,6 +43,7 @@ export async function runAgentProcess(options: {
     sessionsFile: path.join(local, `agent-sessions-${credential.agentId}.json`),
     recordsDir,
     cardId: options.cardId,
+    maxConcurrency,
     onAuthChanged: () => {
       void presence?.report();
     },
@@ -70,7 +73,9 @@ export async function runAgentProcess(options: {
     await loop.init();
     await presence.start();
     const bin = driver.binaryPath() ?? '未找到可执行文件';
-    console.log(`[${credential.name}] 已接入看板 (${credential.driver}) · CLI=${bin} · 凭据=${path.basename(file)}`);
+    console.log(
+      `[${credential.name}] 已接入看板 (${credential.driver}) · 并发=${maxConcurrency} · CLI=${bin} · 凭据=${path.basename(file)}`,
+    );
     await watchEvents(
       loop,
       api.eventStream.bind(api),
@@ -102,6 +107,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       api: { type: 'string' },
       credential: { type: 'string' },
       card: { type: 'string' },
+      concurrency: { type: 'string' },
     },
     strict: true,
   });
@@ -113,6 +119,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       apiBase: values.api,
       credentialFile: values.credential,
       cardId: values.card,
+      maxConcurrency: parseMaxConcurrency(values.concurrency ?? process.env.SLATE_AGENT_CONCURRENCY),
     });
   } catch (err) {
     console.error(`Agent 启动失败：${err instanceof Error ? err.message : String(err)}`);

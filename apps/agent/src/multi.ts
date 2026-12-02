@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { type DriverType, driverTypeSchema } from '@slate/contracts';
 import { runAgentProcess } from './cli.js';
 import { detectInstalledDrivers } from './drivers/index.js';
+import { parseMaxConcurrency } from './loop.js';
 
 const rawArgs = process.argv.slice(2);
 const cleanArgs = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
@@ -11,10 +12,13 @@ const { values } = parseArgs({
   options: {
     drivers: { type: 'string' },
     api: { type: 'string' },
+    concurrency: { type: 'string' },
     optional: { type: 'boolean', default: false },
   },
   strict: true,
 });
+
+const maxConcurrency = parseMaxConcurrency(values.concurrency ?? process.env.SLATE_AGENT_CONCURRENCY);
 
 const requested: DriverType[] = values.drivers
   ? values.drivers
@@ -42,7 +46,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 const results = await Promise.allSettled(
-  requested.map(driver => runAgentProcess({ driver, apiBase: values.api, signal: stop.signal })),
+  requested.map(driver => runAgentProcess({ driver, apiBase: values.api, maxConcurrency, signal: stop.signal })),
 );
 
 for (const [idx, res] of results.entries()) {
