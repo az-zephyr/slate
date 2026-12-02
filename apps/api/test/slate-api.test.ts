@@ -4,6 +4,8 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { cancelAssistantRun, streamAssistantRunDelta } from '../src/domain/assistant.js';
+import type { BoardNotification } from '../src/domain/notifications.js';
 import { createTestDatabase } from './test-database.js';
 
 describe('V2 Collaborative Kanban API', () => {
@@ -664,5 +666,282 @@ describe('V2 Collaborative Kanban API', () => {
       url: `/v1/projects/${project2.id}`,
     });
     expect(okDelete.statusCode).toBe(200);
+  });
+
+  it('evicts assistant stream cache on cancel and enforces proposal idempotency and project isolation', async () => {
+    const regCodex = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const codexHeader = { authorization: `Bearer ${regCodex.token}` };
+    const projectA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '项目 A', rootPath: sandboxDir },
+      })
+    ).json();
+    const projectB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '项目 B', rootPath: sandboxDir },
+      })
+    ).json();
+
+    const cardA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectA.id, title: '项目 A 原有卡片' },
+      })
+    ).json();
+    const cardB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectB.id, title: '项目 B 卡片' },
+      })
+    ).json();
+
+    // 1. Streaming delta after cancelAssistantRun must not publish assistant_delta
+    const cancelRun = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: projectA.id,
+          agentId: regCodex.agent.id,
+          kind: 'assistant_chat',
+          prompt: '流式输出后取消测试',
+        },
+      })
+    ).json();
+    await app.inject({
+      method: 'POST',
+      url: '/v1/agents/assistant-runs/claim',
+      headers: codexHeader,
+      payload: {},
+    });
+
+    const notifications: BoardNotification[] = [];
+    const publish = (n: BoardNotification) => {
+      notifications.push(n);
+    };
+    const agentIdentity = {
+      id: regCodex.agent.id as string,
+      name: regCodex.agent.name as string,
+      driver: regCodex.agent.driver,
+      authMode: regCodex.agent.authMode,
+      projectId: regCodex.agent.projectId as string | null,
+      enabled: true,
+    };
+
+    await streamAssistantRunDelta(
+      db.pool,
+      agentIdentity,
+      cancelRun.id,
+      { text: '第一段流式文本', stage: 'streaming' },
+      publish,
+    );
+    expect(notifications.filter(n => n.type === 'assistant_delta')).toHaveLength(1);
+
+    await cancelAssistantRun(db.pool, cancelRun.id, publish);
+    expect(notifications.some(n => n.type === 'command' && n.command === 'stop-assistant-run')).toBe(true);
+
+    const deltaCountBefore = notifications.filter(n => n.type === 'assistant_delta').length;
+    await streamAssistantRunDelta(
+      db.pool,
+      agentIdentity,
+      cancelRun.id,
+      { text: '取消后的残留流式文本', stage: 'streaming' },
+      publish,
+    );
+    expect(notifications.filter(n => n.type === 'assistant_delta')).toHaveLength(deltaCountBefore);
+
+    // 2. Create a succeeded run in projectA to test proposal validation and idempotency
+    const runA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: projectA.id,
+          agentId: regCodex.agent.id,
+          kind: 'assistant_chat',
+          prompt: '生成提案测试',
+        },
+      })
+    ).json();
+    await app.inject({
+      method: 'POST',
+      url: '/v1/agents/assistant-runs/claim',
+      headers: codexHeader,
+      payload: {},
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/agents/assistant-runs/${runA.id}/progress`,
+      headers: codexHeader,
+      payload: {
+        status: 'succeeded',
+        sessionId: 'sess-proj-a',
+        result: { reply: '完成', cardRefs: [], drafts: [], proposals: [] },
+      },
+    });
+
+    // Cross-project threadId must not leak sessionId into projectB
+    const runB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: projectB.id,
+          agentId: regCodex.agent.id,
+          kind: 'assistant_chat',
+          threadId: runA.threadId,
+          prompt: '跨项目同 threadId 测试',
+        },
+      })
+    ).json();
+    expect(runB.sessionId).toBeNull();
+
+    const validCreate = {
+      id: 'p-create',
+      type: 'create_card' as const,
+      summary: '新建项目 A 卡片',
+      draft: {
+        title: '提案新建卡片',
+        body: '内容',
+        status: 'todo' as const,
+        priority: 'medium' as const,
+        tags: [],
+        checklist: [],
+        suggestedAgentIds: [],
+      },
+      mentions: [],
+      skipDefaultAgent: true,
+    };
+
+    // Reject cross-project archive_card BEFORE executing an earlier valid create_card
+    const crossArchiveRes = await app.inject({
+      method: 'POST',
+      url: `/v1/assistant/runs/${runA.id}/apply`,
+      payload: {
+        actions: [
+          validCreate,
+          {
+            id: 'p-cross-archive',
+            type: 'archive_card',
+            cardId: cardB.id,
+            cardTitle: cardB.title,
+            summary: '越权归档项目 B 卡片',
+          },
+        ],
+      },
+    });
+    expect(crossArchiveRes.statusCode).toBe(400);
+
+    // Reject cross-project update_card even with empty patch
+    const crossUpdateRes = await app.inject({
+      method: 'POST',
+      url: `/v1/assistant/runs/${runA.id}/apply`,
+      payload: {
+        actions: [
+          {
+            id: 'p-cross-update',
+            type: 'update_card',
+            cardId: cardB.id,
+            cardTitle: cardB.title,
+            summary: '越权更新项目 B 卡片',
+            patch: {},
+          },
+        ],
+      },
+    });
+    expect(crossUpdateRes.statusCode).toBe(400);
+
+    // Reject cross-project parentId on create_card
+    const crossParentRes = await app.inject({
+      method: 'POST',
+      url: `/v1/assistant/runs/${runA.id}/apply`,
+      payload: {
+        actions: [
+          {
+            ...validCreate,
+            id: 'p-cross-parent',
+            draft: { ...validCreate.draft, parentId: cardB.id },
+          },
+        ],
+      },
+    });
+    expect(crossParentRes.statusCode).toBe(400);
+
+    // Reject missing target card with 404 before mutating anything
+    const missingCardRes = await app.inject({
+      method: 'POST',
+      url: `/v1/assistant/runs/${runA.id}/apply`,
+      payload: {
+        actions: [
+          validCreate,
+          {
+            id: 'p-missing',
+            type: 'archive_card',
+            cardId: '00000000-0000-4000-8000-000000000099',
+            cardTitle: '不存在的卡片',
+            summary: '归档不存在卡片',
+          },
+        ],
+      },
+    });
+    expect(missingCardRes.statusCode).toBe(404);
+
+    // Verify none of the rejected batches created cards or archived cardB
+    const projectACardsBefore = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${projectA.id}` })).json();
+    expect(projectACardsBefore).toHaveLength(1);
+    const projectBCards = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${projectB.id}` })).json();
+    expect(projectBCards).toHaveLength(1);
+
+    // 3. Deduplicate duplicate action IDs in the same request & skip already-applied actions on replay
+    const firstApplyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/assistant/runs/${runA.id}/apply`,
+      payload: {
+        actions: [
+          validCreate,
+          validCreate,
+          {
+            id: 'p-update-a',
+            type: 'update_card',
+            cardId: cardA.id,
+            cardTitle: cardA.title,
+            summary: '提升优先级',
+            patch: { priority: 'high' },
+          },
+        ],
+      },
+    });
+    expect(firstApplyRes.statusCode).toBe(200);
+    const firstApplied = firstApplyRes.json();
+    expect(firstApplied.appliedIds).toEqual(['p-create', 'p-update-a']);
+    expect(firstApplied.createdCardIds).toHaveLength(1);
+    expect(firstApplied.updatedCardIds).toEqual([cardA.id]);
+
+    // Replay the exact same batch -> idempotent no-op
+    const replayRes = await app.inject({
+      method: 'POST',
+      url: `/v1/assistant/runs/${runA.id}/apply`,
+      payload: {
+        actions: [validCreate],
+      },
+    });
+    expect(replayRes.statusCode).toBe(200);
+    expect(replayRes.json()).toEqual({
+      appliedIds: [],
+      createdCardIds: [],
+      updatedCardIds: [],
+      archivedCardIds: [],
+    });
+
+    const projectACardsAfter = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${projectA.id}` })).json();
+    expect(projectACardsAfter).toHaveLength(2);
   });
 });

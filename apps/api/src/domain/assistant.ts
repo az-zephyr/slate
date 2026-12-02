@@ -117,9 +117,9 @@ export async function createAssistantRun(
       const prev = (
         await client.query<{ session_id: string }>(
           `SELECT session_id FROM project_assistant_runs
-           WHERE thread_id = $1 AND agent_id = $2 AND session_id IS NOT NULL
+           WHERE project_id = $1 AND thread_id = $2 AND agent_id = $3 AND session_id IS NOT NULL
            ORDER BY created_at DESC LIMIT 1`,
-          [threadId, input.agentId],
+          [input.projectId, threadId, input.agentId],
         )
       ).rows[0];
       priorSessionId = prev?.session_id ?? null;
@@ -327,6 +327,7 @@ export async function reportAssistantRunProgress(
     const current = await readRunRow(client, runId);
     if (current.agent_id !== agent.id) throw new HttpError(403, '无权更新其他 Agent 的助手任务');
     if (['succeeded', 'failed', 'cancelled'].includes(current.status)) {
+      activeRunMeta.delete(runId);
       return;
     }
 
@@ -354,7 +355,9 @@ export async function reportAssistantRunProgress(
       projectId: current.project_id,
       reason: `assistant_run_${input.status}`,
     });
-    if (input.status !== 'running') activeRunMeta.delete(runId);
+    if (input.status !== 'running') {
+      client.afterCommit(() => activeRunMeta.delete(runId));
+    }
   });
 
   return mapRun(await readRunRow(pool, runId));
@@ -367,7 +370,10 @@ export async function cancelAssistantRun(
 ): Promise<ProjectAssistantRun> {
   await transaction(pool, async client => {
     const current = await readRunRow(client, runId);
-    if (['succeeded', 'failed', 'cancelled'].includes(current.status)) return;
+    if (['succeeded', 'failed', 'cancelled'].includes(current.status)) {
+      activeRunMeta.delete(runId);
+      return;
+    }
 
     await client.query(
       `UPDATE project_assistant_runs
@@ -377,6 +383,7 @@ export async function cancelAssistantRun(
        WHERE id = $1`,
       [runId],
     );
+    client.afterCommit(() => activeRunMeta.delete(runId));
     if (current.status === 'running') {
       notifyAfterCommit(client, publish, {
         type: 'command',
@@ -403,77 +410,129 @@ export async function applyAssistantProposals(
   publish?: PublishNotification,
 ): Promise<AssistantProposalApplyResult> {
   const run = mapRun(await readRunRow(pool, runId));
+  const seenIds = new Set(run.appliedActionIds);
+  const pendingActions: AssistantProposalAction[] = [];
+  for (const action of actions) {
+    if (seenIds.has(action.id)) continue;
+    seenIds.add(action.id);
+    pendingActions.push(action);
+  }
+
+  if (pendingActions.length === 0) {
+    return { appliedIds: [], createdCardIds: [], updatedCardIds: [], archivedCardIds: [] };
+  }
+
+  // Validate referenced cards exist and belong to the run's project before mutating anything.
+  const referencedCardIds = new Set<string>();
+  for (const action of pendingActions) {
+    if (action.type === 'update_card' || action.type === 'archive_card') {
+      referencedCardIds.add(action.cardId);
+    } else if (action.type === 'create_card' && action.draft.parentId) {
+      referencedCardIds.add(action.draft.parentId);
+    }
+  }
+
+  if (referencedCardIds.size > 0) {
+    const ids = Array.from(referencedCardIds);
+    const placeholders = ids.map((_, idx) => `$${idx + 1}`).join(', ');
+    const rows = (
+      await pool.query<{ id: string; project_id: string }>(
+        `SELECT id, project_id FROM cards WHERE id IN (${placeholders})`,
+        ids,
+      )
+    ).rows;
+    const cardProjects = new Map(rows.map(r => [r.id, r.project_id]));
+
+    for (const action of pendingActions) {
+      if (action.type === 'update_card' || action.type === 'archive_card') {
+        const projectId = cardProjects.get(action.cardId);
+        if (!projectId) throw new HttpError(404, '提案目标卡片不存在');
+        if (projectId !== run.projectId) throw new HttpError(400, '提案目标卡片不属于当前项目');
+      } else if (action.type === 'create_card' && action.draft.parentId) {
+        const projectId = cardProjects.get(action.draft.parentId);
+        if (!projectId) throw new HttpError(404, '父卡片不存在');
+        if (projectId !== run.projectId) throw new HttpError(400, '父卡片必须属于同一项目');
+      }
+    }
+  }
+
   const createdCardIds: string[] = [];
   const updatedCardIds: string[] = [];
   const archivedCardIds: string[] = [];
   const appliedIds: string[] = [];
 
-  for (const action of actions) {
-    if (action.type === 'create_card') {
-      const created = await createCard(
-        pool,
-        actor,
-        {
-          projectId: run.projectId,
-          parentId: action.draft.parentId ?? null,
-          title: action.draft.title,
-          body: action.draft.body,
-          status: action.draft.status,
-          priority: action.draft.priority,
-          tags: action.draft.tags,
-          checklist: action.draft.checklist.map((text, idx) => ({
-            id: `c-${idx + 1}-${randomUUID().slice(0, 6)}`,
-            text,
-            done: false,
-          })),
-          mentions: action.mentions,
-          skipDefaultAgent: action.skipDefaultAgent,
-        },
-        publish,
-      );
-      createdCardIds.push(created.id);
-      appliedIds.push(action.id);
-    } else if (action.type === 'update_card') {
-      const { status, ...rest } = action.patch;
-      if (rest.title !== undefined || rest.priority !== undefined || rest.tags !== undefined) {
-        await updateCard(
+  try {
+    for (const action of pendingActions) {
+      if (action.type === 'create_card') {
+        const created = await createCard(
           pool,
           actor,
-          action.cardId,
           {
-            ...rest,
-            summary: action.summary,
+            projectId: run.projectId,
+            parentId: action.draft.parentId ?? null,
+            title: action.draft.title,
+            body: action.draft.body,
+            status: action.draft.status,
+            priority: action.draft.priority,
+            tags: action.draft.tags,
+            checklist: action.draft.checklist.map((text, idx) => ({
+              id: `c-${idx + 1}-${randomUUID().slice(0, 6)}`,
+              text,
+              done: false,
+            })),
+            mentions: action.mentions,
+            skipDefaultAgent: action.skipDefaultAgent,
           },
           publish,
         );
+        createdCardIds.push(created.id);
+        appliedIds.push(action.id);
+      } else if (action.type === 'update_card') {
+        const { status, ...rest } = action.patch;
+        if (rest.title !== undefined || rest.priority !== undefined || rest.tags !== undefined) {
+          await updateCard(
+            pool,
+            actor,
+            action.cardId,
+            {
+              ...rest,
+              summary: action.summary,
+            },
+            publish,
+          );
+        }
+        if (status !== undefined) {
+          await changeCardStatus(pool, actor, action.cardId, { status, note: action.summary }, publish);
+        }
+        updatedCardIds.push(action.cardId);
+        appliedIds.push(action.id);
+      } else if (action.type === 'archive_card') {
+        await archiveCard(pool, action.cardId, true, publish);
+        archivedCardIds.push(action.cardId);
+        appliedIds.push(action.id);
       }
-      if (status !== undefined) {
-        await changeCardStatus(pool, actor, action.cardId, { status, note: action.summary }, publish);
-      }
-      updatedCardIds.push(action.cardId);
-      appliedIds.push(action.id);
-    } else if (action.type === 'archive_card') {
-      await archiveCard(pool, action.cardId, true, publish);
-      archivedCardIds.push(action.cardId);
-      appliedIds.push(action.id);
+    }
+  } finally {
+    if (appliedIds.length > 0) {
+      await transaction(pool, async client => {
+        const latest = await readRunRow(client, runId);
+        const existingIds = JSON.parse(latest.applied_action_ids || '[]') as string[];
+        const mergedApplied = Array.from(new Set([...existingIds, ...appliedIds]));
+        await client.query(
+          `UPDATE project_assistant_runs
+           SET applied_action_ids = $2,
+               updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+           WHERE id = $1`,
+          [runId, JSON.stringify(mergedApplied)],
+        );
+        notifyAfterCommit(client, publish, {
+          type: 'board_updated',
+          projectId: run.projectId,
+          reason: 'assistant_proposals_applied',
+        });
+      });
     }
   }
-
-  const mergedApplied = Array.from(new Set([...run.appliedActionIds, ...appliedIds]));
-  await transaction(pool, async client => {
-    await client.query(
-      `UPDATE project_assistant_runs
-       SET applied_action_ids = $2,
-           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
-       WHERE id = $1`,
-      [runId, JSON.stringify(mergedApplied)],
-    );
-    notifyAfterCommit(client, publish, {
-      type: 'board_updated',
-      projectId: run.projectId,
-      reason: 'assistant_proposals_applied',
-    });
-  });
 
   return { appliedIds, createdCardIds, updatedCardIds, archivedCardIds };
 }
