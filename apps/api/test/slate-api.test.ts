@@ -1531,4 +1531,165 @@ describe('V2 Collaborative Kanban API', () => {
     expect(chunkedCounts.get(childCard.id)).toEqual({ commentCount: 2, pendingDecisionCount: 1 });
     expect(chunkedCounts.has(emptyCard.id)).toBe(false);
   });
+
+  it('clears conflicting defaultAgentId when binding an agent to a project and scopes GET /v1/agents', async () => {
+    const globalAgent = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: '全局 Codex', driver: 'codex' },
+      })
+    ).json();
+
+    const projectA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '项目 A', defaultAgentId: globalAgent.agent.id },
+      })
+    ).json();
+    const projectB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '项目 B', defaultAgentId: globalAgent.agent.id },
+      })
+    ).json();
+
+    // Binding globalAgent to projectA keeps projectA's defaultAgentId but clears projectB's conflict.
+    const bindARes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${globalAgent.agent.id}`,
+      payload: { projectId: projectA.id },
+    });
+    expect(bindARes.statusCode).toBe(200);
+    expect(bindARes.json().projectId).toBe(projectA.id);
+
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${projectA.id}` })).json().defaultAgentId).toBe(
+      globalAgent.agent.id,
+    );
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${projectB.id}` })).json().defaultAgentId).toBeNull();
+
+    // Rebinding from projectA to projectB clears projectA's defaultAgentId.
+    const bindBRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${globalAgent.agent.id}`,
+      payload: { projectId: projectB.id },
+    });
+    expect(bindBRes.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${projectA.id}` })).json().defaultAgentId).toBeNull();
+
+    // Promoting back to global preserves projectB's defaultAgentId.
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/projects/${projectB.id}`,
+      payload: { defaultAgentId: globalAgent.agent.id },
+    });
+    const unbindRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${globalAgent.agent.id}`,
+      payload: { projectId: null },
+    });
+    expect(unbindRes.statusCode).toBe(200);
+    expect(unbindRes.json().projectId).toBeNull();
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${projectB.id}` })).json().defaultAgentId).toBe(
+      globalAgent.agent.id,
+    );
+
+    // Register project-scoped agents and create active leases for globalAgent in both projects.
+    const scopedA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: '项目A专属', driver: 'claude-code', projectId: projectA.id },
+      })
+    ).json();
+    const scopedB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: '项目B专属', driver: 'antigravity', projectId: projectB.id },
+      })
+    ).json();
+
+    const cardA = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectA.id, title: '项目 A 敏感任务' },
+      })
+    ).json();
+    const cardB = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectB.id, title: '项目 B 敏感任务' },
+      })
+    ).json();
+
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${cardA.id}/processing`,
+      headers: { authorization: `Bearer ${globalAgent.token}` },
+      payload: { activityText: '处理 A' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${cardB.id}/processing`,
+      headers: { authorization: `Bearer ${globalAgent.token}` },
+      payload: { activityText: '处理 B' },
+    });
+
+    type ListedAgent = { id: string; activeCards: Array<{ cardId: string; title: string }> };
+
+    // Project-scoped agent without ?projectId only sees global + own project agents and own project's activeCards.
+    const scopedListRes = await app.inject({
+      method: 'GET',
+      url: '/v1/agents',
+      headers: { authorization: `Bearer ${scopedA.token}` },
+    });
+    expect(scopedListRes.statusCode).toBe(200);
+    const scopedList = scopedListRes.json().agents as ListedAgent[];
+    expect(scopedList.map(a => a.id).sort()).toEqual([globalAgent.agent.id, scopedA.agent.id].sort());
+    const globalFromScopedA = scopedList.find(a => a.id === globalAgent.agent.id)!;
+    expect(globalFromScopedA.activeCards.map(c => c.cardId)).toEqual([cardA.id]);
+
+    // Project-scoped agent with matching ?projectId succeeds with the same scope.
+    const sameProjectRes = await app.inject({
+      method: 'GET',
+      url: `/v1/agents?projectId=${projectA.id}`,
+      headers: { authorization: `Bearer ${scopedA.token}` },
+    });
+    expect(sameProjectRes.statusCode).toBe(200);
+    expect((sameProjectRes.json().agents as ListedAgent[]).map(a => a.id).sort()).toEqual(
+      [globalAgent.agent.id, scopedA.agent.id].sort(),
+    );
+
+    // Project-scoped agent querying another project is rejected with 403.
+    const crossProjectRes = await app.inject({
+      method: 'GET',
+      url: `/v1/agents?projectId=${projectB.id}`,
+      headers: { authorization: `Bearer ${scopedA.token}` },
+    });
+    expect(crossProjectRes.statusCode).toBe(403);
+
+    // Unfiltered human query still sees all agents and all activeCards across projects.
+    const humanAllRes = await app.inject({ method: 'GET', url: '/v1/agents' });
+    expect(humanAllRes.statusCode).toBe(200);
+    const humanAll = humanAllRes.json().agents as ListedAgent[];
+    expect(humanAll.map(a => a.id).sort()).toEqual([globalAgent.agent.id, scopedA.agent.id, scopedB.agent.id].sort());
+    expect(
+      humanAll
+        .find(a => a.id === globalAgent.agent.id)!
+        .activeCards.map(c => c.cardId)
+        .sort(),
+    ).toEqual([cardA.id, cardB.id].sort());
+
+    // Human query with ?projectId filters both agents and activeCards to that project.
+    const humanScopedRes = await app.inject({ method: 'GET', url: `/v1/agents?projectId=${projectB.id}` });
+    expect(humanScopedRes.statusCode).toBe(200);
+    const humanScoped = humanScopedRes.json().agents as ListedAgent[];
+    expect(humanScoped.map(a => a.id).sort()).toEqual([globalAgent.agent.id, scopedB.agent.id].sort());
+    expect(humanScoped.find(a => a.id === globalAgent.agent.id)!.activeCards.map(c => c.cardId)).toEqual([cardB.id]);
+  });
 });

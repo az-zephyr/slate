@@ -131,7 +131,9 @@ export async function listAgents(pool: Pool, projectId?: string): Promise<AgentI
      FROM card_participants cp
      JOIN cards c ON c.id = cp.card_id
      WHERE cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       AND ($1 IS NULL OR c.project_id = $1)
      ORDER BY cp.updated_at DESC`,
+      [projectId ?? null],
     )
   ).rows;
 
@@ -240,6 +242,12 @@ export async function updateAgent(
         input.projectId ?? null,
       ],
     );
+    if (input.projectId) {
+      await client.query('UPDATE projects SET default_agent_id = NULL WHERE default_agent_id = $1 AND id <> $2', [
+        agentId,
+        input.projectId,
+      ]);
+    }
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_updated' });
   });
   const agents = await listAgents(pool);

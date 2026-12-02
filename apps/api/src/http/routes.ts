@@ -369,7 +369,11 @@ export function registerRoutes(
   // ---- Agents ----
   app.get('/v1/agents', async request => {
     const { projectId } = z.object({ projectId: uuid.optional() }).strict().parse(request.query);
-    return { agents: await listAgents(pool, projectId) };
+    const effectiveProjectId = projectId ?? request.agent?.projectId ?? undefined;
+    if (request.agent?.projectId && effectiveProjectId !== request.agent.projectId) {
+      throw new HttpError(403, '该 Agent 无权访问此项目');
+    }
+    return { agents: await listAgents(pool, effectiveProjectId) };
   });
 
   app.get('/v1/agents/me', async request => {

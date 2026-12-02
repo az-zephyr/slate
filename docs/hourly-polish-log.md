@@ -30,7 +30,7 @@
 - [x] **功能与边界**：修复 `apps/agent/src/drivers/` 三处细节：`findExecutable` 仅测 `X_OK` 可能误命中目录、`codex.ts` 硬编码 `/Users/xzhang/...` 回退路径、`antigravity.ts` 的 `runtimeAuthFailure` 未按本机凭据更新自恢复
 - [x] **功能与边界**：修复 `apps/api/src/domain/assistant.ts` 中 `cancelAssistantRun` 未清理 `activeRunMeta` 缓存导致已取消任务仍持续推送流式 `assistant_delta` 且内存滞留，以及 `applyAssistantProposals` 缺少重复应用幂等跳过与目标卡片跨项目归属校验的问题
 - [x] **功能与边界**：修复 `apps/api/src/domain/cards.ts` 中 `updateCard` 仅校验直接自引用而未拦截多层祖先环引用（`A -> B -> C -> A`）与缺失父卡未返回 404 的问题，补齐 `changeCardStatus` 同列重排保留 `completed_at`/`version`、`updateCard`/`archiveCard` 无变化幂等、`dismissCardDecision` 404/409 对齐，以及产出预览/停止/回复路由的跨项目与停用 Agent 隔离
-- [ ] **功能与边界**：修复 `apps/api/src/domain/agents.ts` 中 `updateAgent` 将全局 Agent 绑定到特定项目时未清理其他项目 `projects.default_agent_id` 冲突，以及 `apps/api/src/http/routes.ts` 中 `GET /v1/agents` 未对项目专属 Agent 收窄 `projectId` 查询范围的问题
+- [x] **功能与边界**：修复 `apps/api/src/domain/agents.ts` 中 `updateAgent` 将全局 Agent 绑定到特定项目时未清理其他项目 `projects.default_agent_id` 冲突，以及 `apps/api/src/http/routes.ts` 中 `GET /v1/agents` 未对项目专属 Agent 收窄 `projectId` 查询范围的问题
 - [x] **UI 与交互**：完善 `apps/web/src/CardDrawer.tsx` 的分层 `Escape` 快捷键（`Select`/预览/标题/正文/子卡片/评论 `@` 菜单）与 IME 组合输入保护、正文 `⌘+Enter` 保存、防竞态加载与失败重试空态，以及归档/删除/停止操作的 `pending` 与错误捕获
 - [x] **UI 与交互**：完善 `apps/web/src/AgentDrawer.tsx` 与 `ProjectAssistantPanel.tsx` 的 `Escape` 分层关闭、关闭态重置、助手运行列表防竞态加载与 `selectedAgentId` 失效回退
 - [x] **UI 与交互**：为 `apps/web/src/App.tsx` 的项目新建/编辑弹窗（`projectModal`）补齐 `Escape` 关闭与 `Select`/IME 协调，并为 `StatusBarProjectControls.tsx` 补齐 IME 保护与内联错误提示
@@ -48,6 +48,8 @@
 - [ ] **UI 与交互**：加固 `apps/web/src/CardDrawer.tsx` 添加任务清单项的客户端 ID 生成（避免同毫秒连点导致 `chk-${Date.now().toString(36)}` 冲突触发唯一性校验失败），并补齐添加清单项的内联错误提示
 - [ ] **UI 与交互**：优化 `apps/web/src/App.tsx` 看板拖拽 `moveCard` 跳过同列投放的冗余 `POST /cards/:id/status` 与 `loadAll()` 请求
 - [ ] **类型与文档**：修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu` 与自定义 `Select` 控件的旧定位器（`heading` / `toHaveValue`），对齐 `pnpm test:e2e` 与当前前端 DOM
+- [ ] **功能与边界**：修复 `apps/api/src/domain/assistant.ts` 中 `claimNextAssistantRun` 未校验 `agent.enabled` 与 `agent.projectId` 归属就先将排队任务置为 `running`，导致 Agent 在任务排队后被停用或改绑到其他项目时触发 403 且任务永久卡死在 `running` 态的问题
+- [ ] **结构与性能**：优化 `apps/api/src/domain/agents.ts` 中 `registerAgent`/`updateAgent` 全表拉取 `listAgents(pool)` 再 `.find()` 的冗余查询，支持按 `agentId` 定向读取单条 `AgentInfo`
 
 ---
 
@@ -72,6 +74,7 @@
 | 2026-12-02 10:50 | 类型安全与工程/文档完善 | 为 `packages/contracts/src/index.ts` 新增 `checklistSchema` 并在 `cardCreateSchema` / `cardUpdateSchema` 中强制清单项 ID 去空格后唯一（上限 100 项）；新增零依赖 `packages/contracts/test/contracts.test.mjs` 合约单测套件（覆盖清单、卡片、决策、http/https 链接、在线态与助手提案边界）并接入 `pnpm test` / `pnpm check`，同时在 `apps/api/test/slate-api.test.ts` 补齐 HTTP 层重复清单项 400 单测；同步更新 `README.md` 补全项目助手、AI 建卡、`slate ask` 结构化拍板、`pnpm check` 门禁与架构/协作文档入口 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `feat(contracts): enforce unique checklist IDs with contract tests and sync README` |
 | 2026-12-02 11:51 | 代码结构重构与性能优化 | 移除 `apps/api/src/domain/cards/shared.ts` 中 `CARD_SELECT` 对 `card_events` 与 `card_decisions` 的每行相关子查询，改为 500 ID 分块的 `fetchCardCountsByCards` 批量 `GROUP BY` 聚合（同步为 `fetchParticipantsByCards` 增加去重分块），并抽取 `buildCardSummaries` / `buildCardSummary` 统一摘要组装；`listCards` 包裹只读事务保证快照一致，`getCardDetail` 合并主卡与子卡的参与者/计数批量拉取，`changeCardStatus` 延迟到返回路径再组装摘要、且全部写路径与心跳（`readCardRow`）不再支付无用计数子查询；补充 `apps/api/test/slate-api.test.ts` 列表、详情子卡、状态流转及超 500 ID 分块聚合单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `perf(api): batch-aggregate card comment and decision counts` |
 | 2026-12-02 12:50 | UI 与交互体验优化 | 为 `App.tsx` 快速添加卡片（`submitQuickAdd`）补齐 `quickSaving` 防重提交与禁用态（按钮显示「创建中…」、提交中防 `Escape` 误关）、内联错误提示（`quickError` + 表单红框，保留草稿便于重试）、取消/`Escape` 关闭后焦点回落到「快速添加」按钮、切项目自动收起、初始化加载中禁用入口及被当前筛选隐藏时的 Toast 引导；统一 `FilterPopover.tsx`、`ProjectMenu.tsx`、`Select.tsx` 与 `ConfirmDialog.tsx` 的 `Escape` 键盘事件分层（`defaultPrevented`、IME `isComposing`、`[aria-modal="true"]` 隔离与 `ConfirmDialog` `pending` 态防穿透），并在 `style.css` 补齐内联错误与禁用态样式 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(web): harden quick-add submission states and unify Escape layering` |
+| 2026-12-02 13:50 | 功能细节与边界 Bug 修复 | 修复 `apps/api/src/domain/agents.ts` 中 `updateAgent` 将 Agent 绑定或改绑到特定项目时未清理其他项目 `projects.default_agent_id` 冲突的问题（同事务仅保留目标项目的默认关联，解绑回全局时保持原默认关联）；在 `apps/api/src/http/routes.ts` 中为 `GET /v1/agents` 补齐项目专属 Agent 的 `projectId` 自动收窄与跨项目查询 403 拦截，并同步在 `listAgents` 中按 `projectId` 过滤 `activeCards` 防止全局 Agent 泄漏其他项目的活跃卡片信息；在 `apps/api/test/slate-api.test.ts` 补充完整边界单测 | `pnpm lint`（0 告警）/ `pnpm typecheck` / `pnpm test` / `pnpm build` 全通过 | `fix(api): clear conflicting defaultAgentId on agent rebind and scope GET /v1/agents` |
 
 ---
 
