@@ -16,20 +16,20 @@ const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string; description: 
   {
     value: 'auto',
     label: '自动隔离（推荐）',
-    description: 'Git 仓库自动建独立分支（Worktree），普通目录分文件夹，防止互相覆盖',
-    hint: 'Git 用独立分支，普通目录分文件夹，防覆盖',
+    description: 'Git 仓库自动建独立分支，普通目录分文件夹，防止互相覆盖',
+    hint: '自动隔离，防止多 Agent 互相覆盖',
   },
   {
     value: 'isolated_dir',
     label: '独立子目录',
-    description: '在 .slate-actors/ 下按任务各自运行，不创建 Git 分支',
-    hint: '在 .slate-actors/ 下各自运行，不建分支',
+    description: '按任务分配独立子目录，不新建 Git 分支',
+    hint: '按任务分目录运行，不建分支',
   },
   {
     value: 'shared',
     label: '直接改原目录',
-    description: '直接在当前项目目录修改文件；多 Agent 同时写可能冲突',
-    hint: '直接改原目录，多 Agent 同时写可能冲突',
+    description: '直接在当前目录修改文件，多 Agent 并行时可能冲突',
+    hint: '直接改原目录（多 Agent 并行可能冲突）',
   },
 ];
 
@@ -182,7 +182,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
           />
         </label>
         <label className="field">
-          <span>本机工作目录 / Git 仓库路径（留空则使用默认沙箱）</span>
+          <span>本机代码目录（留空则使用临时目录）</span>
           <input
             disabled={saving}
             value={rootPath}
@@ -216,7 +216,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
                 }),
               ]}
             />
-            <small className="field-hint">建卡未 @ 指定时自动接手</small>
+            <small className="field-hint">未指定 @ 时默认负责执行</small>
           </div>
           <div className="field">
             <span>Agent 工作区</span>
@@ -230,7 +230,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
             <small className="field-hint">
               {rootPath.trim()
                 ? (PARALLEL_MODE_OPTIONS.find(o => o.value === parallelMode)?.hint ?? '')
-                : '未填本机目录时默认在内置沙箱隔离运行'}
+                : '未填目录时将在临时目录隔离运行'}
             </small>
           </div>
         </div>

@@ -197,7 +197,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
         onDrop={handleDrop}
       >
         <div className="section-row">
-          <h3>附件与资料 ({attachments.length})</h3>
+          <h3>附件 ({attachments.length})</h3>
           <button
             type="button"
             className="btn ghost xs has-tooltip tooltip-right"
@@ -237,7 +237,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
             onClick={() => fileInputRef.current?.click()}
           >
             <Paperclip size={13} />
-            <span>拖拽、⌘V 粘贴截图或点击上传，Agent 执行时将自动读取</span>
+            <span>拖拽、⌘V 粘贴或点击上传（Agent 可直接读取）</span>
           </button>
         ) : (
           <div className="attachments-content">

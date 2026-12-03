@@ -11,7 +11,6 @@ import {
 import { CheckCircle2, RotateCcw, Send, Square, SquareTerminal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { collectTerminalRunIds } from './board-state';
 import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
 
@@ -48,7 +47,6 @@ interface ProjectAssistantPanelProps {
   agents: AgentInfo[];
   refreshTick: number;
   streamByRunId: Record<string, AssistantStreamDelta>;
-  onPruneAssistantStreams: (runIds: string[]) => void;
   onClose: () => void;
   onOpenCard: (cardId: string) => void;
   onOpenAgents: () => void;
@@ -62,7 +60,6 @@ export function ProjectAssistantPanel({
   agents,
   refreshTick,
   streamByRunId,
-  onPruneAssistantStreams,
   onClose,
   onOpenCard,
   onOpenAgents,
@@ -92,8 +89,7 @@ export function ProjectAssistantPanel({
   const loadAbortRef = useRef<AbortController | null>(null);
 
   const projectId = project?.id ?? null;
-  const projectIdRef = useRef(projectId);
-  projectIdRef.current = projectId;
+  const mountedRef = useRef(true);
 
   const effectiveAgentId = useMemo(
     () => (selectedAgentId && onlineAgents.some(a => a.id === selectedAgentId) ? selectedAgentId : defaultAgentId),
@@ -106,23 +102,6 @@ export function ProjectAssistantPanel({
     }
   }, [selectedAgentId, effectiveAgentId]);
 
-  const prevProjectIdRef = useRef(projectId);
-
-  // Reset thread and agent selection when switching projects
-  useEffect(() => {
-    if (prevProjectIdRef.current === projectId) return;
-    prevProjectIdRef.current = projectId;
-    loadAbortRef.current?.abort();
-    loadAbortRef.current = null;
-    loadSeqRef.current += 1;
-    setSelectedAgentId('');
-    setThreadId(null);
-    setRuns([]);
-    setCheckedByRun({});
-    setError('');
-    setCancellingRunId(null);
-  }, [projectId]);
-
   // Abort in-flight fetches and clear stale error banners when closing the panel
   useEffect(() => {
     if (open) return;
@@ -132,7 +111,13 @@ export function ProjectAssistantPanel({
     setError('');
   }, [open]);
 
-  useEffect(() => () => loadAbortRef.current?.abort(), []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -202,14 +187,6 @@ export function ProjectAssistantPanel({
     void loadRuns();
   }, [loadRuns, refreshTick]);
 
-  // Evict stream deltas once runs reach terminal status
-  useEffect(() => {
-    const terminalIds = collectTerminalRunIds(runs);
-    if (terminalIds.length > 0) {
-      onPruneAssistantStreams(terminalIds);
-    }
-  }, [runs, onPruneAssistantStreams]);
-
   // Initialize default checked boxes when new proposals arrive
   useEffect(() => {
     setCheckedByRun(prev => {
@@ -249,7 +226,7 @@ export function ProjectAssistantPanel({
     if (!project || sending || activeRun) return;
     const agentId = effectiveAgentId;
     if (!agentId) {
-      setError('当前没有在线的本机 CLI Agent，请先确认 Agent 在线。');
+      setError('暂无在线 Agent，请先确认 Agent 已启动');
       return;
     }
     const trimmed = promptText.trim();
@@ -274,7 +251,7 @@ export function ProjectAssistantPanel({
           },
         }),
       });
-      if (projectIdRef.current !== targetProjectId) return;
+      if (!mountedRef.current) return;
       loadAbortRef.current?.abort();
       loadAbortRef.current = null;
       loadSeqRef.current += 1;
@@ -282,10 +259,10 @@ export function ProjectAssistantPanel({
       setInput('');
       setRuns(prev => (prev.some(r => r.id === created.id) ? prev : [...prev, created]));
     } catch (err) {
-      if (projectIdRef.current !== targetProjectId) return;
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : '发送失败');
     } finally {
-      setSending(false);
+      if (mountedRef.current) setSending(false);
     }
   }
 
@@ -295,7 +272,6 @@ export function ProjectAssistantPanel({
     setError('');
     try {
       await api(`/assistant/runs/${runId}/cancel`, { method: 'POST', body: JSON.stringify({}) });
-      onPruneAssistantStreams([runId]);
       await loadRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : '取消失败');
@@ -416,7 +392,7 @@ export function ProjectAssistantPanel({
         {runs.length === 0 ? (
           <div className="assistant-empty">
             <p className="assistant-empty-title">跨卡分析与批量整理</p>
-            <p className="assistant-empty-desc">只读分析自由做，涉及改卡或建卡都会先生成可勾选提案。</p>
+            <p className="assistant-empty-desc">分析直接回答，改卡或建卡会先让你确认。</p>
             <div className="assistant-preset-grid">
               {QUICK_PRESETS.map(p => (
                 <button
@@ -590,10 +566,10 @@ export function ProjectAssistantPanel({
                 void sendPrompt(input);
               }
             }}
-            placeholder="提问看板进展，或粘贴需求让我生成批量建卡/整理提案…"
+            placeholder="问进展，或粘贴需求让我整理成任务…"
           />
           <div className="composer-foot">
-            <span>⌘Enter 发送 · 写操作先确认后执行</span>
+            <span>⌘↵ 发送 · 改卡前会先确认</span>
             <button
               type="button"
               className="btn ink xs"

@@ -14,12 +14,9 @@ import {
   buildCardsQueryString,
   buildCardUrl,
   buildProjectUrl,
-  isTerminalAssistantRunStatus,
-  pruneAssistantStreamCache,
   resolveInitialProjectId,
   SEARCH_DEBOUNCE_MS,
   SELECTED_PROJECT_STORAGE_KEY,
-  upsertAssistantStreamDelta,
 } from './board-state';
 import { CardDrawer } from './CardDrawer';
 import { CreateCardModal } from './CreateCardModal';
@@ -111,11 +108,6 @@ export function App() {
     setSearch('');
     setDebouncedSearch('');
     setFilterAgentId('');
-  }, []);
-
-  const pruneAssistantStreams = useCallback((runIds: string[]) => {
-    if (runIds.length === 0) return;
-    setStreamByRunId(prev => pruneAssistantStreamCache(prev, runIds));
   }, []);
 
   useEffect(() => {
@@ -289,7 +281,21 @@ export function App() {
       },
       {
         onAssistantDelta: delta => {
-          setStreamByRunId(prev => upsertAssistantStreamDelta(prev, delta));
+          setStreamByRunId(prev => {
+            const cur = prev[delta.runId];
+            if (
+              cur &&
+              cur.text === delta.text &&
+              cur.stage === delta.stage &&
+              cur.activityText === delta.activityText
+            ) {
+              return prev;
+            }
+            const recent = Object.entries(prev)
+              .filter(([id]) => id !== delta.runId)
+              .slice(-5);
+            return Object.fromEntries([...recent, [delta.runId, delta]]);
+          });
         },
       },
     );
@@ -365,25 +371,6 @@ export function App() {
       setDraftRun(null);
     }
   }, [draftRun, currentProject]);
-
-  const prevDraftRunIdRef = useRef<string | null>(null);
-
-  // Evict draft run stream delta when a run reaches terminal state or is replaced/cleared
-  useEffect(() => {
-    const prevId = prevDraftRunIdRef.current;
-    const nextId = draftRun?.id ?? null;
-    const toPrune: string[] = [];
-    if (prevId && prevId !== nextId) {
-      toPrune.push(prevId);
-    }
-    prevDraftRunIdRef.current = nextId;
-    if (draftRun && isTerminalAssistantRunStatus(draftRun.status)) {
-      toPrune.push(draftRun.id);
-    }
-    if (toPrune.length > 0) {
-      pruneAssistantStreams(toPrune);
-    }
-  }, [draftRun, pruneAssistantStreams]);
 
   const openCard = useCallback((id: string | null) => {
     setSelectedCardId(id);
@@ -628,7 +615,7 @@ export function App() {
               <button
                 type="button"
                 className={`agent-pill has-tooltip ${authIssueAgents.length ? 'danger' : runningAgents.length ? 'accent' : onlineAgents.length ? 'success' : 'neutral'}`}
-                data-tooltip="管理本机 CLI Agent 状态与接入"
+                data-tooltip="管理本机 Agent"
                 onClick={() => setAgentDrawerOpen(true)}
               >
                 <span
@@ -647,7 +634,7 @@ export function App() {
               <button
                 type="button"
                 className={`assistant-trigger has-tooltip ${assistantOpen ? 'active' : ''}`}
-                data-tooltip="项目助手 · 全局分析与批量整理 (⌘K)"
+                data-tooltip="项目助手 (⌘K)"
                 aria-pressed={assistantOpen}
                 onClick={() => setAssistantOpen(v => !v)}
               >
@@ -683,7 +670,7 @@ export function App() {
 
         {!initialLoading && !error && cards.length === 0 && (debouncedSearch || filterAgentId) && (
           <div className="board-filter-empty mx" role="status">
-            <span>当前搜索或筛选条件下没有匹配的任务。</span>
+            <span>没有匹配的任务</span>
             <button type="button" className="btn ghost xs" onClick={clearFilters}>
               清空筛选
             </button>
@@ -707,12 +694,12 @@ export function App() {
 
           {/* Docked Right Split Panel: Project Assistant */}
           <ProjectAssistantPanel
+            key={currentProject?.id ?? 'none'}
             open={assistantOpen}
             project={currentProject}
             agents={agents}
             refreshTick={refreshTick}
             streamByRunId={streamByRunId}
-            onPruneAssistantStreams={pruneAssistantStreams}
             onClose={() => setAssistantOpen(false)}
             onOpenCard={id => openCard(id)}
             onOpenAgents={() => setAgentDrawerOpen(true)}
@@ -790,26 +777,31 @@ export function App() {
         </div>
       </footer>
 
-      {/* Card Detail Drawer */}
-      <CardDrawer
-        cardId={selectedCardId}
-        project={currentProject}
-        agents={agents}
-        refreshTick={refreshTick}
-        onClose={() => openCard(null)}
-        onChanged={loadAll}
-        onSelectCard={id => openCard(id)}
-      />
+      {/* Card Detail Drawer (keyed by cardId so switching cards resets all local state cleanly) */}
+      {selectedCardId && (
+        <CardDrawer
+          key={selectedCardId}
+          cardId={selectedCardId}
+          project={currentProject}
+          agents={agents}
+          refreshTick={refreshTick}
+          onClose={() => openCard(null)}
+          onChanged={loadAll}
+          onSelectCard={id => openCard(id)}
+        />
+      )}
 
       {/* Agent Management Drawer */}
-      <AgentDrawer
-        open={agentDrawerOpen}
-        onClose={() => setAgentDrawerOpen(false)}
-        agents={agents}
-        currentProject={currentProject}
-        onRefresh={loadAll}
-        onOpenCard={id => openCard(id)}
-      />
+      {agentDrawerOpen && (
+        <AgentDrawer
+          open
+          onClose={() => setAgentDrawerOpen(false)}
+          agents={agents}
+          currentProject={currentProject}
+          onRefresh={loadAll}
+          onOpenCard={id => openCard(id)}
+        />
+      )}
 
       {/* Zero-Layout-Shift Floating Toast */}
       {toast && (

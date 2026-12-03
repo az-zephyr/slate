@@ -157,7 +157,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
             onClick={() => fileInputRef.current?.click()}
           >
             <Paperclip size={13} />
-            <span>支持 ⌘V 粘贴截图、拖拽或点击上传（单文件 ≤ 20MB）</span>
+            <span>点击、拖拽或 ⌘V 粘贴上传（≤ 20MB）</span>
           </button>
         ) : (
           <div className="attachment-chips">

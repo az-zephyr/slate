@@ -32,15 +32,6 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
   const [removingAgent, setRemovingAgent] = useState<AgentInfo | null>(null);
 
   useEffect(() => {
-    if (open) return;
-    setCreating(false);
-    setName('');
-    setError('');
-    setNewlyCreated(null);
-    setRemovingAgent(null);
-  }, [open]);
-
-  useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
@@ -430,19 +421,14 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
           )}
 
           <p className="drawer-foot-hint">
-            <code>pnpm start:local</code> 会自动探测本机已安装的 CLI；新装 CLI 后可运行 <code>pnpm start:agents</code>{' '}
-            补拉。
+            启动时自动识别已装 CLI；新装后可运行 <code>pnpm start:agents</code> 刷新。
           </p>
         </div>
 
         <ConfirmDialog
           open={Boolean(removingAgent)}
           title="移除 Agent"
-          description={
-            removingAgent
-              ? `确定移除 Agent「${removingAgent.name}」吗？移除后它将不再响应看板 @ 提及，需要重新接入。`
-              : ''
-          }
+          description={removingAgent ? `移除「${removingAgent.name}」后将不再响应 @ 提及，需重新接入。` : ''}
           confirmLabel="移除 Agent"
           tone="danger"
           pending={pending}

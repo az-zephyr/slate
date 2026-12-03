@@ -168,7 +168,7 @@ export function StatusBarProjectControls({
                 placeholder="/path/to/your-project"
                 disabled={saving}
               />
-              <small className="field-hint">填写本机代码目录或 Git 仓库路径；留空则使用默认沙箱。</small>
+              <small className="field-hint">填写本机项目目录；留空则使用临时目录</small>
             </label>
             {popoverError && (
               <div className="status-popover-error" role="alert">

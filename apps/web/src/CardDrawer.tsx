@@ -38,19 +38,7 @@ import { type CardAttachmentsHandle, CardAttachmentsSection } from './card-drawe
 import { CardAuditModal } from './card-drawer/CardAuditModal';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
-import {
-  CARD_MAX_TAGS,
-  CARD_TITLE_MAX_LENGTH,
-  CHECKLIST_MAX_ITEMS,
-  CHECKLIST_TEXT_MAX_LENGTH,
-  createChecklistItemId,
-  getEffectiveDefaultAgent,
-  planCardBodySave,
-  planCardTitleSave,
-  TAG_MAX_LENGTH,
-  validateChildCardTitle,
-  validateNewTag,
-} from './card-drawer/utils';
+import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
 
@@ -118,14 +106,9 @@ export function CardDrawer({
   const commentsRef = useRef<CardCommentsHandle>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const checklistInputRef = useRef<HTMLInputElement>(null);
-  const cardSessionSeqRef = useRef(0);
-  const activeCardIdRef = useRef<string | null>(cardId);
-  activeCardIdRef.current = cardId;
-  const pendingCountRef = useRef(0);
+  const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
   const previewSeqRef = useRef(0);
-  const latestRefreshTickRef = useRef(refreshTick);
-  latestRefreshTickRef.current = refreshTick;
   const lastRefreshTickRef = useRef(refreshTick);
   const skipTitleBlurRef = useRef(false);
   const savingTitleRef = useRef(false);
@@ -133,38 +116,22 @@ export function CardDrawer({
 
   const load = useCallback(async (id: string, showLoader = false) => {
     const seq = ++loadSeqRef.current;
-    const session = cardSessionSeqRef.current;
     if (showLoader) {
       setLoading(true);
       setError('');
     }
     try {
       const detail = await api<CardDetail>(`/cards/${id}`);
-      if (seq !== loadSeqRef.current || session !== cardSessionSeqRef.current) return;
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       setCard(detail);
       setError('');
     } catch (err) {
-      if (seq !== loadSeqRef.current || session !== cardSessionSeqRef.current) return;
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : '加载卡片失败');
     } finally {
-      if (seq === loadSeqRef.current && session === cardSessionSeqRef.current) setLoading(false);
+      if (mountedRef.current && seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
-
-  function beginCardMutation() {
-    const session = cardSessionSeqRef.current;
-    pendingCountRef.current += 1;
-    setPending(true);
-    return {
-      session,
-      isCurrent: () => cardSessionSeqRef.current === session,
-      finish: () => {
-        if (cardSessionSeqRef.current !== session) return;
-        pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
-        setPending(pendingCountRef.current > 0);
-      },
-    };
-  }
 
   async function runCardMutation(
     action: (targetCardId: string) => Promise<void>,
@@ -173,66 +140,30 @@ export function CardDrawer({
   ): Promise<boolean> {
     if (!card) return false;
     const targetCardId = card.id;
-    const mutation = beginCardMutation();
+    setPending(true);
     if (!options?.onError) setError('');
     try {
       await action(targetCardId);
-      if (mutation.isCurrent()) {
-        await load(targetCardId);
-      }
+      if (mountedRef.current) await load(targetCardId);
       await onChanged();
-      return mutation.isCurrent();
+      return mountedRef.current;
     } catch (err) {
-      if (mutation.isCurrent()) {
+      if (mountedRef.current) {
         const message = err instanceof Error ? err.message : fallbackMessage;
         if (options?.onError) options.onError(message);
         else setError(message);
       }
       return false;
     } finally {
-      mutation.finish();
+      if (mountedRef.current) setPending(false);
     }
   }
 
   useEffect(() => {
-    cardSessionSeqRef.current += 1;
-    previewSeqRef.current += 1;
-    pendingCountRef.current = 0;
-    skipTitleBlurRef.current = false;
-    savingTitleRef.current = false;
-    savingBodyRef.current = false;
-    lastRefreshTickRef.current = latestRefreshTickRef.current;
-    setPending(false);
-    setEditingTitle(false);
-    setTitleError('');
-    setSavingTitle(false);
-    setEditingBody(false);
-    setBodyError('');
-    setSavingBody(false);
-    setNewTag('');
-    setTagError('');
-    setAddingTag(false);
-    setNewCheck('');
-    setChecklistError('');
-    setAddingCheck(false);
-    setNewChildTitle('');
-    setChildError('');
-    setAddingChild(false);
-    setSubmittingChild(false);
-    setPreview(null);
-    setAuditOpen(false);
-    setConfirmDeleteOpen(false);
-    if (!cardId) {
-      loadSeqRef.current += 1;
-      setCard(null);
-      setLoading(false);
-      setError('');
-    } else {
-      setCard(prev => (prev?.id === cardId ? prev : null));
-      void load(cardId, true);
-    }
+    mountedRef.current = true;
+    if (cardId) void load(cardId, true);
     return () => {
-      cardSessionSeqRef.current += 1;
+      mountedRef.current = false;
       loadSeqRef.current += 1;
       previewSeqRef.current += 1;
     };
@@ -348,25 +279,25 @@ export function CardDrawer({
   ): Promise<boolean> {
     if (!card) return false;
     const targetCardId = card.id;
-    const mutation = beginCardMutation();
+    setPending(true);
     if (!options?.onError) setError('');
     try {
       const next = await api<CardDetail>(`/cards/${targetCardId}`, { method: 'PATCH', body: JSON.stringify(body) });
-      if (mutation.isCurrent()) {
+      if (mountedRef.current) {
         loadSeqRef.current += 1;
         setCard(next);
       }
       await onChanged();
-      return mutation.isCurrent();
+      return mountedRef.current;
     } catch (err) {
-      if (mutation.isCurrent()) {
+      if (mountedRef.current) {
         const message = err instanceof Error ? err.message : '更新卡片失败';
         if (options?.onError) options.onError(message);
         else setError(message);
       }
       return false;
     } finally {
-      mutation.finish();
+      if (mountedRef.current) setPending(false);
     }
   }
 
@@ -412,91 +343,71 @@ export function CardDrawer({
 
   async function saveTitle() {
     if (!card || pending || savingTitleRef.current) return;
-    const plan = planCardTitleSave(titleDraft, card.title);
-    if (plan.action === 'noop') {
+    const title = titleDraft.trim();
+    if (!title || title === card.title) {
       setTitleError('');
       setEditingTitle(false);
       return;
     }
-    if (plan.action === 'error') {
-      setTitleError(plan.message);
-      return;
-    }
-    const session = cardSessionSeqRef.current;
     savingTitleRef.current = true;
     setSavingTitle(true);
     setTitleError('');
     try {
-      const ok = await patchCard(
-        { title: plan.title },
-        { onError: message => setTitleError(message || '更新标题失败') },
-      );
-      if (ok && cardSessionSeqRef.current === session) {
+      const ok = await patchCard({ title }, { onError: message => setTitleError(message || '更新标题失败') });
+      if (ok && mountedRef.current) {
         setTitleError('');
         setEditingTitle(false);
       }
     } finally {
-      if (cardSessionSeqRef.current === session) {
-        savingTitleRef.current = false;
-        setSavingTitle(false);
-      }
+      savingTitleRef.current = false;
+      if (mountedRef.current) setSavingTitle(false);
     }
   }
 
   async function saveBody() {
     if (!card || pending || savingBodyRef.current) return;
-    const plan = planCardBodySave(bodyDraft, card.body);
-    if (plan.action === 'noop') {
+    if (bodyDraft === card.body) {
       setBodyError('');
       setEditingBody(false);
       return;
     }
-    if (plan.action === 'error') {
-      setBodyError(plan.message);
-      return;
-    }
-    const session = cardSessionSeqRef.current;
     savingBodyRef.current = true;
     setSavingBody(true);
     setBodyError('');
     try {
-      const ok = await patchCard({ body: plan.body }, { onError: message => setBodyError(message || '保存正文失败') });
-      if (ok && cardSessionSeqRef.current === session) {
+      const ok = await patchCard({ body: bodyDraft }, { onError: message => setBodyError(message || '保存正文失败') });
+      if (ok && mountedRef.current) {
         setBodyError('');
         setEditingBody(false);
       }
     } finally {
-      if (cardSessionSeqRef.current === session) {
-        savingBodyRef.current = false;
-        setSavingBody(false);
-      }
+      savingBodyRef.current = false;
+      if (mountedRef.current) setSavingBody(false);
     }
   }
 
   async function addTag(e: FormEvent) {
     e.preventDefault();
     if (!card || pending) return;
-    const validation = validateNewTag(newTag, card.tags);
-    if (!validation.ok) {
-      if (validation.message) setTagError(validation.message);
+    const tag = newTag.trim();
+    if (!tag) return;
+    if (card.tags.includes(tag)) {
+      setTagError(`标签「${tag}」已存在`);
       return;
     }
-    const session = cardSessionSeqRef.current;
     setTagError('');
     setAddingTag(true);
     try {
       const ok = await patchCard(
-        { tags: validation.nextTags },
+        { tags: [...card.tags, tag] },
         { onError: message => setTagError(message || '添加标签失败') },
       );
-      if (ok && cardSessionSeqRef.current === session) {
+      if (ok && mountedRef.current) {
         setNewTag('');
-        requestAnimationFrame(() => {
-          if (cardSessionSeqRef.current === session) tagInputRef.current?.focus();
-        });
+        requestAnimationFrame(() => tagInputRef.current?.focus());
       }
     } finally {
-      if (cardSessionSeqRef.current === session) setAddingTag(false);
+      if (mountedRef.current) setAddingTag(false);
     }
   }
 
@@ -514,32 +425,21 @@ export function CardDrawer({
     if (!card || pending) return;
     const text = newCheck.trim();
     if (!text) return;
-    if (card.checklist.length >= CHECKLIST_MAX_ITEMS) {
-      setChecklistError(`任务清单最多支持 ${CHECKLIST_MAX_ITEMS} 项，请先清理不需要的条目`);
-      return;
-    }
-    if (text.length > CHECKLIST_TEXT_MAX_LENGTH) {
-      setChecklistError(`清单项内容最多 ${CHECKLIST_TEXT_MAX_LENGTH} 字`);
-      return;
-    }
-    const session = cardSessionSeqRef.current;
     setChecklistError('');
     setAddingCheck(true);
-    const id = createChecklistItemId(card.checklist.map(item => item.id));
+    const id = `chk-${crypto.randomUUID().slice(0, 12)}`;
     const next: ChecklistItem[] = [...card.checklist, { id, text, done: false, updatedBy: '我' }];
     try {
       const ok = await patchCard(
         { checklist: next },
         { onError: message => setChecklistError(message || '添加清单项失败') },
       );
-      if (ok && cardSessionSeqRef.current === session) {
+      if (ok && mountedRef.current) {
         setNewCheck('');
-        requestAnimationFrame(() => {
-          if (cardSessionSeqRef.current === session) checklistInputRef.current?.focus();
-        });
+        requestAnimationFrame(() => checklistInputRef.current?.focus());
       }
     } finally {
-      if (cardSessionSeqRef.current === session) setAddingCheck(false);
+      if (mountedRef.current) setAddingCheck(false);
     }
   }
 
@@ -562,13 +462,9 @@ export function CardDrawer({
   async function addChildCard(e: FormEvent) {
     e.preventDefault();
     if (!card || pending) return;
-    const validation = validateChildCardTitle(newChildTitle);
-    if (!validation.ok) {
-      if (validation.message) setChildError(validation.message);
-      return;
-    }
+    const title = newChildTitle.trim();
+    if (!title) return;
     const projectId = card.projectId;
-    const session = cardSessionSeqRef.current;
     setChildError('');
     setSubmittingChild(true);
     try {
@@ -576,33 +472,32 @@ export function CardDrawer({
         async id => {
           await api('/cards', {
             method: 'POST',
-            body: JSON.stringify({ projectId, parentId: id, title: validation.title }),
+            body: JSON.stringify({ projectId, parentId: id, title }),
           });
         },
         '创建子任务失败',
         { onError: message => setChildError(message || '创建子任务失败') },
       );
-      if (ok && cardSessionSeqRef.current === session) {
+      if (ok && mountedRef.current) {
         setNewChildTitle('');
         setChildError('');
         setAddingChild(false);
       }
     } finally {
-      if (cardSessionSeqRef.current === session) setSubmittingChild(false);
+      if (mountedRef.current) setSubmittingChild(false);
     }
   }
 
   async function openPreview(output: CardOutput) {
     if (!card || !output.path) return;
     const seq = ++previewSeqRef.current;
-    const session = cardSessionSeqRef.current;
     setError('');
     try {
       const data = await api<OutputPreview>(`/cards/${card.id}/outputs/${output.id}/preview`);
-      if (seq !== previewSeqRef.current || session !== cardSessionSeqRef.current) return;
+      if (!mountedRef.current || seq !== previewSeqRef.current) return;
       setPreview(data);
     } catch (err) {
-      if (seq !== previewSeqRef.current || session !== cardSessionSeqRef.current) return;
+      if (!mountedRef.current || seq !== previewSeqRef.current) return;
       setError(err instanceof Error ? err.message : '无法预览文件');
     }
   }
@@ -619,18 +514,16 @@ export function CardDrawer({
     if (!card) return;
     const targetCardId = card.id;
     const archived = !card.archivedAt;
-    const mutation = beginCardMutation();
+    setPending(true);
     setError('');
     try {
       await api(`/cards/${targetCardId}/archive`, { method: 'POST', body: JSON.stringify({ archived }) });
       await onChanged();
-      if (mutation.isCurrent()) onClose();
+      if (mountedRef.current) onClose();
     } catch (err) {
-      if (mutation.isCurrent()) {
-        setError(err instanceof Error ? err.message : '归档操作失败');
-      }
+      if (mountedRef.current) setError(err instanceof Error ? err.message : '归档操作失败');
     } finally {
-      mutation.finish();
+      if (mountedRef.current) setPending(false);
     }
   }
 
@@ -642,20 +535,20 @@ export function CardDrawer({
   async function confirmDelete() {
     if (!card) return;
     const targetCardId = card.id;
-    const mutation = beginCardMutation();
+    setPending(true);
     setError('');
     try {
       await api(`/cards/${targetCardId}`, { method: 'DELETE' });
-      if (mutation.isCurrent()) setConfirmDeleteOpen(false);
+      if (mountedRef.current) setConfirmDeleteOpen(false);
       await onChanged();
-      if (mutation.isCurrent()) onClose();
+      if (mountedRef.current) onClose();
     } catch (err) {
-      if (mutation.isCurrent()) {
+      if (mountedRef.current) {
         setError(err instanceof Error ? err.message : '删除卡片失败');
         setConfirmDeleteOpen(false);
       }
     } finally {
-      mutation.finish();
+      if (mountedRef.current) setPending(false);
     }
   }
 
@@ -850,7 +743,7 @@ export function CardDrawer({
                       <input
                         className="title-input"
                         value={titleDraft}
-                        maxLength={CARD_TITLE_MAX_LENGTH}
+                        maxLength={200}
                         readOnly={savingTitle}
                         autoFocus
                         aria-label="卡片标题"
@@ -951,7 +844,7 @@ export function CardDrawer({
                             }
                           }}
                           placeholder={addingTag ? '添加中…' : '+ 标签'}
-                          maxLength={TAG_MAX_LENGTH}
+                          maxLength={40}
                           aria-label="添加标签"
                           aria-invalid={Boolean(tagError)}
                           aria-describedby={tagError ? 'tag-inline-error' : undefined}
@@ -962,12 +855,9 @@ export function CardDrawer({
                           </button>
                         )}
                       </form>
-                      {card.tags.length >= CARD_MAX_TAGS && (
-                        <span
-                          className="tags-limit-badge has-tooltip"
-                          data-tooltip={`标签已达 ${CARD_MAX_TAGS} 个上限`}
-                        >
-                          {card.tags.length}/{CARD_MAX_TAGS}
+                      {card.tags.length >= 20 && (
+                        <span className="tags-limit-badge has-tooltip" data-tooltip="标签已达 20 个上限">
+                          {card.tags.length}/20
                         </span>
                       )}
                     </div>
@@ -1011,7 +901,7 @@ export function CardDrawer({
                 {card.participants.length > 0 && (
                   <section className="clean-section">
                     <div className="section-row">
-                      <h3>同卡并行协作者 ({card.participants.length})</h3>
+                      <h3>协作者 ({card.participants.length})</h3>
                     </div>
                     <div className="participant-list">
                       {card.participants.map(p => {
@@ -1045,8 +935,7 @@ export function CardDrawer({
                                 : '空闲';
                         const activityTooltip =
                           !p.processing && (isFailed || isNoWrite || isStopped)
-                            ? p.lastOutcomeSummary ||
-                              (isNoWrite ? '本轮执行已结束，但未向卡片写入任何更新，可重新 @ 重试' : undefined)
+                            ? p.lastOutcomeSummary || (isNoWrite ? '执行已结束但未写入更新，可重新 @ 重试' : undefined)
                             : undefined;
 
                         return (
@@ -1135,7 +1024,7 @@ export function CardDrawer({
                             if (!pending && !savingBody) void saveBody();
                           }
                         }}
-                        placeholder="在这里写需求背景、方案设计、验收标准（支持 Markdown，⌘+Enter 保存 / Esc 取消）…"
+                        placeholder="写下需求、方案或验收标准（支持 Markdown，⌘↵ 保存）"
                       />
                       {bodyError && (
                         <div id="body-inline-error" className="inline-add-error" role="alert">
@@ -1178,7 +1067,7 @@ export function CardDrawer({
                       {card.body ? (
                         <MarkdownContent content={card.body} />
                       ) : (
-                        <p className="muted">点击补充需求正文，或在下方评论区 @Agent 帮你整理方案…</p>
+                        <p className="muted">点击补充任务文档，或在下方 @Agent 协助整理…</p>
                       )}
                     </div>
                   )}
@@ -1193,9 +1082,7 @@ export function CardDrawer({
                   attachments={card.attachments}
                   pending={pending}
                   onChanged={async () => {
-                    if (activeCardIdRef.current === card.id) {
-                      await load(card.id);
-                    }
+                    if (mountedRef.current) await load(card.id);
                     await onChanged();
                   }}
                 />
@@ -1258,7 +1145,7 @@ export function CardDrawer({
                         ref={checklistInputRef}
                         value={newCheck}
                         disabled={pending}
-                        maxLength={CHECKLIST_TEXT_MAX_LENGTH}
+                        maxLength={500}
                         onChange={e => {
                           setNewCheck(e.target.value);
                           if (checklistError) setChecklistError('');
@@ -1292,7 +1179,7 @@ export function CardDrawer({
                 {/* Compact Sub-cards & Outputs */}
                 <section className="clean-section compact-block">
                   <div className="section-row">
-                    <h3>子任务卡片 ({card.children.length})</h3>
+                    <h3>子任务 ({card.children.length})</h3>
                     {!addingChild && (
                       <button
                         type="button"
@@ -1344,7 +1231,7 @@ export function CardDrawer({
                           autoFocus
                           value={newChildTitle}
                           disabled={pending}
-                          maxLength={CARD_TITLE_MAX_LENGTH}
+                          maxLength={200}
                           onChange={e => {
                             setNewChildTitle(e.target.value);
                             if (childError) setChildError('');
@@ -1401,12 +1288,10 @@ export function CardDrawer({
 
                 <section className="clean-section compact-block">
                   <div className="section-row">
-                    <h3>产出与交付 ({card.outputs.length})</h3>
+                    <h3>产出 ({card.outputs.length})</h3>
                   </div>
                   {card.outputs.length === 0 ? (
-                    <p className="muted xs">
-                      Agent 通过 <code>slate output</code> 挂载的文件或分支将显示于此。
-                    </p>
+                    <p className="muted xs">Agent 生成的交付文件或分支会显示在这里。</p>
                   ) : (
                     <div className="outputs-list">
                       {card.outputs.map(out => (
@@ -1467,11 +1352,9 @@ export function CardDrawer({
                 ref={commentsRef}
                 projectId={card.projectId}
                 comments={comments}
-                participants={card.participants}
                 agents={agents}
                 projectAgents={projectAgents}
-                cardDefaultAgent={cardDefaultAgent}
-                defaultAgent={defaultAgent}
+                effectiveDefaultAgent={effectiveDefaultAgent}
                 pending={pending}
                 onSubmitComment={submitComment}
               />
@@ -1493,9 +1376,7 @@ export function CardDrawer({
         <ConfirmDialog
           open={confirmDeleteOpen && Boolean(card)}
           title="永久删除卡片"
-          description={
-            card ? `确定永久删除「${card.title}」吗？卡片正文、检查项、评论与审计记录将被移除且无法恢复。` : ''
-          }
+          description={card ? `删除后「${card.title}」及其评论、清单均无法恢复。` : ''}
           confirmLabel="永久删除卡片"
           tone="danger"
           pending={pending}

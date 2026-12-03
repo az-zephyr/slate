@@ -195,7 +195,7 @@ export function CreateCardModal({
     if (!project) return;
     const targetAgent = aiAgentId || defaultDraftAgentId;
     if (!targetAgent) {
-      setLocalError('当前没有在线的本机 CLI Agent，请先启动或切换至手动表单。');
+      setLocalError('暂无在线 Agent，可先启动 CLI 或切换为手动表单');
       return;
     }
     if (!promptText.trim()) {
@@ -409,7 +409,7 @@ export function CreateCardModal({
         {localError && <div className="banner danger">{localError}</div>}
         {mode === 'ai' && draftRun?.status === 'failed' && (
           <div className="banner danger">
-            <span>{draftRun.errorMessage || 'AI 整理草稿失败，请检查本机 CLI 状态后重试。'}</span>
+            <span>{draftRun.errorMessage || '生成失败，请检查 Agent 状态后重试'}</span>
           </div>
         )}
 
@@ -430,9 +430,7 @@ export function CreateCardModal({
                 {streamState.stage === 'streaming' && <span className="stream-cursor" aria-hidden="true" />}
               </p>
             ) : (
-              <p className="ai-hint">
-                {streamState?.activityText || draftRun.activityText || '正在分析上下文并生成结构化卡片与清单…'}
-              </p>
+              <p className="ai-hint">{streamState?.activityText || draftRun.activityText || '正在整理任务草稿…'}</p>
             )}
             <div className="modal-actions">
               <button type="button" className="btn ghost" onClick={() => void cancelAiRun()}>
@@ -449,7 +447,7 @@ export function CreateCardModal({
         {mode === 'ai' && !isRunning && !showDraftReview && (
           <div className="ai-stage">
             <label className="field">
-              <span>描述目标、想法，或直接粘贴截图 / 需求 / 报错日志</span>
+              <span>任务描述</span>
               <textarea
                 autoFocus
                 rows={4}
@@ -461,7 +459,7 @@ export function CreateCardModal({
                     void startAiDraft(aiPrompt, false);
                   }
                 }}
-                placeholder="例如：把登录过期弹窗统一成新风格，补齐 401 拦截与单测。支持直接 ⌘V 粘贴截图给 AI 看图建卡…"
+                placeholder="描述目标，或直接 ⌘V 粘贴截图 / 报错日志…"
               />
             </label>
 
@@ -519,9 +517,7 @@ export function CreateCardModal({
               )}
             </div>
 
-            <p className="ai-hint">
-              默认整理为 1 张带「任务文档 + 任务清单」的可编辑草稿，确认后才会写入看板（⌘Enter 生成）。
-            </p>
+            <p className="ai-hint">先生成可编辑草稿，确认后再写入看板（⌘↵）</p>
 
             <div className="modal-actions">
               <button type="button" className="btn ghost" onClick={onClose}>
@@ -552,7 +548,7 @@ export function CreateCardModal({
                   <input
                     value={clarifyAnswer}
                     onChange={e => setClarifyAnswer(e.target.value)}
-                    placeholder="可补充一句重新整理，或直接修改下方草稿创建…"
+                    placeholder="补充一句重新整理，或直接改下方草稿…"
                   />
                   <button
                     type="button"
@@ -763,9 +759,7 @@ export function CreateCardModal({
                     );
                   })}
                 </div>
-                <small className="field-hint">
-                  建卡后默认先入待办，不立即唤醒；点击「执行」或拖入「进行中」开始执行，卡内未 @ 时也由它默认接单。
-                </small>
+                <small className="field-hint">点「执行」或移入「进行中」时自动唤醒</small>
               </div>
             )}
 
@@ -793,9 +787,7 @@ export function CreateCardModal({
         {/* ===== AI Mode: Step 2 Multi-Card Draft Review (Opt-in Split) ===== */}
         {mode === 'ai' && showDraftReview && drafts.length > 1 && (
           <div className="ai-stage">
-            <p className="ai-hint">
-              已拆分为 {drafts.length} 张卡片草稿，可直接修改标题、取消勾选或指定卡片默认 Agent。
-            </p>
+            <p className="ai-hint">已拆分为 {drafts.length} 张草稿，可编辑或取消勾选</p>
             <div className="draft-list">
               {drafts.map((d, idx) => {
                 const dupCard = d.duplicateOfCardId ? cardsById.get(d.duplicateOfCardId) : undefined;
@@ -917,12 +909,12 @@ export function CreateCardModal({
               />
             </label>
             <label className="field">
-              <span>正文文档（可选，Markdown）</span>
+              <span>任务文档（可选）</span>
               <textarea
                 rows={4}
                 value={manualBody}
                 onChange={e => setManualBody(e.target.value)}
-                placeholder="补充背景、约束或验收要点，支持直接 ⌘V 粘贴截图…"
+                placeholder="补充背景或验收要点，支持 ⌘V 粘贴截图…"
               />
             </label>
             <AttachmentPicker
@@ -953,7 +945,7 @@ export function CreateCardModal({
               </div>
             </div>
             <label className="field">
-              <span>标签（逗号或空格分隔）</span>
+              <span>标签</span>
               <input value={manualTags} onChange={e => setManualTags(e.target.value)} placeholder="例如：前端 架构" />
             </label>
             {agents.length > 0 && (
@@ -982,9 +974,7 @@ export function CreateCardModal({
                     );
                   })}
                 </div>
-                <small className="field-hint">
-                  建卡后默认先入待办，不立即唤醒；点击「执行」或拖入「进行中」开始执行，卡内未 @ 时也由它默认接单。
-                </small>
+                <small className="field-hint">点「执行」或移入「进行中」时自动唤醒</small>
               </div>
             )}
             <div className="modal-actions">

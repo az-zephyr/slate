@@ -2,7 +2,6 @@ import {
   type ActorResponseStatus,
   type AgentInfo,
   type CardAttachment,
-  type CardDetail,
   type CardEvent,
   COMMENT_MAX_ATTACHMENTS,
   driverLabels,
@@ -62,7 +61,7 @@ function responseDotClass(status: ActorResponseStatus): string {
 
 function responseTooltip(status: ActorResponseStatus, summary?: string): string | undefined {
   if (summary) return summary;
-  if (status === 'no_write') return '本轮执行已结束，但未向卡片写入任何更新，可重新 @ 重试';
+  if (status === 'no_write') return '执行已结束但未写入更新，可重新 @ 重试';
   if (status === 'failed') return '本轮执行未正常完成';
   if (status === 'stopped') return '本轮执行已停止';
   return undefined;
@@ -79,11 +78,9 @@ interface CardCommentsSectionProps {
   ref?: Ref<CardCommentsHandle>;
   projectId: string;
   comments: CardEvent[];
-  participants: CardDetail['participants'];
   agents: AgentInfo[];
   projectAgents: AgentInfo[];
-  cardDefaultAgent: AgentInfo | null;
-  defaultAgent: AgentInfo | null;
+  effectiveDefaultAgent: AgentInfo | null;
   pending: boolean;
   onSubmitComment: (payload: {
     text: string;
@@ -103,11 +100,9 @@ export function CardCommentsSection({
   ref,
   projectId,
   comments,
-  participants,
   agents,
   projectAgents,
-  cardDefaultAgent,
-  defaultAgent,
+  effectiveDefaultAgent,
   pending,
   onSubmitComment,
 }: CardCommentsSectionProps) {
@@ -329,11 +324,9 @@ export function CardCommentsSection({
   const routing = getCommentRoutingHint({
     mentions,
     replyTo,
-    cardDefaultAgent,
-    defaultAgent,
-    participants,
+    effectiveDefaultAgent,
+    hasEnabledAgent: enabledProjectAgents.length > 0,
     projectId,
-    projectAgents,
     agentById,
   });
 
@@ -573,7 +566,7 @@ export function CardCommentsSection({
             value={commentText}
             onChange={e => handleComposerChange(e.target.value)}
             onKeyDown={handleComposerKeyDown}
-            placeholder="写下评论、⌘V 粘贴截图，或输入 @ 唤醒 Agent（⌘↵ 发表）"
+            placeholder="写下评论（⌘↵ 发送）"
             disabled={pending}
           />
         </div>
