@@ -91,7 +91,8 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   await expect(composer).toHaveValue('@Antigravity ');
   await composer.pressSequentially('再微调下间距');
   await drawer.getByRole('button', { name: '发表评论' }).click();
-  await expect(drawer.getByText('@Antigravity 再微调下间距')).toBeVisible();
+  await expect(drawer.locator('.issue-comment-card').getByText('@Antigravity 再微调下间距')).toBeVisible();
+  await expect(composer).toHaveValue('');
   await expect(drawer.getByText('Antigravity · 等待响应')).toBeVisible();
 
   // Human approves card via custom Select combobox (review -> done)
@@ -393,4 +394,145 @@ test('V2 kanban: card drawer preserves title/body drafts on save failure and gua
   const parentAfter = await (await request.get(`${API}/cards/${parentCard.id}`)).json();
   expect(parentAfter.status).toBe('doing');
   expect(parentAfter.priority).toBe('high');
+});
+
+test('V2 kanban: same-column drag skips status API, Escape clears search, retry prevents double-click, and disabled agent wake toast aligns', async ({
+  page,
+  request,
+}) => {
+  const pausedReg = await (
+    await request.post(`${API}/agents`, { data: { name: 'PausedBot', driver: 'codex' } })
+  ).json();
+  await request.patch(`${API}/agents/${pausedReg.agent.id}`, { data: { enabled: false } });
+
+  const projects = (await (await request.get(`${API}/projects`)).json()) as Array<{ id: string }>;
+  const projectId = projects[0]!.id;
+
+  const dragCard = await (
+    await request.post(`${API}/cards`, {
+      data: {
+        projectId,
+        title: '看板拖拽与搜索快捷键验证',
+        status: 'todo',
+        defaultAgentId: pausedReg.agent.id,
+      },
+    })
+  ).json();
+
+  const siblingCard = await (
+    await request.post(`${API}/cards`, {
+      data: {
+        projectId,
+        title: '另一张对照任务卡片',
+        status: 'todo',
+      },
+    })
+  ).json();
+
+  let statusPostCount = 0;
+  await page.route(`**/v1/cards/${dragCard.id}/status`, async route => {
+    if (route.request().method() === 'POST') {
+      statusPostCount += 1;
+    }
+    await route.continue();
+  });
+
+  await page.goto('/');
+  const todoColumn = page.locator('section.col-todo');
+  const doingColumn = page.locator('section.col-doing');
+  const targetCard = todoColumn.locator('.kanban-card', { hasText: dragCard.title });
+  const otherCard = todoColumn.locator('.kanban-card', { hasText: siblingCard.title });
+  await expect(targetCard).toBeVisible();
+  await expect(otherCard).toBeVisible();
+
+  // Disabled card default agent shows muted pill and non-wake start tooltip
+  await expect(targetCard.locator('.card-default-agent-pill')).toHaveAttribute(
+    'title',
+    '卡片默认 Agent：PausedBot（已暂停）',
+  );
+  await expect(targetCard.locator('.card-start-btn')).toHaveAttribute('title', '移入进行中开始执行');
+
+  // 1. Same-column drag-and-drop does not send a redundant POST /cards/:id/status
+  await targetCard.dragTo(todoColumn);
+  await page.waitForTimeout(150);
+  expect(statusPostCount).toBe(0);
+  await expect(targetCard).toBeVisible();
+
+  // 2. Cross-column drag sends exactly 1 status request and shows accurate non-wake toast
+  await targetCard.dragTo(doingColumn);
+  await expect(doingColumn.locator('.kanban-card', { hasText: dragCard.title })).toBeVisible();
+  expect(statusPostCount).toBe(1);
+  await expect(page.locator('.floating-toast')).toContainText('已移入进行中');
+  await expect(page.locator('.floating-toast')).not.toContainText('PausedBot');
+
+  // 3. Topbar search filters cards, first Escape clears immediately, second Escape blurs
+  const searchInput = page.getByLabel('搜索标题、正文或标签');
+  await searchInput.click();
+  await searchInput.fill('快捷键验证');
+  await expect(otherCard).not.toBeVisible();
+  await expect(doingColumn.locator('.kanban-card', { hasText: dragCard.title })).toBeVisible();
+
+  await searchInput.press('Escape');
+  await expect(searchInput).toHaveValue('');
+  await expect(searchInput).toBeFocused();
+  await expect(otherCard).toBeVisible();
+
+  await searchInput.press('Escape');
+  await expect(searchInput).not.toBeFocused();
+
+  // 4. Error banner retry shows loading state, prevents duplicate requests, and recovers cleanly
+  let failNextCardsQuery = true;
+  await page.route('**/v1/cards?*', async route => {
+    if (route.request().method() === 'GET' && failNextCardsQuery) {
+      failNextCardsQuery = false;
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: '模拟看板加载失败' }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await searchInput.fill('触发失败');
+  const errorBanner = page.locator('.banner.danger');
+  await expect(errorBanner).toContainText('模拟看板加载失败');
+
+  let retryProjectsCalls = 0;
+  let holdNextProjects = true;
+  let releaseRetry: (() => void) | null = null;
+  let retryStarted: (() => void) | null = null;
+  const retryStartedPromise = new Promise<void>(resolve => {
+    retryStarted = resolve;
+  });
+
+  await page.route('**/v1/projects', async route => {
+    if (route.request().method() === 'GET') {
+      retryProjectsCalls += 1;
+      if (holdNextProjects) {
+        holdNextProjects = false;
+        const response = await route.fetch();
+        retryStarted?.();
+        await new Promise<void>(resolve => {
+          releaseRetry = resolve;
+        });
+        await route.fulfill({ response });
+        return;
+      }
+    }
+    await route.continue();
+  });
+
+  const retryButton = errorBanner.getByRole('button', { name: /重试/ });
+  await retryButton.click();
+  await retryStartedPromise;
+  await expect(retryButton).toBeDisabled();
+  await expect(retryButton).toHaveText('重试中…');
+  await expect(retryButton).toHaveAttribute('aria-busy', 'true');
+  expect(retryProjectsCalls).toBe(1);
+
+  releaseRetry?.();
+  await expect(errorBanner).not.toBeVisible();
+  expect(retryProjectsCalls).toBe(1);
 });
