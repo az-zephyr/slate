@@ -5,6 +5,34 @@ export const CHECKLIST_TEXT_MAX_LENGTH = 500;
 export const CARD_MAX_TAGS = 20;
 export const TAG_MAX_LENGTH = 40;
 export const CARD_TITLE_MAX_LENGTH = 200;
+export const CARD_BODY_MAX_LENGTH = 50000;
+
+export type CardTitleSavePlan =
+  | { action: 'noop' }
+  | { action: 'save'; title: string }
+  | { action: 'error'; message: string };
+
+export function planCardTitleSave(draft: string, currentTitle: string): CardTitleSavePlan {
+  const title = draft.trim();
+  if (!title || title === currentTitle) return { action: 'noop' };
+  if (title.length > CARD_TITLE_MAX_LENGTH) {
+    return { action: 'error', message: `卡片标题最多 ${CARD_TITLE_MAX_LENGTH} 字` };
+  }
+  return { action: 'save', title };
+}
+
+export type CardBodySavePlan =
+  | { action: 'noop' }
+  | { action: 'save'; body: string }
+  | { action: 'error'; message: string };
+
+export function planCardBodySave(draft: string, currentBody: string): CardBodySavePlan {
+  if (draft === currentBody) return { action: 'noop' };
+  if (draft.trim().length > CARD_BODY_MAX_LENGTH) {
+    return { action: 'error', message: `任务正文最多 ${CARD_BODY_MAX_LENGTH} 字` };
+  }
+  return { action: 'save', body: draft };
+}
 
 export type TagValidationResult =
   | { ok: true; tag: string; nextTags: string[] }

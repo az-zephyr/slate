@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cardCreateSchema, cardUpdateSchema, checklistSchema } from '@slate/contracts';
 import {
+  CARD_BODY_MAX_LENGTH,
   CARD_MAX_TAGS,
   CARD_TITLE_MAX_LENGTH,
   CHECKLIST_MAX_ITEMS,
@@ -11,6 +12,8 @@ import {
   getCommentRoutingHint,
   getEffectiveDefaultAgent,
   isAgentEligibleForProject,
+  planCardBodySave,
+  planCardTitleSave,
   TAG_MAX_LENGTH,
   validateChildCardTitle,
   validateNewTag,
@@ -126,6 +129,44 @@ test('validateChildCardTitle trims input, enforces max length, and aligns with c
   const basePayload = { projectId: '00000000-0000-4000-8000-000000000001' };
   assert.equal(cardCreateSchema.safeParse({ ...basePayload, title: maxTitle }).success, true);
   assert.equal(cardCreateSchema.safeParse({ ...basePayload, title: `${maxTitle}a` }).success, false);
+});
+
+test('planCardTitleSave handles empty, unchanged, valid, and max-length drafts aligned with cardUpdateSchema', () => {
+  assert.deepEqual(planCardTitleSave('   ', '原标题'), { action: 'noop' });
+  assert.deepEqual(planCardTitleSave('  原标题  ', '原标题'), { action: 'noop' });
+  assert.deepEqual(planCardTitleSave('  新标题  ', '原标题'), { action: 'save', title: '新标题' });
+
+  const maxTitle = '标'.repeat(CARD_TITLE_MAX_LENGTH);
+  assert.deepEqual(planCardTitleSave(maxTitle, '原标题'), { action: 'save', title: maxTitle });
+  assert.equal(cardUpdateSchema.safeParse({ title: maxTitle }).success, true);
+
+  const tooLong = '标'.repeat(CARD_TITLE_MAX_LENGTH + 1);
+  const overflow = planCardTitleSave(tooLong, '原标题');
+  assert.equal(overflow.action, 'error');
+  if (overflow.action === 'error') {
+    assert.match(overflow.message, new RegExp(`${CARD_TITLE_MAX_LENGTH}`));
+  }
+  assert.equal(cardUpdateSchema.safeParse({ title: tooLong }).success, false);
+});
+
+test('planCardBodySave handles unchanged, valid, and max-length drafts aligned with cardUpdateSchema', () => {
+  assert.deepEqual(planCardBodySave('现有正文', '现有正文'), { action: 'noop' });
+  assert.deepEqual(planCardBodySave('## 新正文\n- 要点', '现有正文'), {
+    action: 'save',
+    body: '## 新正文\n- 要点',
+  });
+
+  const maxBody = '正'.repeat(CARD_BODY_MAX_LENGTH);
+  assert.deepEqual(planCardBodySave(maxBody, ''), { action: 'save', body: maxBody });
+  assert.equal(cardUpdateSchema.safeParse({ body: maxBody }).success, true);
+
+  const tooLong = '正'.repeat(CARD_BODY_MAX_LENGTH + 1);
+  const overflow = planCardBodySave(tooLong, '');
+  assert.equal(overflow.action, 'error');
+  if (overflow.action === 'error') {
+    assert.match(overflow.message, new RegExp(`${CARD_BODY_MAX_LENGTH}`));
+  }
+  assert.equal(cardUpdateSchema.safeParse({ body: tooLong }).success, false);
 });
 
 function makeAgent(overrides = {}) {

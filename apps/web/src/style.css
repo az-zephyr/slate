@@ -2328,6 +2328,14 @@ select {
   gap: 16px;
 }
 
+.card-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.card-title-block > .text-link {
+  align-self: flex-start;
+}
 .editable-title {
   margin: 0;
   font-size: 21px;
@@ -2349,6 +2357,13 @@ select {
   border: 1.5px solid var(--accent);
   border-radius: var(--radius-sm);
   outline: none;
+}
+.title-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.title-input[readonly] {
+  opacity: 0.72;
+  cursor: progress;
 }
 
 .tags-section {
@@ -2580,6 +2595,11 @@ select {
   line-height: 1.65;
   color: var(--ink);
 }
+.body-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .body-editor textarea {
   width: 100%;
   border: 1.5px solid var(--accent);
@@ -2589,6 +2609,13 @@ select {
   resize: vertical;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
+}
+.body-editor textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.body-editor textarea[readonly] {
+  opacity: 0.72;
+  cursor: progress;
 }
 
 .checklist-items {

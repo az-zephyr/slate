@@ -45,6 +45,8 @@ import {
   CHECKLIST_TEXT_MAX_LENGTH,
   createChecklistItemId,
   getEffectiveDefaultAgent,
+  planCardBodySave,
+  planCardTitleSave,
   TAG_MAX_LENGTH,
   validateChildCardTitle,
   validateNewTag,
@@ -92,8 +94,12 @@ export function CardDrawer({
   // Inline editing states
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
+  const [titleError, setTitleError] = useState('');
+  const [savingTitle, setSavingTitle] = useState(false);
   const [editingBody, setEditingBody] = useState(false);
   const [bodyDraft, setBodyDraft] = useState('');
+  const [bodyError, setBodyError] = useState('');
+  const [savingBody, setSavingBody] = useState(false);
   const [newTag, setNewTag] = useState('');
   const [tagError, setTagError] = useState('');
   const [addingTag, setAddingTag] = useState(false);
@@ -112,31 +118,53 @@ export function CardDrawer({
   const commentsRef = useRef<CardCommentsHandle>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const checklistInputRef = useRef<HTMLInputElement>(null);
+  const cardSessionSeqRef = useRef(0);
+  const activeCardIdRef = useRef<string | null>(cardId);
+  activeCardIdRef.current = cardId;
+  const pendingCountRef = useRef(0);
   const loadSeqRef = useRef(0);
   const previewSeqRef = useRef(0);
   const latestRefreshTickRef = useRef(refreshTick);
   latestRefreshTickRef.current = refreshTick;
   const lastRefreshTickRef = useRef(refreshTick);
   const skipTitleBlurRef = useRef(false);
+  const savingTitleRef = useRef(false);
+  const savingBodyRef = useRef(false);
 
   const load = useCallback(async (id: string, showLoader = false) => {
     const seq = ++loadSeqRef.current;
+    const session = cardSessionSeqRef.current;
     if (showLoader) {
       setLoading(true);
       setError('');
     }
     try {
       const detail = await api<CardDetail>(`/cards/${id}`);
-      if (seq !== loadSeqRef.current) return;
+      if (seq !== loadSeqRef.current || session !== cardSessionSeqRef.current) return;
       setCard(detail);
       setError('');
     } catch (err) {
-      if (seq !== loadSeqRef.current) return;
+      if (seq !== loadSeqRef.current || session !== cardSessionSeqRef.current) return;
       setError(err instanceof Error ? err.message : '加载卡片失败');
     } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
+      if (seq === loadSeqRef.current && session === cardSessionSeqRef.current) setLoading(false);
     }
   }, []);
+
+  function beginCardMutation() {
+    const session = cardSessionSeqRef.current;
+    pendingCountRef.current += 1;
+    setPending(true);
+    return {
+      session,
+      isCurrent: () => cardSessionSeqRef.current === session,
+      finish: () => {
+        if (cardSessionSeqRef.current !== session) return;
+        pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
+        setPending(pendingCountRef.current > 0);
+      },
+    };
+  }
 
   async function runCardMutation(
     action: (targetCardId: string) => Promise<void>,
@@ -145,61 +173,69 @@ export function CardDrawer({
   ): Promise<boolean> {
     if (!card) return false;
     const targetCardId = card.id;
-    setPending(true);
+    const mutation = beginCardMutation();
     if (!options?.onError) setError('');
     try {
       await action(targetCardId);
-      await load(targetCardId);
+      if (mutation.isCurrent()) {
+        await load(targetCardId);
+      }
       await onChanged();
-      return true;
+      return mutation.isCurrent();
     } catch (err) {
-      const message = err instanceof Error ? err.message : fallbackMessage;
-      if (options?.onError) options.onError(message);
-      else setError(message);
+      if (mutation.isCurrent()) {
+        const message = err instanceof Error ? err.message : fallbackMessage;
+        if (options?.onError) options.onError(message);
+        else setError(message);
+      }
       return false;
     } finally {
-      setPending(false);
+      mutation.finish();
     }
   }
 
   useEffect(() => {
-    lastRefreshTickRef.current = latestRefreshTickRef.current;
-    if (!cardId) {
-      loadSeqRef.current += 1;
-      previewSeqRef.current += 1;
-      setCard(null);
-      setLoading(false);
-      setError('');
-      setNewTag('');
-      setTagError('');
-      setAddingTag(false);
-      setNewCheck('');
-      setChecklistError('');
-      setAddingCheck(false);
-      setNewChildTitle('');
-      setChildError('');
-      setAddingChild(false);
-      setSubmittingChild(false);
-      return;
-    }
+    cardSessionSeqRef.current += 1;
     previewSeqRef.current += 1;
+    pendingCountRef.current = 0;
     skipTitleBlurRef.current = false;
-    setCard(prev => (prev?.id === cardId ? prev : null));
+    savingTitleRef.current = false;
+    savingBodyRef.current = false;
+    lastRefreshTickRef.current = latestRefreshTickRef.current;
+    setPending(false);
     setEditingTitle(false);
+    setTitleError('');
+    setSavingTitle(false);
     setEditingBody(false);
+    setBodyError('');
+    setSavingBody(false);
     setNewTag('');
     setTagError('');
     setAddingTag(false);
     setNewCheck('');
     setChecklistError('');
     setAddingCheck(false);
-    setAddingChild(false);
-    setSubmittingChild(false);
     setNewChildTitle('');
     setChildError('');
+    setAddingChild(false);
+    setSubmittingChild(false);
     setPreview(null);
     setAuditOpen(false);
-    void load(cardId, true);
+    setConfirmDeleteOpen(false);
+    if (!cardId) {
+      loadSeqRef.current += 1;
+      setCard(null);
+      setLoading(false);
+      setError('');
+    } else {
+      setCard(prev => (prev?.id === cardId ? prev : null));
+      void load(cardId, true);
+    }
+    return () => {
+      cardSessionSeqRef.current += 1;
+      loadSeqRef.current += 1;
+      previewSeqRef.current += 1;
+    };
   }, [cardId, load]);
 
   useEffect(() => {
@@ -229,12 +265,18 @@ export function CardDrawer({
         return;
       }
       if (editingTitle) {
-        skipTitleBlurRef.current = true;
-        setEditingTitle(false);
+        if (!savingTitle) {
+          skipTitleBlurRef.current = true;
+          setTitleError('');
+          setEditingTitle(false);
+        }
         return;
       }
       if (editingBody) {
-        setEditingBody(false);
+        if (!savingBody) {
+          setBodyError('');
+          setEditingBody(false);
+        }
         return;
       }
       if (addingChild) {
@@ -249,7 +291,18 @@ export function CardDrawer({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cardId, auditOpen, preview, editingTitle, editingBody, addingChild, submittingChild, onClose]);
+  }, [
+    cardId,
+    auditOpen,
+    preview,
+    editingTitle,
+    savingTitle,
+    editingBody,
+    savingBody,
+    addingChild,
+    submittingChild,
+    onClose,
+  ]);
 
   const projectAgents = useMemo(
     () => agents.filter(a => !card || !a.projectId || a.projectId === card.projectId),
@@ -295,20 +348,25 @@ export function CardDrawer({
   ): Promise<boolean> {
     if (!card) return false;
     const targetCardId = card.id;
-    setPending(true);
+    const mutation = beginCardMutation();
     if (!options?.onError) setError('');
     try {
       const next = await api<CardDetail>(`/cards/${targetCardId}`, { method: 'PATCH', body: JSON.stringify(body) });
-      setCard(next);
+      if (mutation.isCurrent()) {
+        loadSeqRef.current += 1;
+        setCard(next);
+      }
       await onChanged();
-      return true;
+      return mutation.isCurrent();
     } catch (err) {
-      const message = err instanceof Error ? err.message : '更新卡片失败';
-      if (options?.onError) options.onError(message);
-      else setError(message);
+      if (mutation.isCurrent()) {
+        const message = err instanceof Error ? err.message : '更新卡片失败';
+        if (options?.onError) options.onError(message);
+        else setError(message);
+      }
       return false;
     } finally {
-      setPending(false);
+      mutation.finish();
     }
   }
 
@@ -353,18 +411,66 @@ export function CardDrawer({
   }
 
   async function saveTitle() {
-    if (!card) return;
-    const trimmed = titleDraft.trim();
-    setEditingTitle(false);
-    if (!trimmed || trimmed === card.title) return;
-    await patchCard({ title: trimmed });
+    if (!card || pending || savingTitleRef.current) return;
+    const plan = planCardTitleSave(titleDraft, card.title);
+    if (plan.action === 'noop') {
+      setTitleError('');
+      setEditingTitle(false);
+      return;
+    }
+    if (plan.action === 'error') {
+      setTitleError(plan.message);
+      return;
+    }
+    const session = cardSessionSeqRef.current;
+    savingTitleRef.current = true;
+    setSavingTitle(true);
+    setTitleError('');
+    try {
+      const ok = await patchCard(
+        { title: plan.title },
+        { onError: message => setTitleError(message || '更新标题失败') },
+      );
+      if (ok && cardSessionSeqRef.current === session) {
+        setTitleError('');
+        setEditingTitle(false);
+      }
+    } finally {
+      if (cardSessionSeqRef.current === session) {
+        savingTitleRef.current = false;
+        setSavingTitle(false);
+      }
+    }
   }
 
   async function saveBody() {
-    if (!card) return;
-    setEditingBody(false);
-    if (bodyDraft === card.body) return;
-    await patchCard({ body: bodyDraft });
+    if (!card || pending || savingBodyRef.current) return;
+    const plan = planCardBodySave(bodyDraft, card.body);
+    if (plan.action === 'noop') {
+      setBodyError('');
+      setEditingBody(false);
+      return;
+    }
+    if (plan.action === 'error') {
+      setBodyError(plan.message);
+      return;
+    }
+    const session = cardSessionSeqRef.current;
+    savingBodyRef.current = true;
+    setSavingBody(true);
+    setBodyError('');
+    try {
+      const ok = await patchCard({ body: plan.body }, { onError: message => setBodyError(message || '保存正文失败') });
+      if (ok && cardSessionSeqRef.current === session) {
+        setBodyError('');
+        setEditingBody(false);
+      }
+    } finally {
+      if (cardSessionSeqRef.current === session) {
+        savingBodyRef.current = false;
+        setSavingBody(false);
+      }
+    }
   }
 
   async function addTag(e: FormEvent) {
@@ -375,6 +481,7 @@ export function CardDrawer({
       if (validation.message) setTagError(validation.message);
       return;
     }
+    const session = cardSessionSeqRef.current;
     setTagError('');
     setAddingTag(true);
     try {
@@ -382,12 +489,14 @@ export function CardDrawer({
         { tags: validation.nextTags },
         { onError: message => setTagError(message || '添加标签失败') },
       );
-      if (ok) {
+      if (ok && cardSessionSeqRef.current === session) {
         setNewTag('');
-        requestAnimationFrame(() => tagInputRef.current?.focus());
+        requestAnimationFrame(() => {
+          if (cardSessionSeqRef.current === session) tagInputRef.current?.focus();
+        });
       }
     } finally {
-      setAddingTag(false);
+      if (cardSessionSeqRef.current === session) setAddingTag(false);
     }
   }
 
@@ -413,6 +522,7 @@ export function CardDrawer({
       setChecklistError(`清单项内容最多 ${CHECKLIST_TEXT_MAX_LENGTH} 字`);
       return;
     }
+    const session = cardSessionSeqRef.current;
     setChecklistError('');
     setAddingCheck(true);
     const id = createChecklistItemId(card.checklist.map(item => item.id));
@@ -422,12 +532,14 @@ export function CardDrawer({
         { checklist: next },
         { onError: message => setChecklistError(message || '添加清单项失败') },
       );
-      if (ok) {
+      if (ok && cardSessionSeqRef.current === session) {
         setNewCheck('');
-        requestAnimationFrame(() => checklistInputRef.current?.focus());
+        requestAnimationFrame(() => {
+          if (cardSessionSeqRef.current === session) checklistInputRef.current?.focus();
+        });
       }
     } finally {
-      setAddingCheck(false);
+      if (cardSessionSeqRef.current === session) setAddingCheck(false);
     }
   }
 
@@ -456,37 +568,41 @@ export function CardDrawer({
       return;
     }
     const projectId = card.projectId;
+    const session = cardSessionSeqRef.current;
     setChildError('');
     setSubmittingChild(true);
     try {
-      await runCardMutation(
+      const ok = await runCardMutation(
         async id => {
           await api('/cards', {
             method: 'POST',
             body: JSON.stringify({ projectId, parentId: id, title: validation.title }),
           });
-          setNewChildTitle('');
-          setChildError('');
-          setAddingChild(false);
         },
         '创建子任务失败',
         { onError: message => setChildError(message || '创建子任务失败') },
       );
+      if (ok && cardSessionSeqRef.current === session) {
+        setNewChildTitle('');
+        setChildError('');
+        setAddingChild(false);
+      }
     } finally {
-      setSubmittingChild(false);
+      if (cardSessionSeqRef.current === session) setSubmittingChild(false);
     }
   }
 
   async function openPreview(output: CardOutput) {
     if (!card || !output.path) return;
     const seq = ++previewSeqRef.current;
+    const session = cardSessionSeqRef.current;
     setError('');
     try {
       const data = await api<OutputPreview>(`/cards/${card.id}/outputs/${output.id}/preview`);
-      if (seq !== previewSeqRef.current) return;
+      if (seq !== previewSeqRef.current || session !== cardSessionSeqRef.current) return;
       setPreview(data);
     } catch (err) {
-      if (seq !== previewSeqRef.current) return;
+      if (seq !== previewSeqRef.current || session !== cardSessionSeqRef.current) return;
       setError(err instanceof Error ? err.message : '无法预览文件');
     }
   }
@@ -501,16 +617,20 @@ export function CardDrawer({
 
   async function toggleArchive() {
     if (!card) return;
-    setPending(true);
+    const targetCardId = card.id;
+    const archived = !card.archivedAt;
+    const mutation = beginCardMutation();
     setError('');
     try {
-      await api(`/cards/${card.id}/archive`, { method: 'POST', body: JSON.stringify({ archived: !card.archivedAt }) });
+      await api(`/cards/${targetCardId}/archive`, { method: 'POST', body: JSON.stringify({ archived }) });
       await onChanged();
-      onClose();
+      if (mutation.isCurrent()) onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '归档操作失败');
+      if (mutation.isCurrent()) {
+        setError(err instanceof Error ? err.message : '归档操作失败');
+      }
     } finally {
-      setPending(false);
+      mutation.finish();
     }
   }
 
@@ -521,18 +641,21 @@ export function CardDrawer({
 
   async function confirmDelete() {
     if (!card) return;
-    setPending(true);
+    const targetCardId = card.id;
+    const mutation = beginCardMutation();
     setError('');
     try {
-      await api(`/cards/${card.id}`, { method: 'DELETE' });
-      setConfirmDeleteOpen(false);
+      await api(`/cards/${targetCardId}`, { method: 'DELETE' });
+      if (mutation.isCurrent()) setConfirmDeleteOpen(false);
       await onChanged();
-      onClose();
+      if (mutation.isCurrent()) onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '删除卡片失败');
-      setConfirmDeleteOpen(false);
+      if (mutation.isCurrent()) {
+        setError(err instanceof Error ? err.message : '删除卡片失败');
+        setConfirmDeleteOpen(false);
+      }
     } finally {
-      setPending(false);
+      mutation.finish();
     }
   }
 
@@ -723,37 +846,58 @@ export function CardDrawer({
                     </button>
                   )}
                   {editingTitle ? (
-                    <input
-                      className="title-input"
-                      value={titleDraft}
-                      autoFocus
-                      onChange={e => setTitleDraft(e.target.value)}
-                      onBlur={() => {
-                        if (skipTitleBlurRef.current) {
-                          skipTitleBlurRef.current = false;
-                          return;
-                        }
-                        void saveTitle();
-                      }}
-                      onKeyDown={e => {
-                        if (e.nativeEvent.isComposing) return;
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
+                    <>
+                      <input
+                        className="title-input"
+                        value={titleDraft}
+                        maxLength={CARD_TITLE_MAX_LENGTH}
+                        readOnly={savingTitle}
+                        autoFocus
+                        aria-label="卡片标题"
+                        aria-busy={savingTitle}
+                        aria-invalid={Boolean(titleError)}
+                        aria-describedby={titleError ? 'title-inline-error' : undefined}
+                        onChange={e => {
+                          setTitleDraft(e.target.value);
+                          if (titleError) setTitleError('');
+                        }}
+                        onBlur={() => {
+                          if (skipTitleBlurRef.current) {
+                            skipTitleBlurRef.current = false;
+                            return;
+                          }
+                          if (titleError) return;
                           void saveTitle();
-                        } else if (e.key === 'Escape') {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          skipTitleBlurRef.current = true;
-                          setEditingTitle(false);
-                        }
-                      }}
-                    />
+                        }}
+                        onKeyDown={e => {
+                          if (e.nativeEvent.isComposing) return;
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void saveTitle();
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!savingTitle) {
+                              skipTitleBlurRef.current = true;
+                              setTitleError('');
+                              setEditingTitle(false);
+                            }
+                          }
+                        }}
+                      />
+                      {titleError && (
+                        <div id="title-inline-error" className="inline-add-error" role="alert">
+                          {titleError}
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <h2
                       className="editable-title"
                       onClick={() => {
                         skipTitleBlurRef.current = false;
                         setTitleDraft(card.title);
+                        setTitleError('');
                         setEditingTitle(true);
                       }}
                     >
@@ -954,6 +1098,7 @@ export function CardDrawer({
                         data-tooltip="编辑 Markdown 正文"
                         onClick={() => {
                           setBodyDraft(card.body);
+                          setBodyError('');
                           setEditingBody(true);
                         }}
                       >
@@ -966,33 +1111,57 @@ export function CardDrawer({
                       <textarea
                         rows={8}
                         value={bodyDraft}
+                        readOnly={savingBody}
                         autoFocus
-                        onChange={e => setBodyDraft(e.target.value)}
+                        aria-label="任务正文"
+                        aria-busy={savingBody}
+                        aria-invalid={Boolean(bodyError)}
+                        aria-describedby={bodyError ? 'body-inline-error' : undefined}
+                        onChange={e => {
+                          setBodyDraft(e.target.value);
+                          if (bodyError) setBodyError('');
+                        }}
                         onKeyDown={e => {
                           if (e.nativeEvent.isComposing) return;
                           if (e.key === 'Escape') {
                             e.preventDefault();
                             e.stopPropagation();
-                            setEditingBody(false);
+                            if (!savingBody) {
+                              setBodyError('');
+                              setEditingBody(false);
+                            }
                           } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                             e.preventDefault();
-                            if (!pending) void saveBody();
+                            if (!pending && !savingBody) void saveBody();
                           }
                         }}
                         placeholder="在这里写需求背景、方案设计、验收标准（支持 Markdown，⌘+Enter 保存 / Esc 取消）…"
                       />
+                      {bodyError && (
+                        <div id="body-inline-error" className="inline-add-error" role="alert">
+                          {bodyError}
+                        </div>
+                      )}
                       <div className="form-actions">
-                        <button type="button" className="btn ghost small" onClick={() => setEditingBody(false)}>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          disabled={savingBody}
+                          onClick={() => {
+                            setBodyError('');
+                            setEditingBody(false);
+                          }}
+                        >
                           取消
                         </button>
                         <button
                           type="button"
                           className="btn primary small has-tooltip tooltip-right"
                           data-tooltip="保存正文 (⌘+Enter)"
-                          disabled={pending}
+                          disabled={pending || savingBody}
                           onClick={() => void saveBody()}
                         >
-                          <Check size={14} /> 保存正文
+                          <Check size={14} /> {savingBody ? '保存中…' : '保存正文'}
                         </button>
                       </div>
                     </div>
@@ -1002,6 +1171,7 @@ export function CardDrawer({
                       onClick={() => {
                         if (window.getSelection()?.toString()) return;
                         setBodyDraft(card.body);
+                        setBodyError('');
                         setEditingBody(true);
                       }}
                     >
@@ -1023,7 +1193,9 @@ export function CardDrawer({
                   attachments={card.attachments}
                   pending={pending}
                   onChanged={async () => {
-                    await load(card.id);
+                    if (activeCardIdRef.current === card.id) {
+                      await load(card.id);
+                    }
                     await onChanged();
                   }}
                 />

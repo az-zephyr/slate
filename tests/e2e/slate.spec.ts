@@ -233,3 +233,164 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   expect(claudeParticipant?.state).toBe('paused');
   expect(claudeParticipant?.processing).toBe(false);
 });
+
+test('V2 kanban: card drawer preserves title/body drafts on save failure and guards card-switch races', async ({
+  page,
+  request,
+}) => {
+  const projects = (await (await request.get(`${API}/projects`)).json()) as Array<{ id: string }>;
+  const projectId = projects[0]!.id;
+
+  const parentCard = await (
+    await request.post(`${API}/cards`, {
+      data: {
+        projectId,
+        title: '草稿保护父卡片',
+        body: '初始父卡片正文',
+        status: 'todo',
+      },
+    })
+  ).json();
+
+  const childCard = await (
+    await request.post(`${API}/cards`, {
+      data: {
+        projectId,
+        parentId: parentCard.id,
+        title: '切换目标子卡片',
+        body: '子卡片独立正文',
+        status: 'review',
+      },
+    })
+  ).json();
+
+  let failNextPatch = false;
+  let releaseDelayedPatch: (() => void) | null = null;
+  let delayedPatchStarted: (() => void) | null = null;
+  let delayNextPatch = false;
+
+  await page.route(`**/v1/cards/${parentCard.id}`, async route => {
+    if (route.request().method() !== 'PATCH') {
+      await route.continue();
+      return;
+    }
+    if (failNextPatch) {
+      failNextPatch = false;
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: '模拟保存失败' }),
+      });
+      return;
+    }
+    if (delayNextPatch) {
+      delayNextPatch = false;
+      const response = await route.fetch();
+      delayedPatchStarted?.();
+      await new Promise<void>(resolve => {
+        releaseDelayedPatch = resolve;
+      });
+      await route.fulfill({ response });
+      return;
+    }
+    await route.continue();
+  });
+
+  let releaseDelayedStatus: (() => void) | null = null;
+  let delayedStatusStarted: (() => void) | null = null;
+  let delayNextStatus = false;
+
+  await page.route(`**/v1/cards/${parentCard.id}/status`, async route => {
+    if (route.request().method() !== 'POST' || !delayNextStatus) {
+      await route.continue();
+      return;
+    }
+    delayNextStatus = false;
+    const response = await route.fetch();
+    delayedStatusStarted?.();
+    await new Promise<void>(resolve => {
+      releaseDelayedStatus = resolve;
+    });
+    await route.fulfill({ response });
+  });
+
+  await page.goto(`/#card=${parentCard.id}`);
+  const drawer = page.getByRole('dialog', { name: '任务卡片详情' });
+  await expect(drawer.getByRole('heading', { name: '草稿保护父卡片' })).toBeVisible();
+
+  // 1. Title save failure keeps edit input open and preserves draft until retry succeeds
+  failNextPatch = true;
+  await drawer.getByRole('heading', { name: '草稿保护父卡片' }).click();
+  const titleInput = drawer.getByRole('textbox', { name: '卡片标题' });
+  await titleInput.fill('草稿保护父卡片（新标题）');
+  await titleInput.press('Enter');
+
+  await expect(titleInput).toBeVisible();
+  await expect(titleInput).toHaveValue('草稿保护父卡片（新标题）');
+  await expect(drawer.getByRole('alert')).toContainText('模拟保存失败');
+
+  await titleInput.press('Enter');
+  await expect(titleInput).not.toBeVisible();
+  await expect(drawer.getByRole('heading', { name: '草稿保护父卡片（新标题）' })).toBeVisible();
+
+  // 2. Body save failure keeps textarea open and preserves draft until retry succeeds
+  failNextPatch = true;
+  await drawer.getByRole('button', { name: '编辑', exact: true }).click();
+  const bodyTextarea = drawer.getByRole('textbox', { name: '任务正文' });
+  await bodyTextarea.fill('不能丢失的长篇需求草稿');
+  await drawer.getByRole('button', { name: '保存正文' }).click();
+
+  await expect(bodyTextarea).toBeVisible();
+  await expect(bodyTextarea).toHaveValue('不能丢失的长篇需求草稿');
+  await expect(drawer.getByRole('alert')).toContainText('模拟保存失败');
+
+  await drawer.getByRole('button', { name: '保存正文' }).click();
+  await expect(bodyTextarea).not.toBeVisible();
+  await expect(drawer.getByText('不能丢失的长篇需求草稿')).toBeVisible();
+
+  // 3. Delayed PATCH on parent card does not overwrite child card after switching mid-flight
+  const patchStartedPromise = new Promise<void>(resolve => {
+    delayedPatchStarted = resolve;
+  });
+  delayNextPatch = true;
+  await drawer.getByRole('combobox', { name: '优先级' }).click();
+  await page.getByRole('listbox', { name: '优先级' }).getByRole('option', { name: '高优先' }).click();
+  await patchStartedPromise;
+
+  await drawer.getByRole('button', { name: /切换目标子卡片/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#card=${childCard.id}$`));
+  await expect(drawer.getByRole('heading', { name: '切换目标子卡片' })).toBeVisible();
+  await expect(drawer.getByText('子卡片独立正文')).toBeVisible();
+
+  releaseDelayedPatch?.();
+  await page.waitForTimeout(150);
+  await expect(drawer.getByRole('heading', { name: '切换目标子卡片' })).toBeVisible();
+  await expect(drawer.getByText('子卡片独立正文')).toBeVisible();
+  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('待验收');
+
+  // 4. Delayed runCardMutation (status change) on parent card does not overwrite child card after switching
+  await drawer.getByRole('button', { name: '← 返回父卡片' }).click();
+  await expect(drawer.getByRole('heading', { name: '草稿保护父卡片（新标题）' })).toBeVisible();
+  await expect(drawer.getByRole('combobox', { name: '优先级' })).toContainText('高优先');
+
+  const statusStartedPromise = new Promise<void>(resolve => {
+    delayedStatusStarted = resolve;
+  });
+  delayNextStatus = true;
+  await drawer.getByRole('button', { name: '执行', exact: true }).click();
+  await statusStartedPromise;
+
+  await drawer.getByRole('button', { name: /切换目标子卡片/ }).click();
+  await expect(drawer.getByRole('heading', { name: '切换目标子卡片' })).toBeVisible();
+
+  releaseDelayedStatus?.();
+  await page.waitForTimeout(150);
+  await expect(drawer.getByRole('heading', { name: '切换目标子卡片' })).toBeVisible();
+  await expect(drawer.getByText('子卡片独立正文')).toBeVisible();
+  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('待验收');
+
+  // Verify the parent card's status mutation still persisted cleanly on the server
+  const parentAfter = await (await request.get(`${API}/cards/${parentCard.id}`)).json();
+  expect(parentAfter.status).toBe('doing');
+  expect(parentAfter.priority).toBe('high');
+});
