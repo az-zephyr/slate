@@ -2301,6 +2301,10 @@ select {
   font-size: 12px;
   color: var(--ink-muted);
 }
+.composer-route-hint.is-warning {
+  color: var(--danger);
+  font-weight: 600;
+}
 
 .drawer-header-title,
 .drawer-header-meta,
@@ -2847,6 +2851,10 @@ select {
   cursor: pointer;
   color: inherit;
   padding: 0;
+}
+.mention-chip.is-disabled {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .resp-pill {
   font-size: 11px;

@@ -44,6 +44,7 @@ import {
   CHECKLIST_MAX_ITEMS,
   CHECKLIST_TEXT_MAX_LENGTH,
   createChecklistItemId,
+  getEffectiveDefaultAgent,
   TAG_MAX_LENGTH,
   validateChildCardTitle,
   validateNewTag,
@@ -255,6 +256,8 @@ export function CardDrawer({
     [agents, card],
   );
 
+  const enabledProjectAgents = useMemo(() => projectAgents.filter(a => a.enabled), [projectAgents]);
+
   const defaultAgent = useMemo(
     () => (project?.defaultAgentId ? (agents.find(a => a.id === project.defaultAgentId) ?? null) : null),
     [project?.defaultAgentId, agents],
@@ -265,7 +268,13 @@ export function CardDrawer({
     [card?.defaultAgentId, agents],
   );
 
-  const effectiveDefaultAgent = cardDefaultAgent ?? defaultAgent;
+  const selectableDefaultAgents = useMemo(() => {
+    if (!cardDefaultAgent || cardDefaultAgent.enabled) return enabledProjectAgents;
+    if (enabledProjectAgents.some(a => a.id === cardDefaultAgent.id)) return enabledProjectAgents;
+    return [...enabledProjectAgents, cardDefaultAgent];
+  }, [enabledProjectAgents, cardDefaultAgent]);
+
+  const effectiveDefaultAgent = card ? getEffectiveDefaultAgent(cardDefaultAgent, defaultAgent, card.projectId) : null;
 
   const { comments, auditEvents } = useMemo(() => {
     const commentList: CardEvent[] = [];
@@ -576,7 +585,7 @@ export function CardDrawer({
                     dotColor: PRIORITY_DOTS[p],
                   }))}
                 />
-                {projectAgents.length > 0 && (
+                {(selectableDefaultAgents.length > 0 || Boolean(card.defaultAgentId)) && (
                   <Select
                     aria-label="卡片默认 Agent"
                     className="meta-select"
@@ -586,12 +595,16 @@ export function CardDrawer({
                     options={[
                       {
                         value: '',
-                        label: defaultAgent ? `默认：${defaultAgent.name}（跟随项目）` : '默认：跟随项目',
+                        label: defaultAgent
+                          ? defaultAgent.enabled
+                            ? `默认：${defaultAgent.name}（跟随项目）`
+                            : `默认：${defaultAgent.name}（跟随项目·已暂停）`
+                          : '默认：跟随项目',
                       },
-                      ...projectAgents.map(a => ({
+                      ...selectableDefaultAgents.map(a => ({
                         value: a.id,
-                        label: `默认：${a.name}`,
-                        dotColor: a.online ? '#06d6a0' : '#eab308',
+                        label: a.enabled ? `默认：${a.name}` : `默认：${a.name}（已暂停）`,
+                        dotColor: !a.enabled ? '#a8b0c4' : a.online ? '#06d6a0' : '#eab308',
                       })),
                     ]}
                   />
@@ -821,10 +834,10 @@ export function CardDrawer({
                     )}
                   </div>
 
-                  {projectAgents.length > 0 && (
+                  {enabledProjectAgents.length > 0 && (
                     <div className="collab-strip">
                       <span className="muted xs">指派 / 唤起：</span>
-                      {projectAgents.map(a => (
+                      {enabledProjectAgents.map(a => (
                         <button
                           key={a.id}
                           type="button"
@@ -842,6 +855,8 @@ export function CardDrawer({
                 {/* Pinned Human Decision Cards */}
                 <CardDecisionsSection
                   key={`decisions-${card.id}`}
+                  projectId={card.projectId}
+                  agents={agents}
                   decisions={card.decisions}
                   pending={pending}
                   onResolve={resolveDecision}

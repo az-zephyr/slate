@@ -1,8 +1,10 @@
-import { type CardDecision, driverLabels } from '@slate/contracts';
+import { type AgentInfo, type CardDecision, driverLabels } from '@slate/contracts';
 import { useMemo, useState } from 'react';
-import { formatEventTime } from './utils';
+import { formatEventTime, isAgentEligibleForProject } from './utils';
 
 interface CardDecisionsSectionProps {
+  projectId: string;
+  agents: AgentInfo[];
   decisions: CardDecision[];
   pending: boolean;
   onResolve: (decisionId: string, payload: { optionId?: string; note?: string }) => Promise<boolean>;
@@ -13,11 +15,19 @@ interface CardDecisionsSectionProps {
  * Renders pending human-in-the-loop decision cards with isolated option
  * selection and note draft state to avoid re-rendering the entire drawer.
  */
-export function CardDecisionsSection({ decisions, pending, onResolve, onDismiss }: CardDecisionsSectionProps) {
+export function CardDecisionsSection({
+  projectId,
+  agents,
+  decisions,
+  pending,
+  onResolve,
+  onDismiss,
+}: CardDecisionsSectionProps) {
   const [selectedOptByDecision, setSelectedOptByDecision] = useState<Record<string, string>>({});
   const [noteByDecision, setNoteByDecision] = useState<Record<string, string>>({});
 
   const pendingDecisions = useMemo(() => decisions.filter(d => d.status === 'pending'), [decisions]);
+  const agentById = useMemo(() => new Map(agents.map(a => [a.id, a])), [agents]);
 
   if (pendingDecisions.length === 0) return null;
 
@@ -40,6 +50,7 @@ export function CardDecisionsSection({ decisions, pending, onResolve, onDismiss 
         const note = noteByDecision[d.id] ?? '';
         const trimmedNote = note.trim();
         const canSubmit = Boolean(selectedId || trimmedNote);
+        const canWakeAgent = isAgentEligibleForProject(agentById.get(d.agentId), projectId);
 
         return (
           <div key={d.id} className="decision-card">
@@ -103,7 +114,7 @@ export function CardDecisionsSection({ decisions, pending, onResolve, onDismiss 
                 disabled={pending || !canSubmit}
                 onClick={() => void handleResolve(d, selectedId, trimmedNote)}
               >
-                确认并唤醒 @{d.agentName}
+                {canWakeAgent ? `确认并唤醒 @${d.agentName}` : `确认决策（@${d.agentName} 已暂停）`}
               </button>
             </div>
           </div>

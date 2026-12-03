@@ -28,7 +28,6 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则的“为抽而抽”样板重构。
 
-- [ ] **UI 与交互**：在 `apps/web/src/CardDrawer.tsx` 快捷唤起条与 `apps/web/src/card-drawer/CardCommentsSection.tsx` 的 `@` 候选列表中过滤或明确区分已停用（`enabled === false`）Agent，与服务端 `@mention` 校验保持一致
 - [ ] **UI 与交互**：修复 `apps/web/src/CardDrawer.tsx` 中 `saveTitle` / `saveBody` 在请求前退出编辑态导致保存失败时丢失草稿的问题，并补充 `patchCard` / `runCardMutation` 的卡片切换序号防竞态保护
 - [ ] **UI 与交互**：优化 `apps/web/src/App.tsx` 看板拖拽 `moveCard` 跳过同列投放的冗余请求，并为搜索框补充 `Escape` 快速清空与错误横幅重试防连点状态
 - [ ] **结构与性能**：优化 `apps/api/src/domain/cards/queries.ts` 中 `getCardDetail` 复用已查询的 `card_participants` 字段，消除存在 `targetActorIds` 时的重复表查询
@@ -50,6 +49,7 @@
 | 2026-12-03 10:51 | 真实链路与可诊断性 | 修复 `apps/agent/src/local.ts` 中 `ensureCredential` 复用凭据时未校验 `projectId` 的问题：改为依据 `/agents/me` 实时 `projectId`/`name` 严格匹配并回写漂移的本地凭据、校验显式凭据与 `--project` 一致性及透出注册失败原因，同时在 `apps/agent/src/cli.ts` 与 `multi.ts` 贯通 `--project` 参数并新增 `apps/agent/test/local-credential.test.ts` 单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): enforce projectId matching when reusing local credentials` |
 | 2026-12-03 12:50 | 端到端与核心契约测试 | 在 `tests/e2e/slate.spec.ts` 新增端到端用例：覆盖结构化决策（`POST /v1/cards/:id/decisions`）触发看板/状态栏 SSE `待确认` 角标、点击直达抽屉并一键拍板唤醒 Agent 的完整链路，以及运行中卡片移回 `待办` 后 SSE 清除运行态并写入 `agent_stop_requested`（`moved_to_todo`）自动止停契约 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `test(e2e): cover structured decision resolution and todo auto-stop flow` |
 | 2026-12-03 15:22 | 真实链路与可诊断性 | 加固 `apps/agent/src/watch.ts`（重连退避响应 `AbortSignal` 立即退出、忽略已中止流的迟到帧防定时器泄漏）与 `apps/agent/src/presence.ts`（忙碌等待期间超时正确上报 `expired`、`waiting_user` 上报失败改为 `failed`、取消/超时跳过多余 `checkAuth` 且 `stop()` 不再触发 `onIdle`），并新增 `apps/agent/test/watch.test.ts` 与 `apps/agent/test/presence.test.ts` 核心单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): harden watchEvents and AgentPresenceReporter abort and timeout handling` |
+| 2026-12-03 17:29 | UI 与交互 | 在 `apps/web/src/CardDrawer.tsx` 快捷唤起条与 `CardCommentsSection.tsx` 的 `@` 候选中过滤已停用（`enabled === false`）Agent，并将卡片默认 Agent 下拉项、「执行」/评论路由/决策确认提示与服务端唤醒规则对齐（草稿中已停用 `@mention` 明确标红并阻断误发），在 `apps/web/test/card-drawer-utils.test.mjs` 补齐边界单测 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `fix(web): filter disabled agents from card drawer mentions and align wake hints` |
 
 ---
 
