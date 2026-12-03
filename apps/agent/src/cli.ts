@@ -15,6 +15,7 @@ export async function runAgentProcess(options: {
   name?: string;
   apiBase?: string;
   credentialFile?: string;
+  projectId?: string | null;
   cardId?: string;
   maxConcurrency?: number;
   signal?: AbortSignal;
@@ -26,6 +27,7 @@ export async function runAgentProcess(options: {
     name: options.name,
     apiBase: options.apiBase,
     explicitFile: options.credentialFile,
+    projectId: options.projectId,
   });
 
   const release = await processLock(credential.agentId);
@@ -73,8 +75,9 @@ export async function runAgentProcess(options: {
     await loop.init();
     await presence.start();
     const bin = driver.binaryPath() ?? '未找到可执行文件';
+    const scopeSuffix = credential.projectId ? ` · 项目=${credential.projectId}` : '';
     console.log(
-      `[${credential.name}] 已接入看板 (${credential.driver}) · 并发=${maxConcurrency} · CLI=${bin} · 凭据=${path.basename(file)}`,
+      `[${credential.name}] 已接入看板 (${credential.driver})${scopeSuffix} · 并发=${maxConcurrency} · CLI=${bin} · 凭据=${path.basename(file)}`,
     );
     await watchEvents(
       loop,
@@ -106,6 +109,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       name: { type: 'string' },
       api: { type: 'string' },
       credential: { type: 'string' },
+      project: { type: 'string' },
       card: { type: 'string' },
       concurrency: { type: 'string' },
     },
@@ -118,6 +122,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       name: values.name,
       apiBase: values.api,
       credentialFile: values.credential,
+      projectId: values.project,
       cardId: values.card,
       maxConcurrency: parseMaxConcurrency(values.concurrency ?? process.env.SLATE_AGENT_CONCURRENCY),
     });
