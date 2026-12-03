@@ -28,7 +28,6 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则的“为抽而抽”样板重构。
 
-- [ ] **端到端测试**：在 `tests/e2e/slate.spec.ts` 补充结构化决策（`slate ask` 待确认角标与一键拍板）及移回待办自动停止 Agent 的端到端用例覆盖
 - [ ] **真实链路与边界**：为 `apps/agent/src/watch.ts` 的 `watchEvents`（SSE 断线重连、指令路由与 stale 定时器清理）与 `apps/agent/src/presence.ts` 的 `AgentPresenceReporter` 补齐核心单测
 - [ ] **UI 与交互**：在 `apps/web/src/CardDrawer.tsx` 快捷唤起条与 `apps/web/src/card-drawer/CardCommentsSection.tsx` 的 `@` 候选列表中过滤或明确区分已停用（`enabled === false`）Agent，与服务端 `@mention` 校验保持一致
 - [ ] **UI 与交互**：修复 `apps/web/src/CardDrawer.tsx` 中 `saveTitle` / `saveBody` 在请求前退出编辑态导致保存失败时丢失草稿的问题，并补充 `patchCard` / `runCardMutation` 的卡片切换序号防竞态保护
@@ -50,6 +49,7 @@
 | 2026-12-03 06:50 | 真实链路与可诊断性 | 修复 `apps/api/src/domain/cards/shared.ts` 中 `resolveMentionAgents` 放行已停用 Agent（改为 400 明确拦截）及 `apps/api/src/domain/cards/decisions.ts` 中 `resolveCardDecision`（`wakeAgent: true`）仍唤醒已停用或跨项目 Agent 的缺口，避免评论残留永久 `pending` 响应状态，并在 `apps/api/test/slate-api.test.ts` 补齐边界单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): guard disabled and cross-project agents in mentions and decision resolution` |
 | 2026-12-03 08:48 | 真实链路与可诊断性 | 为 `apps/api/src/domain/assistant.ts` 中 `claimNextAssistantRun`（替代随机 UUID `id ASC`）、`listAssistantRuns` 及同线程 `priorSessionId` 复用查询补充 SQLite `rowid` 同毫秒平手排序，消除同毫秒建单导致的 FIFO 队列乱序与会话复用漂移，并在 `apps/api/test/slate-api.test.ts` 补充确定性回归单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): break same-millisecond assistant run ties by rowid` |
 | 2026-12-03 10:51 | 真实链路与可诊断性 | 修复 `apps/agent/src/local.ts` 中 `ensureCredential` 复用凭据时未校验 `projectId` 的问题：改为依据 `/agents/me` 实时 `projectId`/`name` 严格匹配并回写漂移的本地凭据、校验显式凭据与 `--project` 一致性及透出注册失败原因，同时在 `apps/agent/src/cli.ts` 与 `multi.ts` 贯通 `--project` 参数并新增 `apps/agent/test/local-credential.test.ts` 单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): enforce projectId matching when reusing local credentials` |
+| 2026-12-03 12:50 | 端到端与核心契约测试 | 在 `tests/e2e/slate.spec.ts` 新增端到端用例：覆盖结构化决策（`POST /v1/cards/:id/decisions`）触发看板/状态栏 SSE `待确认` 角标、点击直达抽屉并一键拍板唤醒 Agent 的完整链路，以及运行中卡片移回 `待办` 后 SSE 清除运行态并写入 `agent_stop_requested`（`moved_to_todo`）自动止停契约 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `test(e2e): cover structured decision resolution and todo auto-stop flow` |
 
 ---
 

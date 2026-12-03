@@ -99,3 +99,137 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   await page.getByRole('listbox', { name: '卡片状态' }).getByRole('option', { name: '已完成' }).click();
   await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('已完成');
 });
+
+test('V2 kanban: structured decision badge & one-click resolve, and moving back to todo stops running agent', async ({
+  page,
+  request,
+}) => {
+  const claudeReg = await (
+    await request.post(`${API}/agents`, { data: { name: 'Claude', driver: 'claude-code' } })
+  ).json();
+  const projects = (await (await request.get(`${API}/projects`)).json()) as Array<{ id: string }>;
+  const projectId = projects[0]!.id;
+
+  const cardTitle = '决策确认与移回待办止停验证';
+  const card = await (
+    await request.post(`${API}/cards`, {
+      data: {
+        projectId,
+        title: cardTitle,
+        status: 'doing',
+        defaultAgentId: claudeReg.agent.id,
+      },
+    })
+  ).json();
+
+  await page.goto('/');
+  const doingColumn = page.locator('section.col-doing');
+  const todoColumn = page.locator('section.col-todo');
+  const doingCard = doingColumn.locator('.kanban-card', { hasText: cardTitle });
+  await expect(doingCard).toBeVisible();
+
+  // Agent creates a structured decision (same API endpoint used by `slate ask`)
+  const decisionRes = await request.post(`${API}/cards/${card.id}/decisions`, {
+    headers: { authorization: `Bearer ${claudeReg.token}` },
+    data: {
+      question: '鉴权方案选择哪种实现？',
+      context: '两种方案都兼容现有本地单人模式',
+      options: [
+        { id: 'session', label: '本地 Session', description: '零配置，开箱即用', recommended: true },
+        { id: 'token', label: '静态 Token', description: '适合脚本直连' },
+      ],
+    },
+  });
+  expect(decisionRes.status()).toBe(201);
+
+  // SSE updates both board card badge and bottom status bar pill without reload
+  await expect(doingCard).toHaveClass(/needs-decision/);
+  await expect(doingCard.locator('.decision-pill')).toHaveText('待确认');
+  const statusBar = page.getByRole('contentinfo', { name: '项目与看板状态栏' });
+  const statusDecisionPill = statusBar.getByRole('button', { name: /1 项待确认 · 点击处理/ });
+  await expect(statusDecisionPill).toBeVisible();
+
+  // Clicking the bottom status bar decision pill opens the target card drawer
+  await statusDecisionPill.click();
+  await expect(page).toHaveURL(new RegExp(`#card=${card.id}$`));
+  const drawer = page.getByRole('dialog', { name: '任务卡片详情' });
+  const decisionSection = drawer.getByRole('region', { name: '待你确认的决策' });
+  await expect(decisionSection).toBeVisible();
+  await expect(decisionSection.getByText('鉴权方案选择哪种实现？')).toBeVisible();
+  await expect(decisionSection.getByText('两种方案都兼容现有本地单人模式')).toBeVisible();
+
+  // Recommended option is pre-selected; human picks alternative option + note and resolves
+  const sessionOption = decisionSection.getByRole('radio', { name: /本地 Session/ });
+  const tokenOption = decisionSection.getByRole('radio', { name: /静态 Token/ });
+  await expect(sessionOption).toHaveAttribute('aria-checked', 'true');
+  await tokenOption.click();
+  await expect(tokenOption).toHaveAttribute('aria-checked', 'true');
+  await expect(sessionOption).toHaveAttribute('aria-checked', 'false');
+
+  await decisionSection.getByPlaceholder('补充说明（可选）…').fill('先用 Token，方便 CLI 联调');
+  await decisionSection.getByRole('button', { name: '确认并唤醒 @Claude' }).click();
+
+  // Pending decision UI and badges clear; resolution comment wakes Claude
+  await expect(decisionSection).not.toBeVisible();
+  await expect(statusDecisionPill).not.toBeVisible();
+  await expect(doingCard.locator('.decision-pill')).toHaveCount(0);
+  await expect(drawer.getByText('【已拍板：静态 Token】 先用 Token，方便 CLI 联调')).toBeVisible();
+  await expect(drawer.getByText('Claude · 等待响应')).toBeVisible();
+
+  const eventsAfterResolve = await (
+    await request.get(`${API}/events?cardId=${card.id}`, {
+      headers: { authorization: `Bearer ${claudeReg.token}` },
+    })
+  ).json();
+  const resolveEvent = eventsAfterResolve.events.find(
+    (ev: { type: string; data: { selectedOptionId?: string } }) =>
+      ev.type === 'comment' && ev.data.selectedOptionId === 'token',
+  );
+  expect(resolveEvent?.data.selectedOptionLabel).toBe('静态 Token');
+  expect(resolveEvent?.data.targetActorIds).toEqual([claudeReg.agent.id]);
+  expect(resolveEvent?.data.routingReason).toBe('reply');
+
+  // Agent reports active processing on the card
+  const processingRes = await request.post(`${API}/cards/${card.id}/processing`, {
+    headers: { authorization: `Bearer ${claudeReg.token}` },
+    data: { activityText: '正在按 Token 方案实现接口' },
+  });
+  expect(processingRes.status()).toBe(200);
+
+  const stopButton = drawer.getByRole('button', { name: '停止', exact: true });
+  await expect(drawer.getByText('正在按 Token 方案实现接口')).toBeVisible();
+  await expect(stopButton).toBeVisible();
+  await expect(doingCard).toHaveClass(/is-running/);
+
+  // Human moves the card back to todo -> running agent is automatically stopped
+  await drawer.getByRole('combobox', { name: '卡片状态' }).click();
+  await page.getByRole('listbox', { name: '卡片状态' }).getByRole('option', { name: '待办' }).click();
+
+  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('待办');
+  await expect(stopButton).not.toBeVisible();
+  await expect(drawer.getByText('卡片已移回待办，已自动停止')).toBeVisible();
+
+  const todoCard = todoColumn.locator('.kanban-card', { hasText: cardTitle });
+  await expect(todoCard).toBeVisible();
+  await expect(todoCard).not.toHaveClass(/is-running/);
+
+  const eventsAfterMoveTodo = await (
+    await request.get(`${API}/events?cardId=${card.id}`, {
+      headers: { authorization: `Bearer ${claudeReg.token}` },
+    })
+  ).json();
+  const stopEvent = eventsAfterMoveTodo.events.find(
+    (ev: { type: string; data: { agentId?: string; reason?: string } }) =>
+      ev.type === 'agent_stop_requested' && ev.data.agentId === claudeReg.agent.id,
+  );
+  expect(stopEvent?.data.targetActorIds).toEqual([claudeReg.agent.id]);
+  expect(stopEvent?.data.routingReason).toBe('stop');
+  expect(stopEvent?.data.reason).toBe('moved_to_todo');
+
+  const cardAfterMoveTodo = await (await request.get(`${API}/cards/${card.id}`)).json();
+  const claudeParticipant = cardAfterMoveTodo.participants.find(
+    (p: { agentId: string }) => p.agentId === claudeReg.agent.id,
+  );
+  expect(claudeParticipant?.state).toBe('paused');
+  expect(claudeParticipant?.processing).toBe(false);
+});
