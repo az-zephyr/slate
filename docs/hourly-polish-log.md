@@ -1,22 +1,25 @@
-# Slate 每小时自动优化清单与进度日志
+# Slate 定时自动优化清单与进度日志
 
-本文件由每小时后台定时自动化（`Slate Hourly Polish`）读取与维护，用于跨会话衔接优化进度、避免重复劳动，并记录近期改动与验证结果。
+本文件由后台定时自动化（`Slate 定时自动优化`，每天 4 次：10:00 / 14:00 / 18:00 / 22:00 `Asia/Shanghai`）读取与维护，用于跨会话衔接优化进度、避免重复劳动，并记录近期改动与验证结果。
 
 ## 执行护栏（每轮必读）
 
 1. **分支隔离与自动感知 `main`**：仅在独立 worktree（`/Users/xzhang/vscode_workspace/slate-hourly-polish`）的 `auto/hourly-polish` 分支工作，严禁触碰主开发目录与 `main` 分支，严禁 `git push`。每轮开始前先检查 `git rev-list --count HEAD..main`：若 `main` 领先，尝试 `git merge --no-edit main` 无冲突吸收最新提交（若 `pnpm-lock.yaml` 变化则跑 `pnpm install --frozen-lockfile --offline`）；一旦出现合并冲突，立即 `git merge --abort`，将冲突记录到下方「阻塞 / 待人工确认」并**安全跳过本轮**，避免在过期基线上继续修改并放大冲突。
-2. **宁缺毋滥、单轮小步闭环**：每 2 小时只聚焦 **1 个真正高价值、对日常使用有实质收益、可独立验证的细节项**。若巡检后没有高价值优化点，**允许安全空转不提交**，绝不为了凑 commit 制造低价值微调或代码噪声。
-3. **优先方向（对齐项目偏好与 `AGENTS.md`）**：
-   - **真实协同链路与可诊断性**（高优）：Agent 执行/并行/会话/附件/流式、API 关键边界与 `scripts/slate-cli.mjs` 健壮性
-   - **端到端与核心契约测试**（高优）：优先修复并守护真实协同 E2E（`tests/e2e/slate.spec.ts`）与核心模块单测
-   - **减法与直觉体检（UI / 交互 / 代码）**：遵循 `ui-ux-design-guidelines` 与用户偏好（克制减法、去掉冗余文案与重复入口、零布局抖动、保持柑橘波普 `#FF5A1F` + 墨蓝风格统一），清理死代码与多余抽象
-   - **工程与文档同步**：仅按独立业务职责扁平拆分超长文件，严禁为 2～3 处相似样板做跨文件过度 DRY 抽象，同步维护 `README.md` / `docs/architecture.md` / `skills/slate-card/SKILL.md`
-4. **产品直觉红线**：严禁擅自添加违背产品直觉的隐式业务兜底（如隐式代写卡片正文/静默改业务语义）；拿不准产品意图或涉及交互取舍的项一律记入「阻塞 / 待人工确认」。严守 `AGENTS.md` CLI 合规边界（仅调官方未修改 CLI，绝不读取/转发凭据）。
+2. **宁缺毋滥、收益成本比与减法配额**：每轮只聚焦 **1 个真正高价值、对日常使用有实质收益、可独立验证的小闭环项**。提交前强制自检：改动带来的长期维护成本（含新增测试）必须明显低于解决的真实痛点，**若无高价值优化点直接安全空转不提交**；每累计 3～4 轮修复/功能提交，安排 1 轮专门做**代码减法体检**（清理死代码、简化复杂状态/副作用、按域拆分超 ~800 行单文件），避免无人值守只增不减。
+3. **优先方向（严格收口，对齐 `AGENTS.md`）**：
+   - **真实故障与数据一致性**（高优）：Agent 执行/并行/中断/凭据/会话/附件、API 关键边界缺陷与 `scripts/slate-cli.mjs` 可诊断性
+   - **真实可感知体验缺陷与核心契约测试**（高优）：修复真实影响日常研发的交互问题，守护核心协作主链路 E2E（`tests/e2e/slate.spec.ts`）与核心契约/业务域单测
+   - **定向减法体检与文档同步**（高优）：清理死代码与多余抽象、用框架原生能力替代手写状态机、按业务域扁平拆分超 ~800 行单文件，并保持 `README.md` / `docs/architecture.md` / `skills/slate-card/SKILL.md` 与代码一致
+4. **反过度防御与产品直觉红线**：
+   - 严禁往 `tests/e2e/` 新增单组件微交互用例（如 `Escape` 清搜索、连点锁、失败保草稿等；E2E 仅守核心协作主链路）；
+   - 严禁在前端为非核心交互新增手写 `ref` 状态机、LRU 缓存淘汰或镜像后端规则的纯函数层及常量同步测试；若兜底低频边缘需 >40 行胶水代码，优先换原生方案否则放弃；
+   - 严禁对本机 SQLite 几行～几十行小表做微秒级 SQL 微优化（除非存在随卡片数线性增长的明显 N+1）；
+   - 严禁擅自添加违背产品直觉的隐式业务兜底（如隐式代写卡片正文/静默改业务语义）；拿不准产品意图或涉及交互取舍的项一律记入「阻塞 / 待人工确认」。严守 `AGENTS.md` CLI 合规边界（仅调官方未修改 CLI，绝不读取/转发凭据）。
 5. **质量门禁**：提交前必须全部通过：
    - `pnpm check`（依次执行 Biome `lint` + `typecheck` + `test`）
    - `pnpm build`
-   若修改涉及核心交互、路由或 E2E 用例，按条件运行 `pnpm test:e2e`；若门禁失败且无法在当轮修复，回滚代码改动并仅在下方「阻塞 / 待人工确认」中记录原因。
-6. **提交规范**：遵循根目录 `AGENTS.md`，使用**英文 Conventional Commits**（例如 `fix(web): clear input draft when closing card drawer`），并同步更新本文件的「已完成日志」与「候选清单」。
+   若修改涉及核心交互主链路、路由或 E2E 用例，按条件运行 `pnpm test:e2e`；若门禁失败且无法在当轮修复，回滚代码改动并仅在下方「阻塞 / 待人工确认」中记录原因。
+6. **提交规范**：遵循根目录 `AGENTS.md`，使用**英文 Conventional Commits**（例如 `fix(web): avoid duplicate initial board load on project restore`），并同步更新本文件的「已完成日志」与「候选清单」。
 7. **日志瘦身与按天归档**：为避免本文件持续膨胀影响上下文：
    - **候选优化池仅保留未完成项（`- [ ]`）**：每轮完成后直接从候选池移除对应条目，不再堆积 `- [x]`；
    - **已完成日志仅保留当日（`Asia/Shanghai`）记录且精简摘要**：每条“优化内容”控制在 1～2 句核心改动即可（细节由代码与 Git 历史承载）；若表格中存在早于当日的历史记录，将其按日期（`YYYY-MM-DD`）整天迁入 `docs/hourly-polish-archive/YYYY-MM-DD.md`（若对应日期文件已存在则追加去重），日常巡检无需读取 `docs/hourly-polish-archive/` 目录。
@@ -26,12 +29,10 @@
 
 ## 候选优化池（仅保留未完成项，按价值排序）
 
-> 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则的“为抽而抽”样板重构。
+> 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- [ ] **结构与性能**：优化 `apps/api/src/domain/cards/queries.ts` 中 `getCardDetail` 复用已查询的 `card_participants` 字段，消除存在 `targetActorIds` 时的重复表查询
-- [ ] **结构与性能**：优化 `apps/api/src/domain/agents.ts` 中 `registerAgent`/`updateAgent` 定向读取单条 `AgentInfo`（替代全表 `listAgents` 再 `.find()`），并合并 `reportPresence` 尾部查询减少心跳往返
-- [ ] **结构与性能**：消除 `apps/web/src/App.tsx` 首次加载初始化 `selectedProjectId` 触发的二次全量 `loadAll()`，并让切换已有项目仅刷 `/cards`
-- [ ] **类型与单测**：为 `apps/agent/src/assistant/parser.ts` 补充损坏 fenced JSON 回退与空 `update_card` patch 过滤等边界单测；为 `packages/contracts/src/index.ts` 的 `assistantProposalApplySchema` 补充 `actions` ID 唯一性校验
+- [ ] **结构与体验**：消除 `apps/web/src/App.tsx` 首次加载初始化 `selectedProjectId` 触发的二次全量 `loadAll()`，并让切换已有项目仅刷 `/cards`
+- [ ] **契约与单测**：为 `apps/agent/src/assistant/parser.ts` 补充损坏 fenced JSON 回退与空 `update_card` patch 过滤等边界单测；为 `packages/contracts/src/index.ts` 的 `assistantProposalApplySchema` 补充 `actions` ID 唯一性校验
 
 ---
 
