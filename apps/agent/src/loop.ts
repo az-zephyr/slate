@@ -15,7 +15,7 @@ import { atomicJson } from './local.js';
 import { CardSessions, type SessionBinding } from './sessions.js';
 import { type PreparedWorkspace, prepareCardWorkspace } from './workspace.js';
 
-export const DEFAULT_MAX_CONCURRENCY = 3;
+export const DEFAULT_MAX_CONCURRENCY = 5;
 export const MAX_ALLOWED_CONCURRENCY = 16;
 
 export function parseMaxConcurrency(raw: string | number | undefined): number {
