@@ -16,6 +16,19 @@ export interface WatchAssistant {
   abortRun(runId: string): void;
 }
 
+function delay(ms: number, signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const done = () => {
+      clearTimeout(t);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const t = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+    if (signal.aborted) done();
+  });
+}
+
 export async function watchEvents(
   loop: WatchableLoop,
   openStream: (signal: AbortSignal, onFrame: (frame: StreamFrame) => void) => Promise<void>,
@@ -68,6 +81,7 @@ export async function watchEvents(
       bump();
       try {
         await openStream(combined, frame => {
+          if (combined.aborted) return;
           bump();
           if (frame.event === 'ready') {
             presence?.connectionChanged(true);
@@ -77,11 +91,15 @@ export async function watchEvents(
             void drain();
           } else if (frame.event === 'command') {
             try {
-              const payload = JSON.parse(frame.data) as { command?: string; cardId?: string; runId?: string };
-              if (payload.command === 'stop-agent' && payload.cardId) loop.abortCard(payload.cardId);
-              else if (payload.command === 'assistant-run') assistant?.trigger();
-              else if (payload.command === 'stop-assistant-run' && payload.runId) assistant?.abortRun(payload.runId);
-              else presence?.command();
+              const payload = JSON.parse(frame.data) as { command?: string; cardId?: string; runId?: string } | null;
+              if (payload && typeof payload === 'object') {
+                if (payload.command === 'stop-agent' && payload.cardId) loop.abortCard(payload.cardId);
+                else if (payload.command === 'assistant-run') assistant?.trigger();
+                else if (payload.command === 'stop-assistant-run' && payload.runId) assistant?.abortRun(payload.runId);
+                else presence?.command();
+              } else {
+                presence?.command();
+              }
             } catch {
               presence?.command();
             }
@@ -94,8 +112,8 @@ export async function watchEvents(
         presence?.connectionChanged(false);
       }
       if (!signal.aborted) {
-        await new Promise(resolve => setTimeout(resolve, 1_500));
-        void drain();
+        await delay(1_500, signal);
+        if (!signal.aborted) void drain();
       }
     }
   } finally {
