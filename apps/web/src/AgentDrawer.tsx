@@ -299,7 +299,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                           <button
                             type="button"
                             className={`icon-btn agent-action-btn has-tooltip ${isDefault ? 'star-active' : ''}`}
-                            data-tooltip={isDefault ? '当前项目默认 Agent' : '设为项目默认 Agent'}
+                            data-tooltip={isDefault ? '当前工作空间默认 Agent' : '设为工作空间默认 Agent'}
                             aria-label={isDefault ? '当前默认 Agent' : '设为默认 Agent'}
                             disabled={pending || isDefault}
                             onClick={() => void setAsDefault(agent)}

@@ -1,5 +1,5 @@
 import { type AgentInfo, driverLabels, type Project } from '@slate/contracts';
-import { Check, FolderGit2, Star } from 'lucide-react';
+import { Check, Folder, Star } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 interface StatusBarProjectControlsProps {
@@ -129,28 +129,28 @@ export function StatusBarProjectControls({
             openPopover === 'rootPath'
               ? undefined
               : project.rootPath
-                ? `工作目录：${project.rootPath}（点击修改）`
-                : '点击绑定本机工作目录'
+                ? `本机目录：${project.rootPath}（点击修改）`
+                : '点击绑定本机目录'
           }
           aria-haspopup="dialog"
           aria-expanded={openPopover === 'rootPath'}
           onClick={toggleRootPathPopover}
         >
-          <FolderGit2 size={12} />
+          <Folder size={12} />
           <span className="status-bar-text">
-            {project.rootPath ? project.rootPath.split('/').slice(-2).join('/') : '沙箱目录 · 点击绑定仓库'}
+            {project.rootPath ? project.rootPath.split('/').slice(-2).join('/') : '临时目录 · 点击绑定目录'}
           </span>
         </button>
 
         {openPopover === 'rootPath' && (
           <form
             role="dialog"
-            aria-label="修改本机工作目录"
+            aria-label="修改本机目录"
             className="status-popover-panel root-path"
             onSubmit={e => void submitRootPath(e)}
           >
             <div className="status-popover-head">
-              <span>本机工作目录</span>
+              <span>本机目录</span>
             </div>
             <label className="field">
               <input
@@ -165,10 +165,10 @@ export function StatusBarProjectControls({
                     e.preventDefault();
                   }
                 }}
-                placeholder="/path/to/your-project"
+                placeholder="~/Documents/my-workspace"
                 disabled={saving}
               />
-              <small className="field-hint">填写本机项目目录；留空则使用临时目录</small>
+              <small className="field-hint">填写本机目录路径；留空则使用临时目录</small>
             </label>
             {popoverError && (
               <div className="status-popover-error" role="alert">
@@ -194,7 +194,7 @@ export function StatusBarProjectControls({
           ref={agentTriggerRef}
           type="button"
           className={`status-bar-item ${openPopover === 'defaultAgent' ? 'active' : 'has-tooltip tooltip-top'} ${defaultAgent ? '' : 'muted'}`}
-          data-tooltip={openPopover === 'defaultAgent' ? undefined : '点击切换项目默认 Agent'}
+          data-tooltip={openPopover === 'defaultAgent' ? undefined : '点击切换默认 Agent'}
           aria-haspopup="dialog"
           aria-expanded={openPopover === 'defaultAgent'}
           onClick={toggleDefaultAgentPopover}

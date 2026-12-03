@@ -1,5 +1,5 @@
 import type { Project } from '@slate/contracts';
-import { Check, ChevronDown, FolderGit2, Plus, Settings } from 'lucide-react';
+import { Check, ChevronDown, Folder, Plus, Settings } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 interface ProjectMenuProps {
@@ -52,7 +52,7 @@ export function ProjectMenu({
         className={`project-trigger ${open ? 'open' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="切换或管理项目"
+        aria-label="切换或管理工作空间"
         onClick={() => setOpen(v => !v)}
       >
         <span className="project-trigger-name">{currentProject?.name ?? '看板'}</span>
@@ -60,8 +60,8 @@ export function ProjectMenu({
       </button>
 
       {open && (
-        <div ref={menuRef} role="menu" aria-label="项目菜单" className="dropdown-panel project-menu-panel">
-          <div className="dropdown-section-label">切换项目</div>
+        <div ref={menuRef} role="menu" aria-label="工作空间菜单" className="dropdown-panel project-menu-panel">
+          <div className="dropdown-section-label">切换工作空间</div>
           <div className="dropdown-list">
             {projects.map(p => {
               const isSelected = currentProject?.id === p.id;
@@ -78,7 +78,7 @@ export function ProjectMenu({
                   }}
                 >
                   <span className="dropdown-item-left">
-                    <FolderGit2 size={14} className="dropdown-item-icon" />
+                    <Folder size={14} className="dropdown-item-icon" />
                     <span className="dropdown-item-text">{p.name}</span>
                   </span>
                   {isSelected && <Check size={14} className="ui-select-check" />}
@@ -100,7 +100,7 @@ export function ProjectMenu({
           >
             <span className="dropdown-item-left">
               <Plus size={14} className="dropdown-item-icon" />
-              <span>新建项目</span>
+              <span>新建工作空间</span>
             </span>
           </button>
 
@@ -116,7 +116,7 @@ export function ProjectMenu({
             >
               <span className="dropdown-item-left">
                 <Settings size={14} className="dropdown-item-icon" />
-                <span>项目设置</span>
+                <span>工作空间设置</span>
               </span>
             </button>
           )}

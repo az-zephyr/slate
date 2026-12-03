@@ -449,7 +449,7 @@ export function App() {
     });
     await loadAll();
     showToast({
-      message: rootPath ? `工作目录已更新：${rootPath.split('/').slice(-2).join('/')}` : '已切换为默认沙箱目录',
+      message: rootPath ? `本机目录已更新：${rootPath.split('/').slice(-2).join('/')}` : '已切换为临时目录',
     });
   }
 
@@ -461,7 +461,7 @@ export function App() {
     });
     await loadAll();
     if (agentId === null) {
-      showToast({ message: '已取消项目默认 Agent' });
+      showToast({ message: '已取消默认 Agent' });
       return;
     }
     const picked = agents.find(a => a.id === agentId);
@@ -634,7 +634,7 @@ export function App() {
               <button
                 type="button"
                 className={`assistant-trigger has-tooltip ${assistantOpen ? 'active' : ''}`}
-                data-tooltip="项目助手 (⌘K)"
+                data-tooltip="空间助手 (⌘K)"
                 aria-pressed={assistantOpen}
                 onClick={() => setAssistantOpen(v => !v)}
               >
@@ -710,7 +710,7 @@ export function App() {
       </div>
 
       {/* Bottom 32px Status Bar */}
-      <footer className="status-bar" role="contentinfo" aria-label="项目与看板状态栏">
+      <footer className="status-bar" role="contentinfo" aria-label="工作空间与看板状态栏">
         <div className="status-bar-left">
           {currentProject && (
             <StatusBarProjectControls

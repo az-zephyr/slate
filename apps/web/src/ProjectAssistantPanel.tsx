@@ -37,7 +37,7 @@ const QUICK_PRESETS: { id: AssistantPreset; label: string; desc: string; prompt:
     id: 'summary',
     label: '进展汇总',
     desc: '按列梳理当前阶段进展',
-    prompt: '按已完成、待验收、进行中、待办汇总当前项目阶段进展与下一步重点。',
+    prompt: '按已完成、待验收、进行中、待办汇总当前工作空间阶段进展与下一步重点。',
   },
 ];
 
@@ -325,16 +325,16 @@ export function ProjectAssistantPanel({
   }
 
   return (
-    <aside ref={panelRef} className="assistant-panel" aria-label="项目助手">
+    <aside ref={panelRef} className="assistant-panel" aria-label="空间助手">
       <div className="assistant-head">
         <div className="assistant-head-left">
           <SquareTerminal size={15} className="assistant-sparkle" />
-          <span>项目助手</span>
+          <span>空间助手</span>
         </div>
         <div className="assistant-head-right">
           {onlineAgents.length > 0 ? (
             <Select
-              aria-label="选择项目助手 Agent"
+              aria-label="选择空间助手 Agent"
               value={effectiveAgentId}
               onChange={setSelectedAgentId}
               className="meta-select"

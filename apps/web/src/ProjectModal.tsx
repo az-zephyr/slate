@@ -16,13 +16,13 @@ const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string; description: 
   {
     value: 'auto',
     label: '自动隔离（推荐）',
-    description: 'Git 仓库自动建独立分支，普通目录分文件夹，防止互相覆盖',
+    description: '自动按任务隔离目录（Git 目录自动建独立分支），防止互相覆盖',
     hint: '自动隔离，防止多 Agent 互相覆盖',
   },
   {
     value: 'isolated_dir',
     label: '独立子目录',
-    description: '按任务分配独立子目录，不新建 Git 分支',
+    description: '按任务分配独立子目录，不新建分支',
     hint: '按任务分目录运行，不建分支',
   },
   {
@@ -108,7 +108,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
     e.preventDefault();
     if (saving) return;
     if (!name.trim()) {
-      setError('请输入项目名称');
+      setError('请输入工作空间名称');
       return;
     }
     setSaving(true);
@@ -129,7 +129,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
         onSaved(created.id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '保存项目失败');
+      setError(err instanceof Error ? err.message : '保存工作空间失败');
     } finally {
       setSaving(false);
     }
@@ -141,12 +141,12 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label={mode === 'edit' ? '项目设置' : '新建项目'}
+        aria-label={mode === 'edit' ? '工作空间设置' : '新建工作空间'}
         onClick={e => e.stopPropagation()}
         onSubmit={e => void submitProject(e)}
       >
         <div className="modal-head">
-          <h2>{mode === 'edit' ? '项目设置' : '新建项目'}</h2>
+          <h2>{mode === 'edit' ? '工作空间设置' : '新建工作空间'}</h2>
           <button type="button" className="icon-btn" aria-label="关闭窗口" disabled={saving} onClick={closeModal}>
             <X size={16} />
           </button>
@@ -157,7 +157,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
           </div>
         )}
         <label className="field">
-          <span>项目名称 *</span>
+          <span>工作空间名称 *</span>
           <input
             autoFocus
             required
@@ -168,11 +168,11 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
               if (error) setError('');
             }}
             onKeyDown={preventImeEnterSubmit}
-            placeholder="例如：Slate / 客户端重构"
+            placeholder="例如：产品研发 / 知识整理"
           />
         </label>
         <label className="field">
-          <span>项目说明</span>
+          <span>工作空间说明</span>
           <input
             disabled={saving}
             value={desc}
@@ -182,7 +182,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
           />
         </label>
         <label className="field">
-          <span>本机代码目录（留空则使用临时目录）</span>
+          <span>本机目录（留空则使用临时目录）</span>
           <input
             disabled={saving}
             value={rootPath}
@@ -191,7 +191,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
               if (error) setError('');
             }}
             onKeyDown={preventImeEnterSubmit}
-            placeholder="~/workspace/my-project"
+            placeholder="~/Documents/my-workspace"
           />
         </label>
         <div className="form-row">
@@ -219,9 +219,9 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
             <small className="field-hint">未指定 @ 时默认负责执行</small>
           </div>
           <div className="field">
-            <span>Agent 工作区</span>
+            <span>目录隔离</span>
             <Select
-              aria-label="Agent 工作区"
+              aria-label="目录隔离"
               value={parallelMode}
               onChange={setParallelMode}
               disabled={saving}
@@ -239,7 +239,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
             取消
           </button>
           <button type="submit" className="btn primary" disabled={saving || !name.trim()}>
-            {saving ? (mode === 'edit' ? '保存中…' : '创建中…') : mode === 'edit' ? '保存更改' : '创建项目'}
+            {saving ? (mode === 'edit' ? '保存中…' : '创建中…') : mode === 'edit' ? '保存更改' : '创建工作空间'}
           </button>
         </div>
       </form>

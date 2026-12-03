@@ -10,7 +10,7 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   ).json();
 
   await page.goto('/');
-  const projectTrigger = page.getByRole('button', { name: '切换或管理项目' });
+  const projectTrigger = page.getByRole('button', { name: '切换或管理工作空间' });
   await expect(projectTrigger).toBeVisible();
   await expect(projectTrigger).toContainText('默认项目');
 
@@ -146,7 +146,7 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   // SSE updates both board card badge and bottom status bar pill without reload
   await expect(doingCard).toHaveClass(/needs-decision/);
   await expect(doingCard.locator('.decision-pill')).toHaveText('待确认');
-  const statusBar = page.getByRole('contentinfo', { name: '项目与看板状态栏' });
+  const statusBar = page.getByRole('contentinfo', { name: '工作空间与看板状态栏' });
   const statusDecisionPill = statusBar.getByRole('button', { name: /1 项待确认 · 点击处理/ });
   await expect(statusDecisionPill).toBeVisible();
 

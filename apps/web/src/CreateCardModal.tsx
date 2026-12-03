@@ -484,7 +484,7 @@ export function CreateCardModal({
                 {project?.rootPath && (
                   <label className="ai-check">
                     <input type="checkbox" checked={readWorkspace} onChange={e => setReadWorkspace(e.target.checked)} />
-                    <span>只读参考仓库代码</span>
+                    <span>只读参考目录文件</span>
                   </label>
                 )}
               </div>
@@ -742,7 +742,7 @@ export function CreateCardModal({
                     className={`picker-chip ${singleDraft.defaultAgentId === null ? 'active' : ''}`}
                     onClick={() => updateDraft(0, { defaultAgentId: null })}
                   >
-                    {projectDefaultAgent ? `跟随项目默认（${projectDefaultAgent.name}）` : '跟随项目默认'}
+                    {projectDefaultAgent ? `跟随空间默认（${projectDefaultAgent.name}）` : '跟随空间默认'}
                   </button>
                   {agents.map(a => {
                     const active = singleDraft.defaultAgentId === a.id;
@@ -851,8 +851,8 @@ export function CreateCardModal({
                             {
                               value: '',
                               label: projectDefaultAgent
-                                ? `跟随项目默认（${projectDefaultAgent.name}）`
-                                : '跟随项目默认',
+                                ? `跟随空间默认（${projectDefaultAgent.name}）`
+                                : '跟随空间默认',
                             },
                             ...agents.map(a => ({
                               value: a.id,
@@ -957,7 +957,7 @@ export function CreateCardModal({
                     className={`picker-chip ${manualDefaultAgentId === null ? 'active' : ''}`}
                     onClick={() => setManualDefaultAgentId(null)}
                   >
-                    {projectDefaultAgent ? `跟随项目默认（${projectDefaultAgent.name}）` : '跟随项目默认'}
+                    {projectDefaultAgent ? `跟随空间默认（${projectDefaultAgent.name}）` : '跟随空间默认'}
                   </button>
                   {agents.map(a => {
                     const active = manualDefaultAgentId === a.id;
