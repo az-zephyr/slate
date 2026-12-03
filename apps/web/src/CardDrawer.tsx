@@ -38,6 +38,7 @@ import {
 import { type ClipboardEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { extractClipboardFiles, formatFileSize } from './attachments-utils';
+import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
 import { ConfirmDialog } from './ConfirmDialog';
 import { type CardAttachmentsHandle, CardAttachmentsSection } from './card-drawer/CardAttachmentsSection';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
@@ -977,8 +978,11 @@ export function CardDrawer({
                           <div key={p.agentId} className={`participant-row ${rowTone}`}>
                             <div className="participant-left">
                               <span className={dotClass} />
+                              <ActorMark variant={p.driver} size="sm" />
                               <strong>{p.agentName}</strong>
-                              <span className={`driver-badge ${p.driver}`}>{driverLabels[p.driver]}</span>
+                              {shouldShowDriverBadge(p.agentName, p.driver) && (
+                                <span className="driver-badge xs">{driverLabels[p.driver]}</span>
+                              )}
                               <span
                                 className={`participant-activity${isFailed ? ' is-failed' : isNoWrite ? ' is-no-write' : ''}${activityTooltip ? ' has-tooltip' : ''}`}
                                 {...(activityTooltip ? { 'data-tooltip': activityTooltip } : {})}
@@ -1336,7 +1340,10 @@ export function CardDrawer({
                           <div key={out.id} className="output-card">
                             <div className="output-head">
                               <strong>{out.label}</strong>
-                              <span className={`driver-badge ${out.driver ?? 'human'}`}>{out.actorName}</span>
+                              <span className="driver-badge xs">
+                                <DriverGlyph variant={out.driver ?? 'human'} size={11} />
+                                {out.actorName}
+                              </span>
                             </div>
                             {out.summary && <p className="output-summary">{out.summary}</p>}
                             {att?.kind === 'image' && (

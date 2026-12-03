@@ -11,6 +11,7 @@ import {
 import { CheckCircle2, RotateCcw, Send, Square, SquareTerminal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
+import { DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
 import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
 
@@ -434,8 +435,11 @@ export function ProjectAssistantPanel({
                         {stream?.text && (
                           <div className="msg-ai streaming">
                             <div className="msg-ai-meta">
+                              <DriverGlyph variant={run.driver} size={13} />
                               <span>{run.agentName}</span>
-                              <span className="driver-badge xs">{driverLabels[run.driver]}</span>
+                              {shouldShowDriverBadge(run.agentName, run.driver) && (
+                                <span className="driver-badge xs">{driverLabels[run.driver]}</span>
+                              )}
                             </div>
                             <div className="msg-ai-reply">
                               <MarkdownContent content={stream.text} compact />
@@ -468,8 +472,11 @@ export function ProjectAssistantPanel({
                 {run.status === 'succeeded' && run.result && (
                   <div className="msg-ai">
                     <div className="msg-ai-meta">
+                      <DriverGlyph variant={run.driver} size={13} />
                       <span>{run.agentName}</span>
-                      <span className="driver-badge xs">{driverLabels[run.driver]}</span>
+                      {shouldShowDriverBadge(run.agentName, run.driver) && (
+                        <span className="driver-badge xs">{driverLabels[run.driver]}</span>
+                      )}
                     </div>
                     {run.result.reply && (
                       <div className="msg-ai-reply">

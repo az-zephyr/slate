@@ -540,11 +540,9 @@ export function App() {
         <header className="topbar">
           <div className="topbar-left">
             <span className="brand-mark">
-              <svg className="brand-slabs" width="18" height="20" viewBox="0 0 18 20" fill="none" aria-hidden="true">
-                <g transform="translate(4.5 0) skewX(-14)">
-                  <rect x="0.5" y="2" width="6.5" height="15" rx="2" fill="var(--citrus-cta)" />
-                  <rect x="8.5" y="5.5" width="4.2" height="11.5" rx="1.5" fill="var(--accent)" />
-                </g>
+              <svg className="brand-slabs" width="11" height="22" viewBox="0 0 11 22" fill="none" aria-hidden="true">
+                <rect x="0" y="4" width="6.5" height="14" rx="2" transform="skewX(-14)" fill="var(--citrus-cta)" />
+                <rect x="7.5" y="7" width="4" height="11" rx="1.5" transform="skewX(-14)" fill="var(--accent)" />
               </svg>
               <span className="brand-word">slate</span>
             </span>

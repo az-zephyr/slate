@@ -1,5 +1,6 @@
 import { type AgentInfo, type CardDecision, driverLabels } from '@slate/contracts';
 import { useMemo, useState } from 'react';
+import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { formatEventTime, isAgentEligibleForProject } from './utils';
 
 interface CardDecisionsSectionProps {
@@ -57,8 +58,11 @@ export function CardDecisionsSection({
             <div className="decision-card-head">
               <div className="decision-card-meta">
                 <span className="decision-pill">待确认</span>
+                <DriverGlyph variant={d.driver} size={13} />
                 <strong>{d.agentName}</strong>
-                <span className={`driver-badge xs ${d.driver}`}>{driverLabels[d.driver]}</span>
+                {shouldShowDriverBadge(d.agentName, d.driver) && (
+                  <span className="driver-badge xs">{driverLabels[d.driver]}</span>
+                )}
                 <time className="muted xs">{formatEventTime(d.createdAt)}</time>
               </div>
               <button type="button" className="btn ghost xs" disabled={pending} onClick={() => void onDismiss(d.id)}>

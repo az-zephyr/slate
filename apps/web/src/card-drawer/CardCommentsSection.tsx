@@ -8,7 +8,6 @@ import {
 } from '@slate/contracts';
 import {
   AtSign,
-  Bot,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -39,6 +38,7 @@ import {
   normalizeUploadFilename,
   validateAttachmentFiles,
 } from '../attachments-utils';
+import { ActorMark, DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { MarkdownContent } from '../MarkdownContent';
 import { filterMentionCandidates, formatEventTime, getCommentRoutingHint, isAgentEligibleForProject } from './utils';
 
@@ -380,7 +380,6 @@ export function CardCommentsSection({
             const driver = ev.actorKind === 'agent' ? agentById.get(ev.actorId)?.driver : undefined;
             const text = String(ev.data.text ?? '');
             const extraMentions = mentionNames.filter(n => !text.includes(`@${n}`));
-            const avatarInitial = ev.actorName.trim().slice(0, 1).toUpperCase() || 'U';
             const evAttachments = ev.attachments ?? [];
             const evImages = evAttachments.filter(a => a.kind === 'image');
             const evFiles = evAttachments.filter(a => a.kind === 'file');
@@ -389,11 +388,11 @@ export function CardCommentsSection({
               <article key={ev.id} className={`issue-comment-card ${ev.actorKind}`}>
                 <header className="issue-comment-head">
                   <div className="issue-comment-author">
-                    <span className={`comment-avatar ${ev.actorKind}`} aria-hidden="true">
-                      {ev.actorKind === 'agent' ? <Bot size={13} /> : avatarInitial}
-                    </span>
+                    <ActorMark variant={ev.actorKind === 'agent' ? (driver ?? 'agents') : 'human'} />
                     <strong>{ev.actorName}</strong>
-                    {driver && <span className={`driver-badge xs ${driver}`}>{driverLabels[driver]}</span>}
+                    {shouldShowDriverBadge(ev.actorName, driver) && (
+                      <span className="driver-badge xs">{driverLabels[driver]}</span>
+                    )}
                     <time className="comment-time">{formatEventTime(ev.createdAt)}</time>
                   </div>
                   {ev.actorKind === 'agent' && (
@@ -553,8 +552,11 @@ export function CardCommentsSection({
                   }}
                 >
                   <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
+                  <DriverGlyph variant={a.driver} size={13} />
                   <strong>{a.name}</strong>
-                  <span className={`driver-badge ${a.driver}`}>{driverLabels[a.driver]}</span>
+                  {shouldShowDriverBadge(a.name, a.driver) && (
+                    <span className="driver-badge xs">{driverLabels[a.driver]}</span>
+                  )}
                   <span className="muted xs">{a.online ? (a.activeCards.length ? '忙碌中' : '空闲') : '离线'}</span>
                 </button>
               ))}

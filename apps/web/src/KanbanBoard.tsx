@@ -12,6 +12,7 @@ import {
   useState,
 } from 'react';
 import { api } from './api';
+import { DriverGlyph } from './BrandMarks';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 
 export const BOARD_COLUMNS: { id: CardStatus; label: string; dotColor: string }[] = [
@@ -130,7 +131,7 @@ const KanbanCard = memo(function KanbanCard({
               className={`participant-pill ${p.processing ? 'running' : ''}`}
               title={p.activityText || p.agentName}
             >
-              {p.processing && <span className="pulse-dot" />}
+              {p.processing ? <span className="pulse-dot" /> : <DriverGlyph variant={p.driver} size={12} />}
               {p.agentName}
             </span>
           ))}

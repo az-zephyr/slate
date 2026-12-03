@@ -166,7 +166,7 @@ select {
 .brand-mark {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
   user-select: none;
   padding-right: 2px;
@@ -174,15 +174,16 @@ select {
 .brand-slabs {
   display: block;
   flex-shrink: 0;
+  overflow: hidden;
 }
 .brand-word {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
   font-weight: 850;
-  font-size: 19px;
+  font-size: 18.5px;
   line-height: 1;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.8px;
   color: var(--ink);
-  transform: translateY(-0.5px);
+  transform: translateY(0.5px);
 }
 .topbar-slash {
   color: var(--border-strong);
@@ -842,28 +843,44 @@ select {
   pointer-events: none;
 }
 
-.driver-badge {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 7px;
+/* Bespoke Slate-Family Geometric Marks & Refined Driver Chip */
+.mark-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   border-radius: var(--radius-xs);
-  background: var(--bg);
-  color: var(--ink-secondary);
+  background: var(--surface);
+  border: 1px solid #e7decb;
+  box-shadow: 0 1px 2px rgba(23, 37, 84, 0.05);
+  flex-shrink: 0;
 }
-.driver-badge.codex {
-  background: var(--accent-soft);
-  color: var(--accent);
+.mark-tile.sm {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
 }
-.driver-badge.claude-code {
-  background: var(--citrus-soft);
-  color: var(--citrus-cta);
+.mark-tile.is-human {
+  background: #f5f0e6;
+  border-color: var(--border-strong);
 }
-.driver-badge.antigravity {
-  background: var(--success-soft);
-  color: var(--success);
+
+.driver-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  border: 1px solid #e7decb;
+  color: var(--ink-muted);
+  letter-spacing: -0.01em;
 }
 .driver-badge.xs {
-  font-size: 10px;
+  font-size: 10.5px;
   padding: 1px 6px;
 }
 
@@ -1950,10 +1967,10 @@ select {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 12px 16px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   transition: border-color 0.14s ease;
 }
 .issue-comment-card:hover {
@@ -1967,6 +1984,7 @@ select {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .issue-comment-author {
   display: flex;
@@ -1975,24 +1993,12 @@ select {
   font-size: 13px;
   color: var(--ink);
 }
-.comment-avatar {
-  display: inline-flex;
+.issue-comment-head-right {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  font-size: 11px;
-  font-weight: 750;
-  flex-shrink: 0;
-}
-.comment-avatar.human {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.comment-avatar.agent {
-  background: var(--citrus-soft);
-  color: var(--citrus-cta);
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
 }
 .comment-time {
   font-size: 11.5px;
@@ -2006,20 +2012,19 @@ select {
   gap: 8px;
 }
 .inline-mention {
-  display: inline-block;
-  padding: 0 5px;
-  margin-right: 2px;
-  border-radius: var(--radius-xs);
-  background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
-  font-size: 12.5px;
+  background: rgba(37, 99, 235, 0.07);
+  padding: 0 4px;
+  border-radius: 4px;
+  margin-right: 1px;
 }
 .resp-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 11.5px;
+  font-weight: 550;
   color: var(--ink-muted);
 }
 .resp-status.processing {

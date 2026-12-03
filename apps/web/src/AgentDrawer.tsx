@@ -1,7 +1,8 @@
 import { type AgentInfo, type DriverType, driverLabels, type Project } from '@slate/contracts';
-import { Bot, KeyRound, Pause, Play, Plus, Star, Trash2, X } from 'lucide-react';
+import { KeyRound, Pause, Play, Plus, Star, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { api } from './api';
+import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Select } from './Select';
 
@@ -170,7 +171,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       >
         <header className="drawer-header">
           <div className="drawer-header-title">
-            <Bot size={17} />
+            <DriverGlyph variant="agents" size={17} />
             <h2>本机 Agent</h2>
             <span className="pill-count">{agents.length}</span>
           </div>
@@ -287,6 +288,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                     <div className="agent-card-top nowrap">
                       <div className="agent-card-id">
                         <span className={`dot ${dotClass}`} />
+                        <ActorMark variant={agent.driver} size="sm" />
                         <strong className="agent-name">{agent.name}</strong>
                         {isDefault && (
                           <span className="default-badge">
@@ -352,8 +354,12 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                       className="agent-sub-meta"
                       title={[driverLabels[agent.driver], authModeLabel, agent.hostLabel].filter(Boolean).join(' · ')}
                     >
-                      <span className={`driver-badge xs ${agent.driver}`}>{driverLabels[agent.driver]}</span>
-                      <span>· {authModeLabel}</span>
+                      {shouldShowDriverBadge(agent.name, agent.driver) && (
+                        <span className="driver-badge xs">{driverLabels[agent.driver]}</span>
+                      )}
+                      <span>
+                        {shouldShowDriverBadge(agent.name, agent.driver) ? `· ${authModeLabel}` : authModeLabel}
+                      </span>
                       {agent.hostLabel && <span className="agent-host">· {agent.hostLabel}</span>}
                     </div>
 
