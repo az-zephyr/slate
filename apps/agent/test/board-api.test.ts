@@ -243,4 +243,25 @@ describe('BoardApi', () => {
     expect(frames).toEqual([{ event: 'ready', data: '1' }]);
     expect(midAbortHttp.lastReq?.destroyed).toBe(true);
   });
+
+  it('passes includeRevisions and eventLimit query options on card()', async () => {
+    const urls: string[] = [];
+    const api = new BoardApi(baseCred, async input => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ id: 'card-1' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    await api.card('card-1');
+    await api.card('card-1', { includeRevisions: false });
+    await api.card('card-1', { includeRevisions: false, eventLimit: 30 });
+
+    expect(urls).toEqual([
+      `${baseCred.apiBase}/cards/card-1`,
+      `${baseCred.apiBase}/cards/card-1?includeRevisions=false`,
+      `${baseCred.apiBase}/cards/card-1?includeRevisions=false&eventLimit=30`,
+    ]);
+  });
 });

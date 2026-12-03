@@ -290,4 +290,69 @@ describe('AssistantRunner', () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('enforces readOnly driver mode and injects read-only slate CLI when credentialFile is configured', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-ro-'));
+    try {
+      const runA = makePayload('66666666-6666-4666-8666-666666666609', '盘点高风险卡片');
+      const queue = [runA];
+      const drained = deferred<void>();
+      const captured: Array<{ readOnly?: boolean; binDir: string; prompt: string }> = [];
+      const expectedBinDir = path.join(tmp, 'ro-bin');
+
+      const driver: CliDriver = {
+        type: 'claude-code',
+        authMode: 'local_session',
+        binaryPath: () => '/usr/local/bin/claude',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async opts => {
+          captured.push({ readOnly: opts.readOnly, binDir: opts.binDir, prompt: opts.prompt });
+          return {
+            driver: 'claude-code',
+            sessionId: 'sess-ro',
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+            finalOutput: '盘点完成。\n```slate-json\n{"cardRefs":[],"proposals":[]}\n```',
+          };
+        },
+      };
+
+      const runner = new AssistantRunner(
+        {
+          claimAssistantRun: async () => {
+            const next = queue.shift() ?? null;
+            if (!next) drained.resolve();
+            return { claimed: next };
+          },
+          reportAssistantRunProgress: async () => runA.run as ProjectAssistantRun,
+        },
+        driver,
+        {
+          agentId: AGENT_ID,
+          agentName: 'Claude',
+          recordsDir: tmp,
+          credentialFile: path.join(tmp, 'cred.json'),
+          cliPreparer: async () => ({
+            binDir: expectedBinDir,
+            runtimeConfigFile: path.join(tmp, 'assistant-runtime.json'),
+          }),
+        },
+      );
+
+      runner.trigger();
+      await drained.promise;
+      await runner.stop();
+
+      expect(captured).toHaveLength(1);
+      expect(captured[0]?.readOnly).toBe(true);
+      expect(captured[0]?.binDir).toBe(expectedBinDir);
+      expect(captured[0]?.prompt).toContain('只读 `slate` CLI');
+      expect(captured[0]?.prompt).toContain('slate read <cardId>');
+      expect(captured[0]?.prompt).toContain('绝对不要修改任何本地文件');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

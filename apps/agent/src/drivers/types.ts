@@ -17,6 +17,7 @@ export interface DriverRunOptions {
   imagePaths?: string[];
   streamPartial?: boolean;
   skipPermissions?: boolean;
+  readOnly?: boolean;
   onSessionStarted: (sessionId: string) => Promise<void>;
   onActivity?: (text: string) => void;
   onDelta?: (text: string) => void;

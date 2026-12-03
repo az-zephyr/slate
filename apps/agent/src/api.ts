@@ -62,8 +62,16 @@ export class BoardApi {
     return this.request<Project>(`/projects/${projectId}`);
   }
 
-  card(cardId: string) {
-    return this.request<CardDetail>(`/cards/${cardId}`);
+  card(cardId: string, options?: { includeRevisions?: boolean; eventLimit?: number }) {
+    const qs = new URLSearchParams();
+    if (options?.includeRevisions !== undefined) {
+      qs.set('includeRevisions', options.includeRevisions ? 'true' : 'false');
+    }
+    if (options?.eventLimit !== undefined) {
+      qs.set('eventLimit', String(options.eventLimit));
+    }
+    const suffix = qs.size > 0 ? `/cards/${cardId}?${qs.toString()}` : `/cards/${cardId}`;
+    return this.request<CardDetail>(suffix);
   }
 
   events(cursor: string, limit = 100) {

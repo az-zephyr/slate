@@ -2675,4 +2675,161 @@ describe('V2 Collaborative Kanban API', () => {
       rmSync(fakeHome, { recursive: true, force: true });
     }
   });
+
+  it('supports slim card detail queries (includeRevisions/eventLimit), optimistic locking, checklistOps, and ask hint', async () => {
+    const regCodex = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const codexHeader = { authorization: `Bearer ${regCodex.token}` };
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: 'Primitives', rootPath: sandboxDir },
+      })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: {
+          projectId: project.id,
+          title: '并发防踩踏卡片',
+          body: '初始背景',
+          checklist: [
+            { id: 'c1', text: '步骤一', done: false },
+            { id: 'c2', text: '步骤二', done: false },
+          ],
+        },
+      })
+    ).json();
+    expect(card.version).toBe(1);
+
+    // 1. Incremental checklistOps with matching expectedVersion succeeds
+    const patchOk = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${card.id}`,
+      headers: codexHeader,
+      payload: {
+        expectedVersion: 1,
+        checklistOps: [
+          { op: 'update', id: 'c1', done: true },
+          { op: 'add', id: 'c3', text: '步骤三' },
+        ],
+      },
+    });
+    expect(patchOk.statusCode).toBe(200);
+    const updatedV2 = patchOk.json();
+    expect(updatedV2.version).toBe(2);
+    expect(updatedV2.checklist).toHaveLength(3);
+    expect(updatedV2.checklist.find((i: { id: string }) => i.id === 'c1')?.done).toBe(true);
+    expect(updatedV2.checklist.find((i: { id: string }) => i.id === 'c3')?.text).toBe('步骤三');
+
+    // 2. Stale expectedVersion returns 409 with self-healing details
+    const patchConflict = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${card.id}`,
+      headers: codexHeader,
+      payload: {
+        expectedVersion: 1,
+        checklistOps: [{ op: 'update', id: 'c2', done: true }],
+      },
+    });
+    expect(patchConflict.statusCode).toBe(409);
+    const conflictBody = patchConflict.json();
+    expect(conflictBody.currentVersion).toBe(2);
+    expect(conflictBody.expectedVersion).toBe(1);
+    expect(conflictBody.checklist).toHaveLength(3);
+    expect(conflictBody.hint).toContain('slate read');
+
+    // 3. Invalid checklistOps id returns 400 with availableChecklistIds & hint; duplicate add id returns existingIds
+    const badOp = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${card.id}`,
+      headers: codexHeader,
+      payload: {
+        expectedVersion: 2,
+        checklistOps: [{ op: 'update', id: 'missing-id', done: true }],
+      },
+    });
+    expect(badOp.statusCode).toBe(400);
+    expect(badOp.json().availableChecklistIds).toHaveLength(3);
+    expect(badOp.json().hint).toContain('availableChecklistIds');
+
+    const dupAddOp = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${card.id}`,
+      headers: codexHeader,
+      payload: {
+        expectedVersion: 2,
+        checklistOps: [{ op: 'add', id: 'c1', text: '重复项' }],
+      },
+    });
+    expect(dupAddOp.statusCode).toBe(400);
+    expect(dupAddOp.json().existingIds).toEqual(['c1', 'c2', 'c3']);
+
+    // 4. Auto-generated id on add + remove op + idempotent no-op update
+    const patchV3 = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${card.id}`,
+      headers: codexHeader,
+      payload: {
+        expectedVersion: 2,
+        checklistOps: [
+          { op: 'remove', id: 'c2' },
+          { op: 'add', text: '自动生成ID项' },
+        ],
+      },
+    });
+    expect(patchV3.statusCode).toBe(200);
+    expect(patchV3.json().version).toBe(3);
+    expect(patchV3.json().checklist.map((i: { text: string }) => i.text)).toEqual(['步骤一', '步骤三', '自动生成ID项']);
+
+    const noopPatch = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${card.id}`,
+      headers: codexHeader,
+      payload: {
+        expectedVersion: 3,
+        checklistOps: [{ op: 'update', id: 'c1', done: true }],
+      },
+    });
+    expect(noopPatch.statusCode).toBe(200);
+    expect(noopPatch.json().version).toBe(3);
+
+    // 5. Add comments + ask decision (verify self-healing hint)
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      headers: codexHeader,
+      payload: { text: '评论 A' },
+    });
+    const askRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/decisions`,
+      headers: codexHeader,
+      payload: { question: '是否上线？' },
+    });
+    expect(askRes.statusCode).toBe(201);
+    expect(askRes.json().hint).toContain('无需再调用 slate comment');
+
+    // 6. Full GET /v1/cards/:id preserves revisions & all events; slim query omits revisions and bounds events
+    const fullDetail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(fullDetail.revisions.length).toBeGreaterThanOrEqual(2);
+    expect(fullDetail.events.length).toBeGreaterThanOrEqual(5);
+    expect(fullDetail.revisionsOmitted).toBeUndefined();
+
+    const slimDetail = (
+      await app.inject({ method: 'GET', url: `/v1/cards/${card.id}?includeRevisions=false&eventLimit=2` })
+    ).json();
+    expect(slimDetail.revisions).toEqual([]);
+    expect(slimDetail.revisionsOmitted).toBe(true);
+    expect(slimDetail.events).toHaveLength(2);
+    expect(slimDetail.eventsTruncated).toBe(true);
+    expect(slimDetail.totalEventCount).toBe(fullDetail.events.length);
+    // Latest 2 events returned in ascending serverSeq order
+    expect(slimDetail.events.map((e: { id: string }) => e.id)).toEqual(
+      fullDetail.events.slice(-2).map((e: { id: string }) => e.id),
+    );
+  });
 });

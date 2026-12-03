@@ -15,9 +15,21 @@ import {
   stripAnsi,
 } from './types.js';
 
-export function claudeArgs(sessionId?: string, opts?: { streamPartial?: boolean; skipPermissions?: boolean }) {
+export function claudeArgs(
+  sessionId?: string,
+  opts?: { streamPartial?: boolean; skipPermissions?: boolean; readOnly?: boolean },
+) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
-  if (opts?.skipPermissions) {
+  if (opts?.readOnly) {
+    args.push(
+      '--permission-mode',
+      'dontAsk',
+      '--allowedTools',
+      'Read,Grep,Glob,LS,Bash(slate *)',
+      '--disallowedTools',
+      'Edit,Write,NotebookEdit',
+    );
+  } else if (opts?.skipPermissions) {
     args.push('--dangerously-skip-permissions');
   } else {
     args.push('--permission-mode', 'acceptEdits');
@@ -165,6 +177,7 @@ export function createClaudeCodeDriver(): CliDriver {
       const args = claudeArgs(options.sessionId, {
         streamPartial: options.streamPartial,
         skipPermissions: options.skipPermissions,
+        readOnly: options.readOnly,
       });
       const env = baseEnv(options.binDir, ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']);
       const startedAt = new Date().toISOString();

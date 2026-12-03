@@ -263,6 +263,43 @@ export const cardCreateSchema = z
   .strict();
 export type CardCreateInput = z.infer<typeof cardCreateSchema>;
 
+export const checklistOpAddSchema = z
+  .object({
+    op: z.literal('add'),
+    id: z.string().trim().min(1).max(64).optional(),
+    text: z.string().trim().min(1).max(500),
+    done: z.boolean().default(false),
+  })
+  .strict();
+
+export const checklistOpUpdateSchema = z
+  .object({
+    op: z.literal('update'),
+    id: z.string().trim().min(1).max(64),
+    text: z.string().trim().min(1).max(500).optional(),
+    done: z.boolean().optional(),
+  })
+  .strict();
+
+export const checklistOpRemoveSchema = z
+  .object({
+    op: z.literal('remove'),
+    id: z.string().trim().min(1).max(64),
+  })
+  .strict();
+
+export const checklistOpSchema = z
+  .discriminatedUnion('op', [checklistOpAddSchema, checklistOpUpdateSchema, checklistOpRemoveSchema])
+  .superRefine((op, ctx) => {
+    if (op.op === 'update' && op.text === undefined && op.done === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'update 操作至少需要提供 text 或 done 之一',
+      });
+    }
+  });
+export type ChecklistOp = z.infer<typeof checklistOpSchema>;
+
 export const cardUpdateSchema = z
   .object({
     title: shortText.optional(),
@@ -270,12 +307,18 @@ export const cardUpdateSchema = z
     priority: prioritySchema.optional(),
     tags: z.array(tagSchema).max(20).optional(),
     checklist: checklistSchema.optional(),
+    checklistOps: z.array(checklistOpSchema).min(1).max(50).optional(),
+    expectedVersion: z.number().int().min(1).optional(),
     parentId: z.string().uuid().nullable().optional(),
     defaultAgentId: z.string().uuid().nullable().optional(),
     position: z.number().int().min(0).optional(),
     summary: optionalShortText.optional(),
   })
-  .strict();
+  .strict()
+  .refine(v => !(v.checklist !== undefined && v.checklistOps !== undefined), {
+    message: 'checklist 与 checklistOps 不能同时传入，请二选一（并发场景推荐 checklistOps）',
+    path: ['checklistOps'],
+  });
 export type CardUpdateInput = z.infer<typeof cardUpdateSchema>;
 
 export const cardStatusChangeSchema = z
@@ -411,6 +454,7 @@ export interface CardDecision {
   responseNote: string | null;
   createdAt: string;
   resolvedAt: string | null;
+  hint?: string;
 }
 
 export interface CardRevision {
@@ -471,6 +515,9 @@ export interface CardDetail extends CardSummary {
   children: CardSummary[];
   events: CardEvent[];
   revisions: CardRevision[];
+  eventsTruncated?: boolean;
+  totalEventCount?: number;
+  revisionsOmitted?: boolean;
   createdByKind: 'human' | 'agent';
   createdById: string;
   createdByName: string;

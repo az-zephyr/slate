@@ -18,6 +18,7 @@ export function buildAssistantPrompt(
   agentName: string,
   driver: DriverType,
   attachmentsOverride?: CardAttachment[],
+  options?: { hasReadOnlyCli?: boolean },
 ): string {
   const { run, project, cards, agents } = payload;
   const effectiveAttachments = attachmentsOverride ?? payload.attachments ?? [];
@@ -38,10 +39,14 @@ export function buildAssistantPrompt(
   }));
   const compactAgents = agents.map(a => ({ id: a.id, name: a.name, driver: a.driver, online: a.online }));
 
+  const readOnlyCliRule = options?.hasReadOnlyCli
+    ? '1. 绝对不要修改任何本地文件，不要运行 git 写操作，也不要执行任何写入看板的命令。你可以按需使用 PATH 上的只读 `slate` CLI（仅限 `slate list` / `slate read <cardId>` / `slate events [cursor] [limit] [cardId]` / `slate agents`）深入查看卡片完整正文、评论与待确认项；所有看板变更必须通过最终 `proposals` 交给人确认。'
+    : '1. 绝对不要修改任何本地文件，不要运行 git 写操作，也不要调用 `slate` CLI 写入看板。';
+
   const common = [
     `你是 Slate 看板的项目级助手「${agentName}」（驱动：${driver}）。`,
     '【严格约束】本轮为只读分析与草稿建议模式：',
-    '1. 绝对不要修改任何本地文件，不要运行 git 写操作，也不要调用 `slate` CLI 写入看板。',
+    readOnlyCliRule,
     '2. 输出分为两段（使用简体中文，简洁克制）：先直接输出给人阅读的中文正文（不要加额外标题前缀），最后紧跟一个 ```slate-json ... ``` 代码块放结构化数据。',
     `项目信息：${JSON.stringify({ id: project.id, name: project.name, description: project.description, hasRootPath: Boolean(project.rootPath) })}`,
     `在线与已注册 Agent：${JSON.stringify(compactAgents)}`,
@@ -56,7 +61,7 @@ export function buildAssistantPrompt(
 
   const fieldSplitRule = [
     '【字段分工原则（严禁 body 与 checklist 重复）】',
-    '- `body`（任务文档）：只写 1~3 句简洁的背景目标与边界约束（为什么做、范围边界、不能动什么）；若无额外约束无需凑字数，**严禁在 body 中罗列具体步骤或复述 checklist**。',
+    '- `body`（任务活文档）：沉淀目标背景、边界约束与关键取舍（起草阶段写 1~3 句简洁背景目标与边界约束即可，执行期再按需补充设计取舍与验证结论）；若无额外约束无需凑字数，**严禁在 body 中罗列具体步骤或复述 checklist**。',
     '- `checklist`（任务清单）：只放可执行、可勾选的具体动作条目（做完一条勾一条），不要写空泛背景或重复目标。',
   ].join('\n');
 

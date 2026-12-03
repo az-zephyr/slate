@@ -90,7 +90,10 @@ export async function getCardDetail(
   actor: RequestActor,
   cardId: string,
   uploadsRoot = config.uploadsDir,
+  options?: { includeRevisions?: boolean; eventLimit?: number },
 ): Promise<CardDetail> {
+  const includeRevisions = options?.includeRevisions ?? true;
+  const eventLimit = options?.eventLimit;
   return transaction(
     pool,
     async client => {
@@ -105,13 +108,38 @@ export async function getCardDetail(
       ).rows;
       const [summary, ...children] = await buildCardSummaries(client, [row, ...childRows]);
 
-      const rawEvents = (
-        await client.query<EventRow>(
-          `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
-       FROM card_events WHERE card_id = $1 ORDER BY server_seq ASC`,
-          [cardId],
-        )
-      ).rows;
+      let totalEventCount: number | undefined;
+      let rawEvents: EventRow[];
+      if (eventLimit !== undefined) {
+        const countRow = (
+          await client.query<{ count: number }>('SELECT COUNT(*) AS count FROM card_events WHERE card_id = $1', [
+            cardId,
+          ])
+        ).rows[0]!;
+        totalEventCount = Number(countRow.count);
+        rawEvents = (
+          await client.query<EventRow>(
+            `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+             FROM (
+               SELECT id, server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+               FROM card_events
+               WHERE card_id = $1
+               ORDER BY server_seq DESC
+               LIMIT $2
+             ) AS recent
+             ORDER BY server_seq ASC`,
+            [cardId, eventLimit],
+          )
+        ).rows;
+      } else {
+        rawEvents = (
+          await client.query<EventRow>(
+            `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+             FROM card_events WHERE card_id = $1 ORDER BY server_seq ASC`,
+            [cardId],
+          )
+        ).rows;
+      }
 
       const decoded = rawEvents.map(decodeEvent);
       const lastAgentEventSeq = new Map<string, bigint>();
@@ -201,33 +229,33 @@ export async function getCardDetail(
         }
       }
 
-      const revisionRows = (
-        await client.query<{
-          id: string;
-          card_id: string;
-          version: number;
-          actor_kind: 'human' | 'agent';
-          actor_id: string;
-          actor_name: string;
-          summary: string;
-          before_snapshot: string;
-          after_snapshot: string;
-          created_at: string;
-        }>(`SELECT * FROM card_revisions WHERE card_id = $1 ORDER BY version DESC LIMIT 50`, [cardId])
-      ).rows;
-
-      const revisions: CardRevision[] = revisionRows.map(r => ({
-        id: r.id,
-        cardId: r.card_id,
-        version: r.version,
-        actorKind: r.actor_kind,
-        actorId: r.actor_id,
-        actorName: r.actor_name,
-        summary: r.summary,
-        beforeSnapshot: JSON.parse(r.before_snapshot) as Record<string, unknown>,
-        afterSnapshot: JSON.parse(r.after_snapshot) as Record<string, unknown>,
-        createdAt: iso(r.created_at),
-      }));
+      const revisions: CardRevision[] = includeRevisions
+        ? (
+            await client.query<{
+              id: string;
+              card_id: string;
+              version: number;
+              actor_kind: 'human' | 'agent';
+              actor_id: string;
+              actor_name: string;
+              summary: string;
+              before_snapshot: string;
+              after_snapshot: string;
+              created_at: string;
+            }>(`SELECT * FROM card_revisions WHERE card_id = $1 ORDER BY version DESC LIMIT 50`, [cardId])
+          ).rows.map(r => ({
+            id: r.id,
+            cardId: r.card_id,
+            version: r.version,
+            actorKind: r.actor_kind,
+            actorId: r.actor_id,
+            actorName: r.actor_name,
+            summary: r.summary,
+            beforeSnapshot: JSON.parse(r.before_snapshot) as Record<string, unknown>,
+            afterSnapshot: JSON.parse(r.after_snapshot) as Record<string, unknown>,
+            createdAt: iso(r.created_at),
+          }))
+        : [];
 
       const decisionRows = (
         await client.query<DecisionRow>(
@@ -259,6 +287,10 @@ export async function getCardDetail(
         children,
         events: decoded,
         revisions,
+        ...(totalEventCount !== undefined
+          ? { totalEventCount, eventsTruncated: totalEventCount > decoded.length }
+          : {}),
+        ...(!includeRevisions ? { revisionsOmitted: true } : {}),
         createdByKind: row.created_by_kind,
         createdById: row.created_by_id,
         createdByName: row.created_by_name,

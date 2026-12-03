@@ -27,7 +27,7 @@ import { codexArgs, parseCodexDeviceOutput, parseCodexLoginStatus } from '../src
 import type { CliDriver } from '../src/drivers/index.js';
 import { detectAuthFailure, findExecutable } from '../src/drivers/types.js';
 import { resolveUserPath } from '../src/local.js';
-import { AgentLoop, isTargetedToAgent, parseMaxConcurrency } from '../src/loop.js';
+import { AgentLoop, buildPrompt, isTargetedToAgent, parseMaxConcurrency } from '../src/loop.js';
 
 describe('V2 Multi-CLI Agent Loop & Drivers', () => {
   it('builds valid headless args for codex, claude-code, and antigravity', () => {
@@ -1988,5 +1988,138 @@ describe('V2 Multi-CLI Agent Loop & Drivers', () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it('enforces true read-only sandbox flags across all CLI drivers and slims initial buildPrompt payload', () => {
+    // 1. Codex readOnly overrides skipPermissions and uses --sandbox read-only
+    const codexRo = codexArgs('/tmp/repo', 'sess-ro', { readOnly: true, skipPermissions: true });
+    expect(codexRo).toEqual(expect.arrayContaining(['--sandbox', 'read-only', 'resume', 'sess-ro']));
+    expect(codexRo).not.toContain('--approve-for-me');
+    expect(codexRo).not.toContain('--dangerously-bypass-approvals-and-sandbox');
+
+    // 2. Claude Code readOnly enforces dontAsk + read-only allowlist + write disallowlist
+    const claudeRo = claudeArgs('sess-ro', { readOnly: true, skipPermissions: true, streamPartial: true });
+    expect(claudeRo).toEqual(
+      expect.arrayContaining([
+        '--permission-mode',
+        'dontAsk',
+        '--allowedTools',
+        'Read,Grep,Glob,LS,Bash(slate *)',
+        '--disallowedTools',
+        'Edit,Write,NotebookEdit',
+        '--include-partial-messages',
+      ]),
+    );
+    expect(claudeRo).not.toContain('acceptEdits');
+    expect(claudeRo).not.toContain('--dangerously-skip-permissions');
+
+    // 3. Antigravity readOnly enforces --mode plan --sandbox even when AGY_SKIP_PERMISSIONS=1
+    const prevAgySkip = process.env.AGY_SKIP_PERMISSIONS;
+    process.env.AGY_SKIP_PERMISSIONS = '1';
+    try {
+      const agyRo = agyArgs('analyze board', 'conv-ro', { readOnly: true, skipPermissions: true });
+      expect(agyRo).toEqual([
+        '--output-format',
+        'stream-json',
+        '--mode',
+        'plan',
+        '--sandbox',
+        '--resume',
+        'conv-ro',
+        '-p=analyze board',
+      ]);
+      expect(agyRo).not.toContain('--dangerously-skip-permissions');
+    } finally {
+      if (prevAgySkip === undefined) delete process.env.AGY_SKIP_PERMISSIONS;
+      else process.env.AGY_SKIP_PERMISSIONS = prevAgySkip;
+    }
+
+    // 4. buildPrompt omits bulky revisions snapshots and trims >30 initial events while keeping trigger event
+    const now = new Date().toISOString();
+    const projectId = '44444444-4444-4444-8444-444444444444';
+    const cardId = '33333333-3333-4333-8333-333333333333';
+    const events: CardEvent[] = Array.from({ length: 35 }, (_, idx) => ({
+      id: `55555555-5555-4555-8555-${String(idx + 1).padStart(12, '0')}`,
+      serverSeq: String(idx + 1),
+      projectId,
+      cardId,
+      type: 'comment',
+      actorKind: 'human',
+      actorId: 'local-user',
+      actorName: '我',
+      data: { text: `历史评论 #${idx + 1}` },
+      createdAt: now,
+    }));
+    const card: CardDetail = {
+      id: cardId,
+      projectId,
+      projectName: 'Slate',
+      parentId: null,
+      defaultAgentId: null,
+      title: '长程任务卡',
+      body: '背景说明',
+      bodyPreview: '背景说明',
+      status: 'doing',
+      priority: 'high',
+      tags: [],
+      checklist: [],
+      checklistTotal: 0,
+      checklistDone: 0,
+      outputs: [],
+      outputCount: 0,
+      attachments: [],
+      attachmentCount: 0,
+      commentCount: 35,
+      pendingDecisionCount: 0,
+      decisions: [],
+      position: 0,
+      version: 5,
+      participants: [],
+      children: [],
+      events,
+      revisions: [
+        {
+          id: 'rev-1',
+          cardId,
+          version: 2,
+          actorKind: 'human',
+          actorId: 'local-user',
+          actorName: '我',
+          summary: '历史修改',
+          beforeSnapshot: { body: 'MEGA_SNAPSHOT_BEFORE_SHOULD_NOT_LEAK' },
+          afterSnapshot: { body: 'MEGA_SNAPSHOT_AFTER_SHOULD_NOT_LEAK' },
+          createdAt: now,
+        },
+      ],
+      createdByKind: 'human',
+      createdById: 'local-user',
+      createdByName: '我',
+      archivedAt: null,
+      completedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const prompt = buildPrompt({
+      agentName: 'Codex',
+      driver: 'codex',
+      card,
+      event: events[0]!, // Earliest event as trigger -> must still be retained!
+      workspace: {
+        workDir: '/tmp/work',
+        branch: null,
+        binDir: '/tmp/bin',
+        skillPath: '/tmp/SKILL.md',
+        runtimeConfigFile: '/tmp/runtime.json',
+      },
+    });
+
+    expect(prompt).not.toContain('MEGA_SNAPSHOT_BEFORE_SHOULD_NOT_LEAK');
+    expect(prompt).toContain('"revisionsOmitted":true');
+    expect(prompt).toContain('"eventsTruncated":true');
+    expect(prompt).toContain('"totalEventCount":35');
+    expect(prompt).toContain('历史评论 #1');
+    expect(prompt).toContain('历史评论 #35');
+    expect(prompt).not.toContain('历史评论 #2"');
   });
 });

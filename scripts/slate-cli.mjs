@@ -3,9 +3,284 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ALLOWED_STATUSES = new Set(['todo', 'doing', 'review']);
+const READ_ONLY_COMMANDS = new Set(['list', 'read', 'show', 'events', 'agents']);
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const DEFAULT_READ_EVENT_LIMIT = 30;
+
+const COMMAND_HELP = {
+  list: [
+    '用法：slate list [--status todo|doing|review|done] [--search 关键词] [--tag 标签] [--parent 父卡ID]',
+    '说明：列出当前项目的任务卡片摘要（默认排除已归档卡片）。',
+    '示例：slate list --status doing --tag 后端',
+  ].join('\n'),
+  read: [
+    '用法：slate read [cardId] [--events <1~200>] [--with-revisions]',
+    '说明：读取卡片当前快照（正文、清单、附件、产出、待确认决策、参与者与最近 N 条事件，默认 N=30 且不含全量 revisions 快照）。',
+    '选项：',
+    '  --events <1~200>  返回最近多少条事件（默认 30；更早历史请用 slate events 分页拉取）',
+    '  --with-revisions  附带只读审计快照列表 revisions（默认省略以节省上下文）',
+    '示例：slate read',
+    '      slate read <cardId> --events 50',
+  ].join('\n'),
+  events: [
+    '用法：slate events [cursor] [limit] [cardId]',
+    '说明：按单调游标增量拉取事件时间线与 nextCursor（默认当前卡；无 cardId 时按项目拉取）。',
+    '参数：cursor 为非负整数（默认 0），limit 为 1~200（默认 100）。',
+    '示例：slate events 0 50',
+  ].join('\n'),
+  agents: [
+    '用法：slate agents [--online]',
+    '说明：只读查看当前项目可用的协作者 Agent 列表（含 id、driver、在线状态与当前执行中的卡片）。',
+    '选项：--online 仅列出当前在线且已启用的 Agent。',
+    '示例：slate agents --online',
+  ].join('\n'),
+  create: [
+    "用法：slate create <<'JSON' ... JSON",
+    '说明：新建任务卡片或为当前卡拆分子卡（传 parentId）；不允许直接创建为 done 状态。',
+    '字段：title(必填), body?, status?(todo|doing|review), priority?(high|medium|low), tags?, checklist?, parentId?, defaultAgentId?, attachmentIds?',
+    "示例：slate create <<'JSON'",
+    '{"title":"补齐接口单测","body":"为卡片更新接口补齐并发冲突单测。","parentId":"<parentCardId>","tags":["后端"]}',
+    'JSON',
+  ].join('\n'),
+  update: [
+    "用法：slate update [cardId] <<'JSON' ... JSON",
+    '说明：编辑卡片正文、标题、优先级、标签或清单（自动留痕只读审计）。并发场景推荐带 expectedVersion 与 checklistOps。',
+    '字段：title?, body?, priority?, tags?, checklist?, checklistOps?, expectedVersion?, parentId?, defaultAgentId?, summary?',
+    'checklistOps 增量操作（不能与 checklist 同时传入）：',
+    '  {"op":"add","text":"新增项","id?":"c3","done?":false}',
+    '  {"op":"update","id":"c1","done":true,"text?":"修正文案"}',
+    '  {"op":"remove","id":"c2"}',
+    "示例：slate update <<'JSON'",
+    '{"expectedVersion":3,"checklistOps":[{"op":"update","id":"c1","done":true}],"summary":"完成第一项"}',
+    'JSON',
+  ].join('\n'),
+  status: [
+    '用法：slate status <todo|doing|review> [cardId] [<<\'JSON\' {"note":"..."} JSON]',
+    '说明：流转卡片状态（done 仅由人验收）。附带 note 即已记录时间线说明，无需再发同义 slate comment。',
+    "示例：slate status review <<'JSON'",
+    '{"note":"已完成实现并通过 pnpm check，请验收"}',
+    'JSON',
+  ].join('\n'),
+  comment: [
+    "用法：slate comment [cardId] <<'JSON' ... JSON",
+    '说明：在卡片评论区发表精炼进展、审查意见、附图说明或普通回复（text 与 attachmentIds 至少提供其一）。',
+    '字段：text?, attachmentIds?, replyTo?, relatesTo?',
+    "示例：slate comment <<'JSON'",
+    '{"text":"已完成回归验证，附截图如下","attachmentIds":["<attachmentId>"]}',
+    'JSON',
+  ].join('\n'),
+  output: [
+    "用法：slate output [cardId] <<'JSON' ... JSON",
+    '说明：挂载本机交付产出（相对/绝对路径、Git 分支、摘要或链接）。',
+    '字段：label(必填), path?, branch?, summary?, url?',
+    "示例：slate output <<'JSON'",
+    '{"label":"接口实现","path":"apps/api/src/domain/cards.ts","branch":"slate/a1b2/codex","summary":"新增乐观锁与局部清单更新"}',
+    'JSON',
+  ].join('\n'),
+  ask: [
+    "用法：slate ask [cardId] <<'JSON' ... JSON",
+    '说明：遇到需要人工拍板的取舍/阻塞时发起结构化待确认决策。调用后会自动写入评论并暂停当前轮次，无需再调用 slate comment。',
+    '字段：question(必填), context?, options?(可省略作开放式提问；提供时须为 2~6 项且 id 唯一，支持对象或字符串简写)',
+    "示例：slate ask <<'JSON'",
+    '{"question":"是否保留旧接口兼容？","options":[{"id":"keep","label":"保留兼容","recommended":true},{"id":"drop","label":"直接移除"}]}',
+    'JSON',
+  ].join('\n'),
+  upload: [
+    '用法：slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mimeType>]',
+    '说明：上传本机图片或文件（上限 20MB）。默认上传为未绑定附件，返回的 id 可直接用于 slate comment / slate create 的 attachmentIds；加 --bind-card 则直接挂到卡片输入附件区。',
+    '示例：slate upload ./screenshot.png',
+    '      slate upload ./report.md --bind-card',
+  ].join('\n'),
+};
+
+function resolveHelp(command) {
+  if (command === 'show') return COMMAND_HELP.read;
+  return COMMAND_HELP[command] ?? null;
+}
+
+export function formatUsage(readOnly = false) {
+  if (readOnly) {
+    return [
+      '用法（只读模式）：slate <list|read|events|agents> [args]',
+      '  list    筛选当前项目任务卡片',
+      '  read    读取单张卡片快照（默认不含全量 revisions，默认最近 30 条事件）',
+      '  events  按游标分页拉取事件时间线',
+      '  agents  查看当前项目协作者 Agent 列表',
+      '运行 slate <子命令> --help 查看详细参数。只读模式禁止写操作。',
+    ].join('\n');
+  }
+  return [
+    '用法：slate <list|read|events|agents|create|update|status|comment|output|ask|upload> [args] < json',
+    '  list    筛选当前项目任务卡片',
+    '  read    读取卡片当前快照（默认不含 revisions，默认最近 30 条事件）',
+    '  events  按游标增量拉取事件时间线',
+    '  agents  查看项目协作者 Agent 列表与在线状态',
+    '  create  新建任务卡片或拆分子卡',
+    '  update  编辑卡片内容或通过 checklistOps 增量更新清单（支持 expectedVersion 乐观锁）',
+    '  status  切换状态（todo|doing|review）',
+    '  comment 发表评论或附图说明',
+    '  output  挂载本机产出文件、分支或链接',
+    '  ask     发起结构化人工决策并挂起等待确认',
+    '  upload  上传本机图片/文件附件（用于评论附图或挂载到卡片）',
+    '运行 slate <子命令> --help 查看具体参数与 JSON 示例。',
+  ].join('\n');
+}
+
+function redactToken(text, token) {
+  if (!token) return text;
+  return text.replaceAll(token, '[redacted]');
+}
+
+function formatZodIssue(issue) {
+  if (!issue || typeof issue !== 'object') return String(issue);
+  const pathStr = Array.isArray(issue.path) && issue.path.length > 0 ? issue.path.join('.') : '(root)';
+  if (issue.code === 'unrecognized_keys' && Array.isArray(issue.keys) && issue.keys.length > 0) {
+    return `${pathStr}: 未知字段 ${issue.keys.join(', ')}（请删除未定义字段）`;
+  }
+  const msg =
+    typeof issue.message === 'string' && issue.message.trim() ? issue.message.trim() : (issue.code ?? '参数不合法');
+  return `${pathStr}: ${msg}`;
+}
+
+export function formatApiError(status, payload, token = '', command = '') {
+  const safePayload = payload && typeof payload === 'object' ? payload : {};
+  const headline = `Slate API ${status}: ${String(safePayload.message ?? `HTTP ${status}`)}`;
+  const lines = [headline];
+
+  if (Array.isArray(safePayload.issues) && safePayload.issues.length > 0) {
+    lines.push('参数校验明细：');
+    for (const issue of safePayload.issues.slice(0, 20)) {
+      lines.push(`  - ${formatZodIssue(issue)}`);
+    }
+    if (safePayload.issues.length > 20) {
+      lines.push(`  - ... 另有 ${safePayload.issues.length - 20} 项校验错误`);
+    }
+  }
+
+  if (typeof safePayload.currentVersion === 'number') {
+    const expectedPart =
+      typeof safePayload.expectedVersion === 'number' ? `（期望 v${safePayload.expectedVersion}）` : '';
+    lines.push(`当前版本：v${safePayload.currentVersion}${expectedPart}`);
+  }
+  if (typeof safePayload.currentStatus === 'string' && !headline.includes(safePayload.currentStatus)) {
+    lines.push(`当前状态：${safePayload.currentStatus}`);
+  }
+  if (Array.isArray(safePayload.existingIds) && safePayload.existingIds.length > 0) {
+    lines.push(`已存在 ID：${safePayload.existingIds.join(', ')}`);
+  }
+  if (Array.isArray(safePayload.availableChecklistIds) && safePayload.availableChecklistIds.length > 0) {
+    const formatted = safePayload.availableChecklistIds
+      .slice(0, 30)
+      .map(item => `${item.id}(${item.done ? '已完成' : '未完成'}: ${item.text})`)
+      .join(', ');
+    lines.push(`可用清单项：${formatted}`);
+  }
+  if (typeof safePayload.hint === 'string' && safePayload.hint.trim()) {
+    lines.push(`提示：${safePayload.hint.trim()}`);
+  }
+  if (command && (status === 400 || status === 409) && resolveHelp(command)) {
+    const helpCmd = command === 'show' ? 'read' : command;
+    lines.push(`查看用法：slate ${helpCmd} --help`);
+  }
+
+  return redactToken(lines.join('\n'), token);
+}
+
+function assertWritable(defaults, command) {
+  if (defaults.readOnly && !READ_ONLY_COMMANDS.has(command)) {
+    throw new Error(
+      `只读模式下禁止执行 \`slate ${command}\`；当前仅允许只读查询命令：list, read, events, agents。如需修改看板，请在最终 \`\`\`slate-json\`\`\` 代码块的 proposals 中提出待确认提案。`,
+    );
+  }
+}
+
+function parseReadArgs(argv, defaultCardId) {
+  let cardId;
+  let eventLimit = DEFAULT_READ_EVENT_LIMIT;
+  let withRevisions = false;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === '--with-revisions') {
+      withRevisions = true;
+    } else if (token === '--events') {
+      const raw = argv[i + 1];
+      if (!raw) throw new Error('参数 --events 缺少值（需为 1~200 的整数）');
+      const parsed = Number(raw);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 200) {
+        throw new Error('参数 --events 必须是 1~200 之间的整数');
+      }
+      eventLimit = parsed;
+      i += 1;
+    } else if (token.startsWith('-')) {
+      throw new Error(`不支持的 read 参数：${token}（运行 slate read --help 查看用法）`);
+    } else if (!cardId) {
+      cardId = token;
+    } else {
+      throw new Error(`多余的 read 参数：${token}（运行 slate read --help 查看用法）`);
+    }
+  }
+
+  const targetCardId = cardId ?? defaultCardId;
+  if (!targetCardId) throw new Error('请提供 cardId（用法：slate read <cardId>）');
+  return { cardId: targetCardId, eventLimit, withRevisions };
+}
+
+function parseUploadArgs(argv, defaults) {
+  let filePath;
+  let bindCard = false;
+  let bindCardId;
+  let filename;
+  let mimeType;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === '--bind-card' || token === '--card') {
+      bindCard = true;
+      const next = argv[i + 1];
+      if (next && !next.startsWith('-')) {
+        bindCardId = next;
+        i += 1;
+      }
+    } else if (token === '--filename') {
+      const next = argv[i + 1];
+      if (!next) throw new Error('参数 --filename 缺少值');
+      filename = next;
+      i += 1;
+    } else if (token === '--mime') {
+      const next = argv[i + 1];
+      if (!next) throw new Error('参数 --mime 缺少值');
+      mimeType = next;
+      i += 1;
+    } else if (token.startsWith('-')) {
+      throw new Error(`不支持的 upload 参数：${token}（运行 slate upload --help 查看用法）`);
+    } else if (!filePath) {
+      filePath = token;
+    } else {
+      throw new Error(`多余的 upload 参数：${token}（运行 slate upload --help 查看用法）`);
+    }
+  }
+
+  if (!filePath) {
+    throw new Error(
+      'upload 用法：slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mimeType>]',
+    );
+  }
+  const projectId = defaults.projectId;
+  if (!projectId) throw new Error('缺少 projectId');
+
+  const targetCardId = bindCard ? (bindCardId ?? defaults.cardId) : undefined;
+  if (bindCard && !targetCardId) {
+    throw new Error('使用 --bind-card 时需要提供 cardId（或在卡片上下文中调用）');
+  }
+
+  return { filePath, projectId, cardId: targetCardId, filename, mimeType };
+}
 
 export function createSlateCommand(request, defaults) {
   return async (command, argv = [], inputObj = undefined) => {
+    assertWritable(defaults, command);
+
     if (command === 'list') {
       const qs = new URLSearchParams();
       if (defaults.projectId) qs.set('projectId', defaults.projectId);
@@ -23,9 +298,12 @@ export function createSlateCommand(request, defaults) {
     }
 
     if (command === 'read' || command === 'show') {
-      const cardId = argv[0] ?? defaults.cardId;
-      if (!cardId) throw new Error('请提供 cardId');
-      return request(`/cards/${cardId}`);
+      const { cardId, eventLimit, withRevisions } = parseReadArgs(argv, defaults.cardId);
+      const qs = new URLSearchParams({
+        includeRevisions: withRevisions ? 'true' : 'false',
+        eventLimit: String(eventLimit),
+      });
+      return request(`/cards/${cardId}?${qs.toString()}`);
     }
 
     if (command === 'events') {
@@ -39,6 +317,31 @@ export function createSlateCommand(request, defaults) {
       if (cardId) qs.set('cardId', cardId);
       else if (defaults.projectId) qs.set('projectId', defaults.projectId);
       return request(`/events?${qs.toString()}`);
+    }
+
+    if (command === 'agents') {
+      let onlineOnly = false;
+      for (const flag of argv) {
+        if (flag === '--online') onlineOnly = true;
+        else throw new Error(`不支持的 agents 参数：${flag}（运行 slate agents --help 查看用法）`);
+      }
+      const qs = new URLSearchParams();
+      if (defaults.projectId) qs.set('projectId', defaults.projectId);
+      const suffix = qs.size > 0 ? `/agents?${qs.toString()}` : '/agents';
+      const res = await request(suffix);
+      if (!res || !Array.isArray(res.agents)) return res;
+      const filtered = onlineOnly ? res.agents.filter(a => a.online && a.enabled !== false) : res.agents;
+      return {
+        agents: filtered.map(a => ({
+          id: a.id,
+          name: a.name,
+          driver: a.driver,
+          enabled: a.enabled,
+          online: a.online,
+          loginState: a.loginState,
+          activeCards: Array.isArray(a.activeCards) ? a.activeCards : [],
+        })),
+      };
     }
 
     if (command === 'create') {
@@ -76,8 +379,10 @@ export function createSlateCommand(request, defaults) {
     if (command === 'comment') {
       const cardId = argv[0] ?? defaults.cardId;
       if (!cardId) throw new Error('请提供 cardId');
-      if (!inputObj || typeof inputObj.text !== 'string' || !inputObj.text.trim()) {
-        throw new Error('comment 需要从 stdin 传入 {"text":"..."}');
+      const hasText = typeof inputObj?.text === 'string' && inputObj.text.trim().length > 0;
+      const hasAttachments = Array.isArray(inputObj?.attachmentIds) && inputObj.attachmentIds.length > 0;
+      if (!inputObj || typeof inputObj !== 'object' || Array.isArray(inputObj) || (!hasText && !hasAttachments)) {
+        throw new Error('comment 需要从 stdin 传入 {"text":"..."} 或 {"attachmentIds":["..."]}');
       }
       return request(`/cards/${cardId}/comments`, { method: 'POST', body: inputObj });
     }
@@ -124,8 +429,50 @@ export function createSlateCommand(request, defaults) {
       return request(`/cards/${cardId}/decisions`, { method: 'POST', body: payload });
     }
 
+    if (command === 'upload') {
+      const { filePath, projectId, cardId, filename, mimeType } = parseUploadArgs(argv, defaults);
+      const resolvedPath = path.resolve(filePath);
+      let info;
+      try {
+        info = await stat(resolvedPath);
+      } catch {
+        throw new Error(`找不到要上传的文件：${filePath}`);
+      }
+      if (!info.isFile()) {
+        throw new Error(`上传目标不是普通文件：${filePath}`);
+      }
+      if (info.size === 0) {
+        throw new Error(`附件文件为空，无法上传：${filePath}`);
+      }
+      if (info.size > MAX_UPLOAD_BYTES) {
+        throw new Error(
+          `单个附件不能超过 ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))}MB（当前 ${info.size} bytes）`,
+        );
+      }
+
+      const content = await readFile(resolvedPath);
+      const qs = new URLSearchParams({
+        projectId,
+        filename: filename ?? path.basename(resolvedPath),
+      });
+      if (cardId) qs.set('cardId', cardId);
+      if (mimeType) qs.set('mimeType', mimeType);
+
+      const uploaded = await request(`/attachments?${qs.toString()}`, {
+        method: 'POST',
+        rawBody: content,
+        contentType: mimeType ?? 'application/octet-stream',
+      });
+      return {
+        ...uploaded,
+        hint: cardId
+          ? '已直接挂载到卡片输入附件区。'
+          : '已上传未绑定附件：可将 id 填入 slate comment 的 attachmentIds 数组作为评论附图，或填入 slate create 的 attachmentIds；如需直接挂载到当前卡片资料区，请加 --bind-card。',
+      };
+    }
+
     throw new Error(
-      `未知 slate 子命令：${command}。可用命令：list, read, show, events, create, update, status, comment, output, ask`,
+      `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, status, comment, output, ask, upload（运行 slate --help 查看说明）`,
     );
   };
 }
@@ -148,6 +495,17 @@ export async function loadRuntime(configFile) {
   return { runtime, cred };
 }
 
+async function detectReadOnlyHint(configFile) {
+  try {
+    const info = await stat(configFile);
+    if (!info.isFile() || (info.mode & 0o077) !== 0) return false;
+    const parsed = JSON.parse(await readFile(configFile, 'utf8'));
+    return Boolean(parsed?.readOnly);
+  } catch {
+    return false;
+  }
+}
+
 export async function main(
   configFile,
   argv = process.argv.slice(2),
@@ -159,9 +517,29 @@ export async function main(
   try {
     const [command, ...rest] = argv;
     if (!command || command === '--help' || command === '-h') {
-      stdout.write('用法：slate <list|read|show|events|create|update|status|comment|output|ask> [args] < json\n');
+      const readOnly = await detectReadOnlyHint(configFile);
+      stdout.write(`${formatUsage(readOnly)}\n`);
       return 0;
     }
+
+    if (rest.includes('--help') || rest.includes('-h')) {
+      const help = resolveHelp(command);
+      if (help) {
+        stdout.write(`${help}\n`);
+        return 0;
+      }
+      throw new Error(
+        `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, status, comment, output, ask, upload（运行 slate --help 查看说明）`,
+      );
+    }
+
+    const { runtime, cred } = await loadRuntime(configFile);
+    const defaults = {
+      cardId: runtime.cardId,
+      projectId: runtime.projectId,
+      readOnly: Boolean(runtime.readOnly),
+    };
+    assertWritable(defaults, command);
 
     let inputObj;
     const needsStdin = ['create', 'update', 'comment', 'output', 'ask'].includes(command);
@@ -176,36 +554,39 @@ export async function main(
         try {
           inputObj = JSON.parse(raw);
         } catch {
-          throw new Error('stdin 必须是合法的 JSON 对象');
+          throw new Error(`stdin 必须是合法的 JSON 对象（运行 slate ${command} --help 查看示例）`);
         }
       } else if (needsStdin) {
-        throw new Error(`${command} 需要通过 stdin 传入 JSON`);
+        throw new Error(`${command} 需要通过 stdin 传入 JSON（运行 slate ${command} --help 查看示例）`);
       }
     }
 
-    const { runtime, cred } = await loadRuntime(configFile);
     const request = async (suffix, opts = {}) => {
+      const isRaw = opts.rawBody !== undefined;
       const response = await fetcher(`${cred.apiBase}${suffix}`, {
         method: opts.method ?? 'GET',
         headers: {
           authorization: `Bearer ${cred.token}`,
-          ...(opts.body ? { 'content-type': 'application/json' } : {}),
+          ...(isRaw
+            ? { 'content-type': opts.contentType ?? 'application/octet-stream' }
+            : opts.body
+              ? { 'content-type': 'application/json' }
+              : {}),
         },
-        body: opts.body ? JSON.stringify(opts.body) : undefined,
+        body: isRaw ? opts.rawBody : opts.body ? JSON.stringify(opts.body) : undefined,
         redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(isRaw ? 60_000 : 15_000),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const msg = String(payload.message ?? `HTTP ${response.status}`).replaceAll(cred.token, '[redacted]');
-        const err = new Error(`Slate API ${response.status}: ${msg}`);
+        const err = new Error(formatApiError(response.status, payload, cred.token, command));
         err.payload = payload;
         throw err;
       }
       return payload;
     };
 
-    const invoke = createSlateCommand(request, { cardId: runtime.cardId, projectId: runtime.projectId });
+    const invoke = createSlateCommand(request, defaults);
     const result = await invoke(command, rest, inputObj);
     stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     return 0;

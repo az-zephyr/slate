@@ -417,3 +417,33 @@ test('cardCreateSchema and assistantRunCreateSchema validate attachmentIds UUIDs
     false,
   );
 });
+
+test('cardUpdateSchema validates expectedVersion and checklistOps incremental operations', () => {
+  const validOps = cardUpdateSchema.safeParse({
+    expectedVersion: 3,
+    checklistOps: [
+      { op: 'add', text: '新增验证项' },
+      { op: 'update', id: 'c1', done: true },
+      { op: 'remove', id: 'c2' },
+    ],
+    summary: '局部勾选并补充清单',
+  });
+  assert.equal(validOps.success, true);
+
+  // Reject combining full checklist with checklistOps
+  const both = cardUpdateSchema.safeParse({
+    checklist: [{ id: 'c1', text: '全量项', done: false }],
+    checklistOps: [{ op: 'update', id: 'c1', done: true }],
+  });
+  assert.equal(both.success, false);
+
+  // Reject update op with neither text nor done
+  const emptyUpdateOp = cardUpdateSchema.safeParse({
+    checklistOps: [{ op: 'update', id: 'c1' }],
+  });
+  assert.equal(emptyUpdateOp.success, false);
+
+  // Reject non-positive expectedVersion
+  assert.equal(cardUpdateSchema.safeParse({ expectedVersion: 0, title: 'x' }).success, false);
+  assert.equal(cardUpdateSchema.safeParse({ expectedVersion: -2, title: 'x' }).success, false);
+});

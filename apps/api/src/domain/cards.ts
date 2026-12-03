@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  CardCreateInput,
-  CardDetail,
-  CardOutput,
-  CardStatusChangeInput,
-  CardUpdateInput,
-  ChecklistItem,
-  DriverType,
-  Priority,
-  RoutingReason,
-  StatusChangeResult,
+import {
+  type CardCreateInput,
+  type CardDetail,
+  type CardOutput,
+  type CardStatusChangeInput,
+  type CardUpdateInput,
+  type ChecklistItem,
+  type ChecklistOp,
+  checklistSchema,
+  type DriverType,
+  type Priority,
+  type RoutingReason,
+  type StatusChangeResult,
 } from '@slate/contracts';
 import type { RequestActor } from '../auth/context.js';
 import { config } from '../config.js';
@@ -245,6 +247,48 @@ async function assertValidParentCard(client: Client, cardId: string, projectId: 
   }
 }
 
+function applyChecklistOps(current: ChecklistItem[], ops: ChecklistOp[], actorName: string): ChecklistItem[] {
+  const next: ChecklistItem[] = current.map(item => ({ ...item }));
+  for (const op of ops) {
+    if (op.op === 'add') {
+      const id = op.id ?? `c-${randomUUID().slice(0, 8)}`;
+      if (next.some(item => item.id === id)) {
+        throw new HttpError(400, `清单项 ID 已存在：${id}`, {
+          existingIds: next.map(item => item.id),
+          hint: '请更换不重复的 id，或省略 id 由服务端自动生成',
+        });
+      }
+      if (next.length >= 100) {
+        throw new HttpError(400, '任务清单最多支持 100 项');
+      }
+      next.push({ id, text: op.text, done: Boolean(op.done), updatedBy: actorName });
+    } else if (op.op === 'update') {
+      const target = next.find(item => item.id === op.id);
+      if (!target) {
+        throw new HttpError(400, `清单项不存在：${op.id}`, {
+          availableChecklistIds: next.map(item => ({ id: item.id, text: item.text, done: item.done })),
+          hint: '请从 availableChecklistIds 中核对清单项 id 后重试',
+        });
+      }
+      const textChanged = op.text !== undefined && op.text !== target.text;
+      const doneChanged = op.done !== undefined && op.done !== target.done;
+      if (textChanged) target.text = op.text!;
+      if (doneChanged) target.done = op.done!;
+      if (textChanged || doneChanged) target.updatedBy = actorName;
+    } else {
+      const idx = next.findIndex(item => item.id === op.id);
+      if (idx === -1) {
+        throw new HttpError(400, `清单项不存在：${op.id}`, {
+          availableChecklistIds: next.map(item => ({ id: item.id, text: item.text, done: item.done })),
+          hint: '请从 availableChecklistIds 中核对清单项 id 后重试',
+        });
+      }
+      next.splice(idx, 1);
+    }
+  }
+  return checklistSchema.parse(next);
+}
+
 export async function updateCard(
   pool: Pool,
   actor: RequestActor,
@@ -267,11 +311,30 @@ export async function updateCard(
       defaultAgentId: current.default_agent_id ?? null,
     };
 
+    if (input.expectedVersion !== undefined && current.version !== input.expectedVersion) {
+      throw new HttpError(
+        409,
+        `卡片版本冲突：期望版本 v${input.expectedVersion}，当前最新版本为 v${current.version}。请先运行 slate read 获取最新内容后重试`,
+        {
+          expectedVersion: input.expectedVersion,
+          currentVersion: current.version,
+          currentStatus: current.status,
+          checklist: beforeSnapshot.checklist,
+          hint: '检测到并发修改，请用 slate read 查看最新正文与清单，再基于最新 version 重试 slate update（并发场景推荐使用 checklistOps 局部更新清单）',
+        },
+      );
+    }
+
     const nextTitle = input.title ?? beforeSnapshot.title;
     const nextBody = input.body ?? beforeSnapshot.body;
     const nextPriority = input.priority ?? beforeSnapshot.priority;
     const nextTags = input.tags !== undefined ? [...new Set(input.tags)] : beforeSnapshot.tags;
-    const nextChecklist = input.checklist !== undefined ? input.checklist : beforeSnapshot.checklist;
+    const nextChecklist =
+      input.checklistOps !== undefined
+        ? applyChecklistOps(beforeSnapshot.checklist, input.checklistOps, actor.name)
+        : input.checklist !== undefined
+          ? input.checklist
+          : beforeSnapshot.checklist;
     const nextParentId = input.parentId !== undefined ? input.parentId : beforeSnapshot.parentId;
     const nextDefaultAgentId =
       input.defaultAgentId !== undefined ? input.defaultAgentId : beforeSnapshot.defaultAgentId;

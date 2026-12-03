@@ -15,15 +15,23 @@ import {
   stripAnsi,
 } from './types.js';
 
-export function agyArgs(prompt: string, sessionId?: string, options?: { skipPermissions?: boolean }) {
+export function agyArgs(
+  prompt: string,
+  sessionId?: string,
+  options?: { skipPermissions?: boolean; readOnly?: boolean },
+) {
   const args = ['--output-format', 'stream-json'];
-  const skipPermissions =
-    options?.skipPermissions ??
-    (process.env.AGY_SKIP_PERMISSIONS === '1' || process.env.AGY_SKIP_PERMISSIONS === 'true');
-  if (skipPermissions) {
-    args.push('--dangerously-skip-permissions');
-  } else if (process.env.AGY_MODE) {
-    args.push('--mode', process.env.AGY_MODE);
+  if (options?.readOnly) {
+    args.push('--mode', 'plan', '--sandbox');
+  } else {
+    const skipPermissions =
+      options?.skipPermissions ??
+      (process.env.AGY_SKIP_PERMISSIONS === '1' || process.env.AGY_SKIP_PERMISSIONS === 'true');
+    if (skipPermissions) {
+      args.push('--dangerously-skip-permissions');
+    } else if (process.env.AGY_MODE) {
+      args.push('--mode', process.env.AGY_MODE);
+    }
   }
   if (process.env.AGY_MODEL) args.push('--model', process.env.AGY_MODEL);
   if (process.env.AGY_EFFORT) args.push('--effort', process.env.AGY_EFFORT);
@@ -265,7 +273,10 @@ export function createAntigravityDriver(): CliDriver {
         return result;
       }
 
-      const args = agyArgs(options.prompt, options.sessionId, { skipPermissions: options.skipPermissions });
+      const args = agyArgs(options.prompt, options.sessionId, {
+        skipPermissions: options.skipPermissions,
+        readOnly: options.readOnly,
+      });
       const recordedArgs = args.map(a => (a.startsWith('-p=') ? `-p=<prompt:${options.prompt.length} chars>` : a));
       const env = baseEnv(options.binDir, ['AGY_ACCOUNT']);
       const startedAt = new Date().toISOString();

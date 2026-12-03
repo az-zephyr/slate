@@ -160,7 +160,30 @@ export function buildPrompt(options: {
     ].join('\n');
   }
 
-  return [...commonHeader, `当前完整卡片数据（JSON）：${JSON.stringify(card)}`, triggerLine].join('\n');
+  const { revisions: _omittedRevisions, events: allEvents, ...cardWithoutRevisions } = card;
+  const maxInitialEvents = 30;
+  let visibleEvents = allEvents;
+  let eventsTruncated = Boolean(card.eventsTruncated);
+  if (allEvents.length > maxInitialEvents) {
+    const tail = allEvents.slice(-maxInitialEvents);
+    const tailIds = new Set(tail.map(e => e.id));
+    const missingTriggers = allEvents.filter(e => triggerEventIds.has(e.id) && !tailIds.has(e.id));
+    visibleEvents = [...missingTriggers, ...tail];
+    eventsTruncated = true;
+  }
+  const initialCardSnapshot = {
+    ...cardWithoutRevisions,
+    events: visibleEvents,
+    revisionsOmitted: true,
+    ...(eventsTruncated ? { eventsTruncated: true, totalEventCount: card.totalEventCount ?? allEvents.length } : {}),
+  };
+
+  return [
+    ...commonHeader,
+    '说明：以下卡片快照默认不含历史审计 revisions，若需更早事件时间线请使用 `slate events` 分页拉取。',
+    `当前完整卡片数据（JSON）：${JSON.stringify(initialCardSnapshot)}`,
+    triggerLine,
+  ].join('\n');
 }
 
 interface ActiveCardRun {
@@ -364,7 +387,7 @@ export class AgentLoop {
   private async handle(run: ActiveCardRun, signal: AbortSignal): Promise<'completed' | 'deferred'> {
     const jobs = run.jobs;
     const firstJob = jobs[0]!;
-    const card = await this.api.card(firstJob.event.cardId);
+    const card = await this.api.card(firstJob.event.cardId, { includeRevisions: false });
     if (firstJob.phase === 'recover') {
       await this.api.comment(
         card.id,

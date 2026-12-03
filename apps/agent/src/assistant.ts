@@ -7,6 +7,7 @@ import { extractVisibleStreamState, parseAssistantOutput } from './assistant/par
 import { buildAssistantPrompt } from './assistant/prompt.js';
 import type { CliDriver } from './drivers/index.js';
 import { local, resolveUserPath } from './local.js';
+import { prepareAssistantReadOnlyCli } from './workspace.js';
 
 export { extractVisibleStreamState, parseAssistantOutput } from './assistant/parser.js';
 export { buildAssistantPrompt } from './assistant/prompt.js';
@@ -25,6 +26,8 @@ export class AssistantRunner {
       agentId: string;
       agentName: string;
       recordsDir: string;
+      credentialFile?: string;
+      cliPreparer?: typeof prepareAssistantReadOnlyCli;
       onAuthChanged?: () => void;
       log?: (msg: string) => void;
     },
@@ -95,7 +98,8 @@ export class AssistantRunner {
     const { run, project } = payload;
     this.log(`开始处理项目助手任务 ${run.id.slice(0, 8)} (${run.kind})`);
 
-    // Use read-only workspace when requested and valid; otherwise isolated empty dir (no slate CLI on PATH!).
+    // Use read-only workspace when requested and valid; otherwise isolated empty dir.
+    // When credentialFile is configured, expose a read-only `slate` CLI (list/read/events/agents only).
     const fallbackDir = path.join(local, 'assistant-sandbox', project.id);
     const emptyBinDir = path.join(local, 'assistant-empty-bin');
     await Promise.all([
@@ -103,11 +107,25 @@ export class AssistantRunner {
       mkdir(emptyBinDir, { recursive: true, mode: 0o700 }),
     ]);
 
+    let binDir = emptyBinDir;
+    let hasReadOnlyCli = false;
+    if (this.options.credentialFile) {
+      const cliPreparer = this.options.cliPreparer ?? prepareAssistantReadOnlyCli;
+      const prepared = await cliPreparer({
+        projectId: project.id,
+        agentId: this.options.agentId,
+        credentialFile: this.options.credentialFile,
+        runId: run.id,
+      });
+      binDir = prepared.binDir;
+      hasReadOnlyCli = true;
+    }
+
     const resolvedRoot = project.rootPath?.trim() ? resolveUserPath(project.rootPath) : '';
     const workDir = run.options.readWorkspace && resolvedRoot && existsSync(resolvedRoot) ? resolvedRoot : fallbackDir;
 
     // When running inside the isolated assistant sandbox, stage read-only copies inside workDir
-    // so sandboxed CLIs (e.g. Claude Code in acceptEdits mode) can read them without directory prompts.
+    // so sandboxed CLIs can read them without directory prompts.
     const rawAttachments = payload.attachments ?? [];
     let stagedDir: string | null = null;
     let effectiveAttachments = rawAttachments;
@@ -134,7 +152,9 @@ export class AssistantRunner {
       .filter(a => a.kind === 'image' && Boolean(a.localPath) && existsSync(a.localPath))
       .map(a => a.localPath);
 
-    const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments);
+    const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments, {
+      hasReadOnlyCli,
+    });
     const recordFile = path.join(this.options.recordsDir, `assistant-${run.id}.json`);
 
     let lastPush = 0;
@@ -197,11 +217,12 @@ export class AssistantRunner {
       this.driver.run({
         prompt,
         workDir,
-        binDir: emptyBinDir,
+        binDir,
         signal,
         recordFile,
         sessionId,
         ...(imagePaths.length > 0 ? { imagePaths } : {}),
+        readOnly: true,
         streamPartial: true,
         onSessionStarted: async sid => {
           await this.api.reportAssistantRunProgress(run.id, { status: 'running', sessionId: sid }).catch(() => {});

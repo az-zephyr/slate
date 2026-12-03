@@ -135,3 +135,28 @@ export async function prepareCardWorkspace(options: {
 
   return { workDir, branch, binDir, skillPath, runtimeConfigFile };
 }
+
+export async function prepareAssistantReadOnlyCli(options: {
+  projectId: string;
+  agentId: string;
+  credentialFile: string;
+  runId: string;
+}): Promise<{ binDir: string; runtimeConfigFile: string }> {
+  const { projectId, agentId, credentialFile, runId } = options;
+  const runtimeConfigFile = path.join(local, 'runtimes', `assistant-${agentId}-${projectId}.json`);
+  await atomicJson(runtimeConfigFile, {
+    credentialFile,
+    projectId,
+    runId,
+    readOnly: true,
+  });
+
+  const binDir = path.join(local, 'bins', `assistant-${agentId}-${projectId}`);
+  await mkdir(binDir, { recursive: true, mode: 0o700 });
+  const launcher = `#!${process.execPath}\nimport { main } from ${JSON.stringify(pathToFileURL(path.join(root, 'scripts/slate-cli.mjs')).href)};\nprocess.exitCode = await main(${JSON.stringify(runtimeConfigFile)});\n`;
+  const slateBin = path.join(binDir, 'slate');
+  await writeFile(slateBin, launcher, { mode: 0o700 });
+  await chmod(slateBin, 0o700);
+
+  return { binDir, runtimeConfigFile };
+}

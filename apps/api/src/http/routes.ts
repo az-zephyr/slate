@@ -115,6 +115,13 @@ const cardListQuery = z
   })
   .strict();
 
+const cardDetailQuery = z
+  .object({
+    includeRevisions: optionalQueryBoolean,
+    eventLimit: z.coerce.number().int().min(1).max(200).optional(),
+  })
+  .strict();
+
 function requireHuman(req: FastifyRequest, action: string) {
   if (req.actor.kind !== 'human') throw new HttpError(403, `仅本机操作者可以${action}`);
 }
@@ -341,7 +348,10 @@ export function registerRoutes(
     return reply.code(201).send(await createCard(pool, request.actor, data, streams.publish, options.uploadsRoot));
   });
 
-  app.get('/v1/cards/:id', async request => getCardDetail(pool, request.actor, idParam(request), options.uploadsRoot));
+  app.get('/v1/cards/:id', async request => {
+    const query = cardDetailQuery.parse(request.query);
+    return getCardDetail(pool, request.actor, idParam(request), options.uploadsRoot, query);
+  });
 
   app.patch('/v1/cards/:id', async request => {
     const data = cardUpdateSchema.parse(request.body);

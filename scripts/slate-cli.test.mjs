@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { createSlateCommand, loadRuntime, main } from './slate-cli.mjs';
+import { createSlateCommand, formatApiError, loadRuntime, main } from './slate-cli.mjs';
 
 function createBufferWriter() {
   let text = '';
@@ -76,8 +76,8 @@ test('slate CLI supports full card editing, filtering, events, and status comman
     calls[0].suffix,
     '/cards?projectId=proj-1&status=doing&search=%E7%99%BB%E5%BD%95&tag=%E5%90%8E%E7%AB%AF&parentId=card-0',
   );
-  assert.equal(calls[1].suffix, '/cards/card-1');
-  assert.equal(calls[2].suffix, '/cards/card-8');
+  assert.equal(calls[1].suffix, '/cards/card-1?includeRevisions=false&eventLimit=30');
+  assert.equal(calls[2].suffix, '/cards/card-8?includeRevisions=false&eventLimit=30');
   assert.equal(calls[3].suffix, '/events?cursor=0&limit=100&cardId=card-1');
   assert.equal(calls[4].suffix, '/events?cursor=42&limit=50&cardId=card-9');
   assert.equal(calls[5].method, 'POST');
@@ -322,4 +322,274 @@ test('main validates stdin errors, redacts Bearer token in API errors, and appen
   );
   assert.equal(connCode, 1);
   assert.match(errConn.output(), /fetch failed \(ECONNREFUSED\)/);
+});
+
+test('slate read supports --events and --with-revisions, and per-command --help prints without reading stdin', async () => {
+  const calls = [];
+  const cmd = createSlateCommand(
+    async suffix => {
+      calls.push(suffix);
+      return { ok: true };
+    },
+    { cardId: 'card-1', projectId: 'proj-1' },
+  );
+
+  await cmd('read', ['--events', '50']);
+  await cmd('read', ['card-9', '--with-revisions', '--events', '12']);
+  assert.deepEqual(calls, [
+    '/cards/card-1?includeRevisions=false&eventLimit=50',
+    '/cards/card-9?includeRevisions=true&eventLimit=12',
+  ]);
+  await assert.rejects(() => cmd('read', ['--events', '0']), /1~200/);
+  await assert.rejects(() => cmd('read', ['--bad']), /不支持的 read 参数/);
+
+  // Per-command --help returns 0 without reading stdin or touching runtime file
+  const stdoutUpdateHelp = createBufferWriter();
+  const stderrUpdateHelp = createBufferWriter();
+  const throwingStdin = {
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          throw new Error('stdin should not be read for --help');
+        },
+      };
+    },
+  };
+  const helpCode = await main(
+    '/nonexistent/runtime.json',
+    ['update', '--help'],
+    throwingStdin,
+    stdoutUpdateHelp,
+    stderrUpdateHelp,
+  );
+  assert.equal(helpCode, 0);
+  assert.equal(stderrUpdateHelp.output(), '');
+  assert.match(stdoutUpdateHelp.output(), /checklistOps/);
+  assert.match(stdoutUpdateHelp.output(), /expectedVersion/);
+});
+
+test('formatApiError and main surface Zod issues, 409 conflict hints, and redact tokens', async t => {
+  const formatted = formatApiError(
+    400,
+    {
+      message: '请求参数不合法',
+      issues: [
+        { path: ['checklistOps', 0, 'id'], code: 'invalid_type', message: 'Required' },
+        { path: [], code: 'unrecognized_keys', keys: ['extraField'], message: 'Unrecognized key(s)' },
+      ],
+    },
+    'secret_tok',
+    'update',
+  );
+  assert.match(formatted, /参数校验明细/);
+  assert.match(formatted, /checklistOps\.0\.id: Required/);
+  assert.match(formatted, /未知字段 extraField/);
+  assert.match(formatted, /查看用法：slate update --help/);
+
+  const fixture = await setupRuntimeFixture(t, { token: 'sl_secret_xyz' });
+  const errConflict = createBufferWriter();
+  const code = await main(
+    fixture.configFile,
+    ['update'],
+    Readable.from(['{"expectedVersion":1,"title":"冲突测试"}']),
+    createBufferWriter(),
+    errConflict,
+    async () =>
+      new Response(
+        JSON.stringify({
+          message: '卡片版本冲突',
+          expectedVersion: 1,
+          currentVersion: 4,
+          hint: '请先 slate read（token=sl_secret_xyz）',
+        }),
+        { status: 409, headers: { 'content-type': 'application/json' } },
+      ),
+  );
+  assert.equal(code, 1);
+  assert.doesNotMatch(errConflict.output(), /sl_secret_xyz/);
+  assert.match(errConflict.output(), /当前版本：v4（期望 v1）/);
+  assert.match(errConflict.output(), /提示：请先 slate read（token=\[redacted\]）/);
+  assert.match(errConflict.output(), /查看用法：slate update --help/);
+});
+
+test('readOnly mode permits list/read/events/agents and hard-blocks write commands before reading stdin', async t => {
+  const fixture = await setupRuntimeFixture(t);
+  const roConfig = path.join(fixture.dir, 'ro-runtime.json');
+  await writeFile(roConfig, JSON.stringify({ credentialFile: fixture.credFile, projectId: 'proj-1', readOnly: true }), {
+    mode: 0o600,
+  });
+  await chmod(roConfig, 0o600);
+
+  // Top-level --help reflects read-only mode
+  const stdoutHelp = createBufferWriter();
+  assert.equal(await main(roConfig, ['--help'], Readable.from([]), stdoutHelp, createBufferWriter()), 0);
+  assert.match(stdoutHelp.output(), /只读模式/);
+  assert.doesNotMatch(stdoutHelp.output(), /update/);
+
+  // Write command fails immediately without reading stdin or making HTTP calls
+  const stderrBlocked = createBufferWriter();
+  let fetched = false;
+  const blockedCode = await main(
+    roConfig,
+    ['update'],
+    {
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            throw new Error('should not read stdin when blocked by readOnly');
+          },
+        };
+      },
+    },
+    createBufferWriter(),
+    stderrBlocked,
+    async () => {
+      fetched = true;
+      throw new Error('should not fetch');
+    },
+  );
+  assert.equal(blockedCode, 1);
+  assert.equal(fetched, false);
+  assert.match(stderrBlocked.output(), /只读模式下禁止执行/);
+
+  // Read-only agents command works and supports --online
+  const stdoutAgents = createBufferWriter();
+  const agentsCode = await main(
+    roConfig,
+    ['agents', '--online'],
+    Readable.from([]),
+    stdoutAgents,
+    createBufferWriter(),
+    async url => {
+      assert.equal(url, 'http://127.0.0.1:4310/v1/agents?projectId=proj-1');
+      return new Response(
+        JSON.stringify({
+          agents: [
+            {
+              id: 'a1',
+              name: 'Codex',
+              driver: 'codex',
+              enabled: true,
+              online: true,
+              loginState: 'logged_in',
+              activeCards: [],
+              hostLabel: 'secret-host',
+            },
+            {
+              id: 'a2',
+              name: 'Claude',
+              driver: 'claude-code',
+              enabled: true,
+              online: false,
+              loginState: 'logged_in',
+              activeCards: [],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+  );
+  assert.equal(agentsCode, 0);
+  const parsedAgents = JSON.parse(stdoutAgents.output());
+  assert.equal(parsedAgents.agents.length, 1);
+  assert.equal(parsedAgents.agents[0].id, 'a1');
+  assert.equal(parsedAgents.agents[0].hostLabel, undefined);
+});
+
+test('slate upload sends binary file attachments and comment supports attachmentIds-only payloads', async t => {
+  const fixture = await setupRuntimeFixture(t);
+  const sampleFile = path.join(fixture.dir, 'report.png');
+  const emptyFile = path.join(fixture.dir, 'empty.txt');
+  await writeFile(sampleFile, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  await writeFile(emptyFile, Buffer.alloc(0));
+
+  const requests = [];
+  const fetcher = async (url, init) => {
+    requests.push({ url, init });
+    return new Response(JSON.stringify({ id: 'att-1', filename: 'report.png', kind: 'image', sizeBytes: 4 }), {
+      status: 201,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  // 1. Default unbound upload (for comment/create attachmentIds)
+  const stdoutUnbound = createBufferWriter();
+  const stderrUnbound = createBufferWriter();
+  const unboundCode = await main(
+    fixture.configFile,
+    ['upload', sampleFile, '--mime', 'image/png'],
+    Readable.from([]),
+    stdoutUnbound,
+    stderrUnbound,
+    fetcher,
+  );
+  assert.equal(unboundCode, 0);
+  assert.equal(stderrUnbound.output(), '');
+  assert.equal(
+    requests[0].url,
+    'http://127.0.0.1:4310/v1/attachments?projectId=proj-1&filename=report.png&mimeType=image%2Fpng',
+  );
+  assert.equal(requests[0].init.headers['content-type'], 'image/png');
+  assert.equal(Buffer.isBuffer(requests[0].init.body), true);
+  assert.match(JSON.parse(stdoutUnbound.output()).hint, /attachmentIds/);
+
+  // 2. Bound upload with --bind-card
+  const stdoutBound = createBufferWriter();
+  const boundCode = await main(
+    fixture.configFile,
+    ['upload', sampleFile, '--bind-card', '--filename', 'custom.png'],
+    Readable.from([]),
+    stdoutBound,
+    createBufferWriter(),
+    fetcher,
+  );
+  assert.equal(boundCode, 0);
+  assert.equal(
+    requests[1].url,
+    'http://127.0.0.1:4310/v1/attachments?projectId=proj-1&filename=custom.png&cardId=card-1',
+  );
+  assert.match(JSON.parse(stdoutBound.output()).hint, /卡片输入附件区/);
+
+  // 3. Rejects empty or missing files locally before HTTP
+  const stderrEmpty = createBufferWriter();
+  assert.equal(
+    await main(
+      fixture.configFile,
+      ['upload', emptyFile],
+      Readable.from([]),
+      createBufferWriter(),
+      stderrEmpty,
+      fetcher,
+    ),
+    1,
+  );
+  assert.match(stderrEmpty.output(), /附件文件为空/);
+
+  const stderrMissing = createBufferWriter();
+  assert.equal(
+    await main(
+      fixture.configFile,
+      ['upload', path.join(fixture.dir, 'no-such-file.png')],
+      Readable.from([]),
+      createBufferWriter(),
+      stderrMissing,
+      fetcher,
+    ),
+    1,
+  );
+  assert.match(stderrMissing.output(), /找不到要上传的文件/);
+
+  // 4. comment accepts attachmentIds-only payload without text
+  const stdoutComment = createBufferWriter();
+  const commentCode = await main(
+    fixture.configFile,
+    ['comment'],
+    Readable.from(['{"attachmentIds":["att-1"]}']),
+    stdoutComment,
+    createBufferWriter(),
+    fetcher,
+  );
+  assert.equal(commentCode, 0);
+  assert.deepEqual(JSON.parse(requests[2].init.body), { attachmentIds: ['att-1'] });
 });

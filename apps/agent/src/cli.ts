@@ -54,6 +54,7 @@ export async function runAgentProcess(options: {
   const assistant = new AssistantRunner(api, driver, {
     agentId: credential.agentId,
     agentName: credential.name,
+    credentialFile: file,
     recordsDir,
     onAuthChanged: () => {
       void presence?.report();
