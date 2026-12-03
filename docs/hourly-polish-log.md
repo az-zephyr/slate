@@ -28,7 +28,6 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则的“为抽而抽”样板重构。
 
-- [ ] **真实链路与边界（高优）**：为 `apps/api/src/domain/assistant.ts` 中 `claimNextAssistantRun` 补充 `rowid ASC` 同毫秒平手排序，消除高并发/单测同毫秒建单时的队列乱序（本轮已在 `slate-api.test.ts` 实测复现）
 - [ ] **真实链路与边界（高优）**：修复 `apps/agent/src/local.ts` 中 `ensureCredential` 复用本地凭据时未校验 `options.projectId` 匹配的问题，避免带 `--project` 启动时误复用其他项目或全局凭据
 - [ ] **端到端测试**：在 `tests/e2e/slate.spec.ts` 补充结构化决策（`slate ask` 待确认角标与一键拍板）及移回待办自动停止 Agent 的端到端用例覆盖
 - [ ] **真实链路与边界**：为 `apps/agent/src/watch.ts` 的 `watchEvents`（SSE 断线重连、指令路由与 stale 定时器清理）与 `apps/agent/src/presence.ts` 的 `AgentPresenceReporter` 补齐核心单测
@@ -50,6 +49,7 @@
 | 2026-12-03 02:51 | 端到端与核心契约测试 | 修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu`、手动建卡表单、自定义 `Select` 组合框及评论区占位文案的定位器并消除看板/抽屉标题严格模式冲突；补齐「待办→点击执行唤醒默认 Agent→待验收 SSE 同步→@ 自动补全响应状态→自定义 Select 验收完成」完整人机协同主链路断言 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `test(e2e): align kanban collaboration spec with current UI and lifecycle` |
 | 2026-12-03 04:48 | 真实链路与可诊断性 | 加固 `scripts/slate-cli.mjs` 的本地参数校验：`list --status` 严格校验 `todo\|doing\|review\|done`，`ask` 提取 `normalizeAskOptions` 校验非数组/数量（2～6）/非字符串与非对象元素（含 `null`）/空 `label`/重复 `id` 并在发请求前给出可读中文报错；在 `scripts/slate-cli.test.mjs` 补充对应单测 | `pnpm check` / `pnpm build` 全通过 | `fix(cli): validate ask options and list status locally in slate cli` |
 | 2026-12-03 06:50 | 真实链路与可诊断性 | 修复 `apps/api/src/domain/cards/shared.ts` 中 `resolveMentionAgents` 放行已停用 Agent（改为 400 明确拦截）及 `apps/api/src/domain/cards/decisions.ts` 中 `resolveCardDecision`（`wakeAgent: true`）仍唤醒已停用或跨项目 Agent 的缺口，避免评论残留永久 `pending` 响应状态，并在 `apps/api/test/slate-api.test.ts` 补齐边界单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): guard disabled and cross-project agents in mentions and decision resolution` |
+| 2026-12-03 08:48 | 真实链路与可诊断性 | 为 `apps/api/src/domain/assistant.ts` 中 `claimNextAssistantRun`（替代随机 UUID `id ASC`）、`listAssistantRuns` 及同线程 `priorSessionId` 复用查询补充 SQLite `rowid` 同毫秒平手排序，消除同毫秒建单导致的 FIFO 队列乱序与会话复用漂移，并在 `apps/api/test/slate-api.test.ts` 补充确定性回归单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): break same-millisecond assistant run ties by rowid` |
 
 ---
 

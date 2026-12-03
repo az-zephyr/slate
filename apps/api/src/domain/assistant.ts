@@ -124,7 +124,7 @@ export async function createAssistantRun(
         await client.query<{ session_id: string }>(
           `SELECT session_id FROM project_assistant_runs
            WHERE project_id = $1 AND thread_id = $2 AND agent_id = $3 AND session_id IS NOT NULL
-           ORDER BY created_at DESC LIMIT 1`,
+           ORDER BY created_at DESC, rowid DESC LIMIT 1`,
           [input.projectId, threadId, input.agentId],
         )
       ).rows[0];
@@ -183,7 +183,7 @@ export async function listAssistantRuns(
   const order = filters.threadId ? 'ASC' : 'DESC';
   const rows = (
     await pool.query<AssistantRunRow>(
-      `${RUN_SELECT} WHERE ${conditions.join(' AND ')} ORDER BY r.created_at ${order} LIMIT ${limitParam}`,
+      `${RUN_SELECT} WHERE ${conditions.join(' AND ')} ORDER BY r.created_at ${order}, r.rowid ${order} LIMIT ${limitParam}`,
       params,
     )
   ).rows;
@@ -220,7 +220,7 @@ export async function claimNextAssistantRun(
          WHERE agent_id = $1
            AND status = 'queued'
            AND ($2 IS NULL OR project_id = $2)
-         ORDER BY created_at ASC, id ASC LIMIT 1`,
+         ORDER BY created_at ASC, rowid ASC LIMIT 1`,
         [freshAgent.id, freshAgent.project_id],
       )
     ).rows[0];

@@ -2838,4 +2838,130 @@ describe('V2 Collaborative Kanban API', () => {
     const cardsInA = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${projectA.id}` })).json();
     expect(cardsInA.map((c: { title: string }) => c.title)).toEqual(['决策与提及边界卡']);
   });
+
+  it('breaks same-millisecond timestamp ties by rowid in assistant run claiming, listing, and session reuse', async () => {
+    const reg = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: '同毫秒排序测试 Agent', driver: 'codex' },
+      })
+    ).json();
+    const agentHeader = { authorization: `Bearer ${reg.token}` };
+
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '同毫秒队列项目', rootPath: sandboxDir },
+      })
+    ).json();
+
+    const first = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: project.id,
+          agentId: reg.agent.id,
+          kind: 'assistant_chat',
+          prompt: '第一条任务',
+        },
+      })
+    ).json();
+
+    const second = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: project.id,
+          threadId: first.threadId,
+          agentId: reg.agent.id,
+          kind: 'assistant_chat',
+          prompt: '第二条任务',
+        },
+      })
+    ).json();
+
+    // Force identical created_at and invert lexical UUID order (firstId > secondId) to verify rowid tie-breaking.
+    const sameTimestamp = '2026-12-03T00:00:00.000000Z';
+    const firstId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const secondId = '00000000-0000-4000-8000-000000000000';
+    await db.pool.query('UPDATE project_assistant_runs SET id = $1, created_at = $2 WHERE id = $3', [
+      firstId,
+      sameTimestamp,
+      first.id,
+    ]);
+    await db.pool.query('UPDATE project_assistant_runs SET id = $1, created_at = $2 WHERE id = $3', [
+      secondId,
+      sameTimestamp,
+      second.id,
+    ]);
+
+    // 1. Listing follows insertion order (ASC within thread, DESC across project)
+    const threadRunsRes = await app.inject({
+      method: 'GET',
+      url: `/v1/assistant/runs?projectId=${project.id}&threadId=${first.threadId}`,
+    });
+    expect(threadRunsRes.statusCode).toBe(200);
+    expect(threadRunsRes.json().runs.map((r: { id: string }) => r.id)).toEqual([firstId, secondId]);
+
+    const projectRunsRes = await app.inject({
+      method: 'GET',
+      url: `/v1/assistant/runs?projectId=${project.id}`,
+    });
+    expect(projectRunsRes.statusCode).toBe(200);
+    expect(projectRunsRes.json().runs.map((r: { id: string }) => r.id)).toEqual([secondId, firstId]);
+
+    // 2. Claiming strictly follows FIFO insertion order even when firstId > secondId
+    const claimed1 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents/assistant-runs/claim',
+        headers: agentHeader,
+        payload: {},
+      })
+    ).json().claimed;
+    expect(claimed1.run.id).toBe(firstId);
+
+    const claimed2 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents/assistant-runs/claim',
+        headers: agentHeader,
+        payload: {},
+      })
+    ).json().claimed;
+    expect(claimed2.run.id).toBe(secondId);
+
+    // 3. Continuing the same thread reuses the later-inserted run's sessionId on same-ms tie
+    await app.inject({
+      method: 'POST',
+      url: `/v1/agents/assistant-runs/${firstId}/progress`,
+      headers: agentHeader,
+      payload: { status: 'succeeded', sessionId: 'sess-first' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/agents/assistant-runs/${secondId}/progress`,
+      headers: agentHeader,
+      payload: { status: 'succeeded', sessionId: 'sess-second' },
+    });
+
+    const third = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: project.id,
+          threadId: first.threadId,
+          agentId: reg.agent.id,
+          kind: 'assistant_chat',
+          prompt: '第三条继续会话',
+        },
+      })
+    ).json();
+    expect(third.sessionId).toBe('sess-second');
+  });
 });
