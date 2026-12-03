@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, stat, unlink } from 'node:fs/promises';
+import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import {
@@ -58,6 +58,7 @@ interface AttachmentRow {
   project_id: string;
   card_id: string | null;
   event_id: string | null;
+  output_id: string | null;
   filename: string;
   mime_type: string;
   kind: AttachmentKind;
@@ -69,7 +70,7 @@ interface AttachmentRow {
 }
 
 const ATTACHMENT_COLS =
-  'id, project_id, card_id, event_id, filename, mime_type, kind, size_bytes, storage_path, uploaded_by_kind, uploaded_by_name, created_at';
+  'id, project_id, card_id, event_id, output_id, filename, mime_type, kind, size_bytes, storage_path, uploaded_by_kind, uploaded_by_name, created_at';
 
 export function sanitizeFilename(raw: string): string {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: strip control characters from user filenames
@@ -213,7 +214,7 @@ export async function uploadAttachment(
     }
     const existingCount = (
       await pool.query<{ count: number }>(
-        'SELECT COUNT(*) AS count FROM card_attachments WHERE card_id = $1 AND event_id IS NULL',
+        'SELECT COUNT(*) AS count FROM card_attachments WHERE card_id = $1 AND event_id IS NULL AND output_id IS NULL',
         [input.cardId],
       )
     ).rows[0]!.count;
@@ -245,7 +246,7 @@ export async function uploadAttachment(
         if (card.project_id !== input.projectId) throw new HttpError(400, '附件所属项目与卡片不一致');
         const count = (
           await client.query<{ count: number }>(
-            'SELECT COUNT(*) AS count FROM card_attachments WHERE card_id = $1 AND event_id IS NULL',
+            'SELECT COUNT(*) AS count FROM card_attachments WHERE card_id = $1 AND event_id IS NULL AND output_id IS NULL',
             [input.cardId],
           )
         ).rows[0]!.count;
@@ -387,24 +388,29 @@ export async function bindAttachmentsToCard(
   }
 
   const placeholders = unique.map((_, i) => `$${i + 1}`).join(', ');
-  const { rows } = await client.query<{ id: string; project_id: string; card_id: string | null }>(
-    `SELECT id, project_id, card_id FROM card_attachments WHERE id IN (${placeholders})`,
-    unique,
-  );
+  const { rows } = await client.query<{
+    id: string;
+    project_id: string;
+    card_id: string | null;
+    event_id: string | null;
+    output_id: string | null;
+  }>(`SELECT id, project_id, card_id, event_id, output_id FROM card_attachments WHERE id IN (${placeholders})`, unique);
   const byId = new Map(rows.map(r => [r.id, r]));
 
   for (const id of unique) {
     const row = byId.get(id);
     if (!row) throw new HttpError(400, `附件不存在或已过期：${id}`);
     if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
-    if (row.card_id !== null) throw new HttpError(400, '附件已绑定到其他卡片');
+    if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
+      throw new HttpError(400, '附件已绑定到其他卡片');
+    }
   }
 
   const updatePlaceholders = unique.map((_, i) => `$${i + 3}`).join(', ');
   await client.query(
     `UPDATE card_attachments
      SET card_id = $1
-     WHERE project_id = $2 AND card_id IS NULL AND id IN (${updatePlaceholders})`,
+     WHERE project_id = $2 AND card_id IS NULL AND event_id IS NULL AND output_id IS NULL AND id IN (${updatePlaceholders})`,
     [cardId, projectId, ...unique],
   );
 }
@@ -451,13 +457,16 @@ export async function validateCommentAttachments(
     project_id: string;
     card_id: string | null;
     event_id: string | null;
-  }>(`SELECT id, project_id, card_id, event_id FROM card_attachments WHERE id IN (${placeholders})`, unique);
+    output_id: string | null;
+  }>(`SELECT id, project_id, card_id, event_id, output_id FROM card_attachments WHERE id IN (${placeholders})`, unique);
   const byId = new Map(rows.map(r => [r.id, r]));
   for (const id of unique) {
     const row = byId.get(id);
     if (!row) throw new HttpError(400, `附件不存在或已过期：${id}`);
     if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
-    if (row.card_id !== null || row.event_id !== null) throw new HttpError(400, '附件已绑定到其他卡片或评论');
+    if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
+      throw new HttpError(400, '附件已绑定到其他卡片或评论');
+    }
   }
   return unique;
 }
@@ -475,7 +484,7 @@ export async function bindAttachmentsToComment(
   await client.query(
     `UPDATE card_attachments
      SET card_id = $1, event_id = $2
-     WHERE project_id = $3 AND card_id IS NULL AND event_id IS NULL AND id IN (${placeholders})`,
+     WHERE project_id = $3 AND card_id IS NULL AND event_id IS NULL AND output_id IS NULL AND id IN (${placeholders})`,
     [cardId, eventId, projectId, ...attachmentIds],
   );
   return fetchAttachmentsByIds(client, projectId, attachmentIds, uploadsRoot);
@@ -489,11 +498,160 @@ export async function fetchCardAttachments(
   const { rows } = await db.query<AttachmentRow>(
     `SELECT ${ATTACHMENT_COLS}
      FROM card_attachments
-     WHERE card_id = $1 AND event_id IS NULL
+     WHERE card_id = $1 AND event_id IS NULL AND output_id IS NULL
      ORDER BY created_at ASC, id ASC`,
     [cardId],
   );
   return rows.map(row => mapAttachment(row, uploadsRoot));
+}
+
+export async function stageManagedOutputText(
+  uploadsRoot: string,
+  projectId: string,
+  rawFilename: string,
+  rawMimeType: string | undefined,
+  content: string,
+): Promise<{
+  id: string;
+  filename: string;
+  mimeType: string;
+  kind: AttachmentKind;
+  sizeBytes: number;
+  storagePath: string;
+  diskPath: string;
+}> {
+  const id = randomUUID();
+  const filename = sanitizeFilename(rawFilename);
+  const mimeType = normalizeMimeType(rawMimeType, filename);
+  const kind: AttachmentKind = INLINE_IMAGE_MIMES.has(mimeType) ? 'image' : 'file';
+  const ext = safeExtension(filename, mimeType);
+  const now = new Date();
+  const ym = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const storagePath = `${projectId}/${ym}/${id}${ext}`;
+  const diskPath = resolveSafeStoragePath(uploadsRoot, storagePath);
+  const buf = Buffer.from(content, 'utf8');
+  if (buf.byteLength === 0) throw new HttpError(400, '产出文档内容不能为空');
+  if (buf.byteLength > ATTACHMENT_MAX_BYTES) {
+    throw new HttpError(413, `单个产出文件不能超过 ${Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024))}MB`);
+  }
+  await mkdir(path.dirname(diskPath), { recursive: true, mode: 0o700 });
+  await writeFile(diskPath, buf, { mode: 0o600 });
+  return { id, filename, mimeType, kind, sizeBytes: buf.byteLength, storagePath, diskPath };
+}
+
+export async function insertManagedOutputAttachment(
+  client: Client,
+  actor: RequestActor,
+  staged: {
+    id: string;
+    filename: string;
+    mimeType: string;
+    kind: AttachmentKind;
+    sizeBytes: number;
+    storagePath: string;
+  },
+  projectId: string,
+  cardId: string,
+  outputId: string,
+  uploadsRoot: string,
+): Promise<CardAttachment> {
+  const inserted = (
+    await client.query<AttachmentRow>(
+      `INSERT INTO card_attachments(
+         id, project_id, card_id, event_id, output_id, filename, mime_type, kind, size_bytes, storage_path, uploaded_by_kind, uploaded_by_name
+       ) VALUES($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11)
+       RETURNING ${ATTACHMENT_COLS}`,
+      [
+        staged.id,
+        projectId,
+        cardId,
+        outputId,
+        staged.filename,
+        staged.mimeType,
+        staged.kind,
+        staged.sizeBytes,
+        staged.storagePath,
+        actor.kind,
+        actor.name,
+      ],
+    )
+  ).rows[0]!;
+  return mapAttachment(inserted, uploadsRoot);
+}
+
+export async function bindAttachmentToOutput(
+  client: Client,
+  projectId: string,
+  cardId: string,
+  outputId: string,
+  attachmentId: string,
+  uploadsRoot: string,
+): Promise<CardAttachment> {
+  const row = (
+    await client.query<AttachmentRow>(`SELECT ${ATTACHMENT_COLS} FROM card_attachments WHERE id = $1`, [attachmentId])
+  ).rows[0];
+  if (!row) throw new HttpError(400, `产出附件不存在或已过期：${attachmentId}`);
+  if (row.project_id !== projectId) throw new HttpError(400, '产出附件不属于当前项目');
+  if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
+    throw new HttpError(400, '产出附件已绑定到其他卡片、评论或产出');
+  }
+  const updated = (
+    await client.query<AttachmentRow>(
+      `UPDATE card_attachments
+       SET card_id = $1, output_id = $2
+       WHERE id = $3 AND project_id = $4 AND card_id IS NULL AND event_id IS NULL AND output_id IS NULL
+       RETURNING ${ATTACHMENT_COLS}`,
+      [cardId, outputId, attachmentId, projectId],
+    )
+  ).rows[0];
+  if (!updated) throw new HttpError(409, '产出附件绑定冲突，请重试');
+  return mapAttachment(updated, uploadsRoot);
+}
+
+export async function fetchAttachmentsByOutputIds(
+  db: Queryable,
+  cardId: string,
+  outputIds: string[],
+  uploadsRoot: string,
+): Promise<Map<string, CardAttachment>> {
+  const map = new Map<string, CardAttachment>();
+  const unique = [...new Set(outputIds)];
+  if (unique.length === 0) return map;
+  const placeholders = unique.map((_, i) => `$${i + 2}`).join(', ');
+  const { rows } = await db.query<AttachmentRow>(
+    `SELECT ${ATTACHMENT_COLS}
+     FROM card_attachments
+     WHERE card_id = $1 AND output_id IN (${placeholders})`,
+    [cardId, ...unique],
+  );
+  for (const row of rows) {
+    if (row.output_id) map.set(row.output_id, mapAttachment(row, uploadsRoot));
+  }
+  return map;
+}
+
+export async function getOutputAttachmentFile(
+  db: Queryable,
+  cardId: string,
+  outputId: string,
+  attachmentId: string,
+  uploadsRoot: string,
+): Promise<{ filename: string; mimeType: string; kind: AttachmentKind; filePath: string } | null> {
+  const row = (
+    await db.query<AttachmentRow>(
+      `SELECT ${ATTACHMENT_COLS}
+       FROM card_attachments
+       WHERE id = $1 AND card_id = $2 AND output_id = $3`,
+      [attachmentId, cardId, outputId],
+    )
+  ).rows[0];
+  if (!row) return null;
+  return {
+    filename: row.filename,
+    mimeType: row.mime_type,
+    kind: row.kind,
+    filePath: resolveSafeStoragePath(uploadsRoot, row.storage_path),
+  };
 }
 
 export async function fetchAttachmentsByEventIds(

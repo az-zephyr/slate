@@ -72,9 +72,17 @@ const COMMAND_HELP = {
   ].join('\n'),
   output: [
     "用法：slate output [cardId] <<'JSON' ... JSON",
-    '说明：挂载本机交付产出（相对/绝对路径、Git 分支、摘要或链接）。',
-    '字段：label(必填), path?, branch?, summary?, url?',
+    '      slate output [cardId] --file <filePath> [--label <名称>] [--summary <摘要>] [--filename <name>] [--mime <mime>] [--branch <branch>] [--url <url>]',
+    '说明：挂载交付产出。支持三种方式：',
+    '  1) 托管文档报告：JSON 传入 label + content（长篇调研/方案 Markdown，上限 200K 字符，可选 filename/mimeType），自动托管落盘、不修改业务仓库；',
+    '  2) 托管文件/图片：直接传 --file <本地文件>（上限 20MB，自动上传并挂载到产出区，支持图片预览与下载），或先 slate upload 后传 attachmentId；',
+    '  3) 仓库路径/分支/外链：JSON 传入 label + path/branch/url/summary。',
+    '字段：label(必填), content?, filename?, mimeType?, attachmentId?, path?, branch?, summary?, url?',
     "示例：slate output <<'JSON'",
+    '{"label":"项目全景架构盘点","filename":"architecture-overview.md","summary":"完成只读架构盘点并标记 P0 风险","content":"# 项目全景架构\\n..."}',
+    'JSON',
+    '      slate output --file ./architecture.png --label "系统架构图" --summary "模块依赖关系"',
+    "      slate output <<'JSON'",
     '{"label":"接口实现","path":"apps/api/src/domain/cards.ts","branch":"slate/a1b2/codex","summary":"新增乐观锁与局部清单更新"}',
     'JSON',
   ].join('\n'),
@@ -120,7 +128,7 @@ export function formatUsage(readOnly = false) {
     '  update  编辑卡片内容或通过 checklistOps 增量更新清单（支持 expectedVersion 乐观锁）',
     '  status  切换状态（todo|doing|review）',
     '  comment 发表评论或附图说明',
-    '  output  挂载本机产出文件、分支或链接',
+    '  output  挂载交付产出（托管 Markdown 报告 content、--file 上传文件/截图、或仓库路径/分支）',
     '  ask     发起结构化人工决策并挂起等待确认',
     '  upload  上传本机图片/文件附件（用于评论附图或挂载到卡片）',
     '运行 slate <子命令> --help 查看具体参数与 JSON 示例。',
@@ -326,6 +334,100 @@ function normalizeAskOptions(rawOptions) {
   return normalized;
 }
 
+function parseOutputArgs(argv, defaults) {
+  let cardId = defaults.cardId;
+  let cardIdSet = false;
+  let filePath;
+  let label;
+  let summary;
+  let filename;
+  let mimeType;
+  let branch;
+  let url;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === '--file') {
+      const val = argv[i + 1];
+      if (!val || val.startsWith('--')) throw new Error('output --file 缺少文件路径');
+      filePath = val;
+      i += 1;
+    } else if (token === '--label') {
+      const val = argv[i + 1];
+      if (!val || val.startsWith('--')) throw new Error('output --label 缺少名称');
+      label = val;
+      i += 1;
+    } else if (token === '--summary') {
+      const val = argv[i + 1];
+      if (!val || val.startsWith('--')) throw new Error('output --summary 缺少摘要');
+      summary = val;
+      i += 1;
+    } else if (token === '--filename') {
+      const val = argv[i + 1];
+      if (!val || val.startsWith('--')) throw new Error('output --filename 缺少文件名');
+      filename = val;
+      i += 1;
+    } else if (token === '--mime') {
+      const val = argv[i + 1];
+      if (!val || val.startsWith('--')) throw new Error('output --mime 缺少 MIME 类型');
+      mimeType = val;
+      i += 1;
+    } else if (token === '--branch') {
+      const val = argv[i + 1];
+      if (!val || val.startsWith('--')) throw new Error('output --branch 缺少分支名');
+      branch = val;
+      i += 1;
+    } else if (token === '--url') {
+      const val = argv[i + 1];
+      if (!val || val.startsWith('--')) throw new Error('output --url 缺少链接');
+      url = val;
+      i += 1;
+    } else if (token.startsWith('--')) {
+      throw new Error(`不支持的 output 参数：${token}（运行 slate output --help 查看用法）`);
+    } else if (!cardIdSet) {
+      cardId = token;
+      cardIdSet = true;
+    } else {
+      throw new Error(`多余的 output 参数：${token}（运行 slate output --help 查看用法）`);
+    }
+  }
+
+  return { cardId, filePath, label, summary, filename, mimeType, branch, url };
+}
+
+async function uploadLocalFile(request, { filePath, projectId, cardId, filename, mimeType }) {
+  const resolvedPath = path.resolve(filePath);
+  let info;
+  try {
+    info = await stat(resolvedPath);
+  } catch {
+    throw new Error(`找不到要上传的文件：${filePath}`);
+  }
+  if (!info.isFile()) {
+    throw new Error(`上传目标不是普通文件：${filePath}`);
+  }
+  if (info.size === 0) {
+    throw new Error(`附件文件为空，无法上传：${filePath}`);
+  }
+  if (info.size > MAX_UPLOAD_BYTES) {
+    throw new Error(`单个附件不能超过 ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))}MB（当前 ${info.size} bytes）`);
+  }
+
+  const content = await readFile(resolvedPath);
+  const qs = new URLSearchParams({
+    projectId,
+    filename: filename ?? path.basename(resolvedPath),
+  });
+  if (cardId) qs.set('cardId', cardId);
+  if (mimeType) qs.set('mimeType', mimeType);
+
+  return request(`/attachments?${qs.toString()}`, {
+    method: 'POST',
+    rawBody: content,
+    contentType: mimeType ?? 'application/octet-stream',
+  });
+}
+
 export function createSlateCommand(request, defaults) {
   return async (command, argv = [], inputObj = undefined) => {
     assertWritable(defaults, command);
@@ -441,14 +543,39 @@ export function createSlateCommand(request, defaults) {
     }
 
     if (command === 'output') {
-      const cardId = argv[0] ?? defaults.cardId;
-      if (!cardId) throw new Error('请提供 cardId');
+      const parsed = parseOutputArgs(argv, defaults);
+      if (!parsed.cardId) throw new Error('请提供 cardId');
+
+      if (parsed.filePath) {
+        if (!defaults.projectId) throw new Error('缺少 projectId，无法上传产出文件');
+        const uploaded = await uploadLocalFile(request, {
+          filePath: parsed.filePath,
+          projectId: defaults.projectId,
+          filename: parsed.filename,
+          mimeType: parsed.mimeType,
+        });
+        const baseInput = inputObj && typeof inputObj === 'object' && !Array.isArray(inputObj) ? inputObj : {};
+        const label =
+          parsed.label?.trim() ||
+          (typeof baseInput.label === 'string' && baseInput.label.trim()) ||
+          path.basename(parsed.filePath);
+        const body = {
+          ...baseInput,
+          label,
+          attachmentId: uploaded.id,
+          ...(parsed.summary ? { summary: parsed.summary } : {}),
+          ...(parsed.branch ? { branch: parsed.branch } : {}),
+          ...(parsed.url ? { url: parsed.url } : {}),
+        };
+        return request(`/cards/${parsed.cardId}/outputs`, { method: 'POST', body });
+      }
+
       if (!inputObj || typeof inputObj.label !== 'string' || !inputObj.label.trim()) {
         throw new Error(
-          'output 需要从 stdin 传入 {"label":"...", "path?":"...", "branch?":"...", "summary?":"...", "url?":"..."}',
+          'output 需要从 stdin 传入 {"label":"...", "content?":"...", "attachmentId?":"...", "path?":"...", "branch?":"...", "summary?":"...", "url?":"..."} 或使用 --file <本地文件>',
         );
       }
-      return request(`/cards/${cardId}/outputs`, { method: 'POST', body: inputObj });
+      return request(`/cards/${parsed.cardId}/outputs`, { method: 'POST', body: inputObj });
     }
 
     if (command === 'ask') {
@@ -480,43 +607,12 @@ export function createSlateCommand(request, defaults) {
 
     if (command === 'upload') {
       const { filePath, projectId, cardId, filename, mimeType } = parseUploadArgs(argv, defaults);
-      const resolvedPath = path.resolve(filePath);
-      let info;
-      try {
-        info = await stat(resolvedPath);
-      } catch {
-        throw new Error(`找不到要上传的文件：${filePath}`);
-      }
-      if (!info.isFile()) {
-        throw new Error(`上传目标不是普通文件：${filePath}`);
-      }
-      if (info.size === 0) {
-        throw new Error(`附件文件为空，无法上传：${filePath}`);
-      }
-      if (info.size > MAX_UPLOAD_BYTES) {
-        throw new Error(
-          `单个附件不能超过 ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))}MB（当前 ${info.size} bytes）`,
-        );
-      }
-
-      const content = await readFile(resolvedPath);
-      const qs = new URLSearchParams({
-        projectId,
-        filename: filename ?? path.basename(resolvedPath),
-      });
-      if (cardId) qs.set('cardId', cardId);
-      if (mimeType) qs.set('mimeType', mimeType);
-
-      const uploaded = await request(`/attachments?${qs.toString()}`, {
-        method: 'POST',
-        rawBody: content,
-        contentType: mimeType ?? 'application/octet-stream',
-      });
+      const uploaded = await uploadLocalFile(request, { filePath, projectId, cardId, filename, mimeType });
       return {
         ...uploaded,
         hint: cardId
           ? '已直接挂载到卡片输入附件区。'
-          : '已上传未绑定附件：可将 id 填入 slate comment 的 attachmentIds 数组作为评论附图，或填入 slate create 的 attachmentIds；如需直接挂载到当前卡片资料区，请加 --bind-card。',
+          : '已上传未绑定附件：可将 id 填入 slate comment 的 attachmentIds 数组作为评论附图、slate output 的 attachmentId 作为产出文件，或 slate create 的 attachmentIds；如需直接挂载到当前卡片资料区，请加 --bind-card。',
       };
     }
 
@@ -591,13 +687,15 @@ export async function main(
     assertWritable(defaults, command);
 
     let inputObj;
-    const needsStdin = ['create', 'update', 'comment', 'output', 'ask'].includes(command);
-    const optionalStdin = command === 'status' && !stdin.isTTY;
+    const outputUsesFile = command === 'output' && rest.includes('--file');
+    const needsStdin =
+      ['create', 'update', 'comment', 'ask'].includes(command) || (command === 'output' && !outputUsesFile);
+    const optionalStdin = (command === 'status' || outputUsesFile) && !stdin.isTTY;
     if (needsStdin || optionalStdin) {
       let raw = '';
       for await (const chunk of stdin) {
         raw += chunk;
-        if (Buffer.byteLength(raw) > 256 * 1024) throw new Error('stdin JSON 过大（上限 256KB）');
+        if (Buffer.byteLength(raw) > 512 * 1024) throw new Error('stdin JSON 过大（上限 512KB）');
       }
       if (raw.trim()) {
         try {

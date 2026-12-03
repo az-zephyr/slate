@@ -354,19 +354,19 @@ test('main validates stdin errors, redacts Bearer token in API errors, and appen
   );
   assert.match(errBadJson.output(), /stdin 必须是合法的 JSON 对象/);
 
-  // Oversized stdin (> 256KB)
+  // Oversized stdin (> 512KB)
   const errTooLarge = createBufferWriter();
   assert.equal(
     await main(
       fixture.configFile,
       ['update'],
-      Readable.from([`{"body":"${'a'.repeat(256 * 1024 + 16)}"}`]),
+      Readable.from([`{"body":"${'a'.repeat(512 * 1024 + 16)}"}`]),
       createBufferWriter(),
       errTooLarge,
     ),
     1,
   );
-  assert.match(errTooLarge.output(), /stdin JSON 过大（上限 256KB）/);
+  assert.match(errTooLarge.output(), /stdin JSON 过大（上限 512KB）/);
 
   // Redacts repeated Bearer token occurrences in API error messages
   const errRedacted = createBufferWriter();
@@ -687,4 +687,42 @@ test('slate upload sends binary file attachments and comment supports attachment
   );
   assert.equal(commentCode, 0);
   assert.deepEqual(JSON.parse(requests[2].init.body), { attachmentIds: ['att-1'] });
+
+  // 5. output --file uploads local artifact and binds attachmentId without requiring stdin
+  const reportFile = path.join(fixture.dir, 'architecture.md');
+  await writeFile(reportFile, '# Architecture\n\nDetails here.\n');
+  const stdoutOutFile = createBufferWriter();
+  const outFileCode = await main(
+    fixture.configFile,
+    ['output', '--file', reportFile, '--label', '架构报告', '--summary', '只读盘点产出'],
+    Object.assign(Readable.from([]), { isTTY: true }),
+    stdoutOutFile,
+    createBufferWriter(),
+    fetcher,
+  );
+  assert.equal(outFileCode, 0);
+  assert.match(requests[3].url, /\/attachments\?projectId=proj-1&filename=architecture\.md$/);
+  assert.match(requests[4].url, /\/cards\/card-1\/outputs$/);
+  assert.deepEqual(JSON.parse(requests[4].init.body), {
+    label: '架构报告',
+    attachmentId: 'att-1',
+    summary: '只读盘点产出',
+  });
+
+  // 6. output accepts inline content JSON from stdin
+  const stdoutOutContent = createBufferWriter();
+  const outContentCode = await main(
+    fixture.configFile,
+    ['output'],
+    Readable.from([JSON.stringify({ label: '方案文档', filename: 'plan.md', content: '# Plan\n- Step 1' })]),
+    stdoutOutContent,
+    createBufferWriter(),
+    fetcher,
+  );
+  assert.equal(outContentCode, 0);
+  assert.deepEqual(JSON.parse(requests[5].init.body), {
+    label: '方案文档',
+    filename: 'plan.md',
+    content: '# Plan\n- Step 1',
+  });
 });

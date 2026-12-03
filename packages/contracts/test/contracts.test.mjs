@@ -359,6 +359,45 @@ test('project, agent, comment, status, and processing schemas enforce strict con
     true,
   );
   assert.equal(processingClearSchema.safeParse({ outcome: 'invalid-outcome' }).success, false);
+
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      label: '架构盘点报告',
+      filename: 'architecture.md',
+      content: '# Overview\n\n细节说明',
+      summary: '已完成只读盘点',
+    }).success,
+    true,
+  );
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      label: '架构图',
+      attachmentId: VALID_UUID_1,
+    }).success,
+    true,
+  );
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      label: '冲突参数',
+      content: '# hi',
+      attachmentId: VALID_UUID_1,
+    }).success,
+    false,
+  );
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      label: '空正文',
+      content: '   ',
+    }).success,
+    false,
+  );
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      label: '仅传文件名无正文',
+      filename: 'a.md',
+    }).success,
+    false,
+  );
 });
 
 test('cardCreateSchema and assistantRunCreateSchema validate attachmentIds UUIDs and 20-item limit', () => {

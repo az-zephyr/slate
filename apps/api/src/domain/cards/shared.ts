@@ -313,7 +313,7 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
       db.query<{ card_id: string; count: number }>(
         `SELECT card_id, COUNT(*) AS count
          FROM card_attachments
-         WHERE card_id IN (${placeholders})
+         WHERE card_id IN (${placeholders}) AND output_id IS NULL
          GROUP BY card_id`,
         chunk,
       ),

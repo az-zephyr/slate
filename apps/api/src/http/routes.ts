@@ -402,7 +402,14 @@ export function registerRoutes(
   });
 
   app.get('/v1/cards/:id/outputs/:outputId/preview', async request => {
-    return previewOutputFile(pool, request.actor, idParam(request), idParam(request, 'outputId'), options.sandboxRoot);
+    return previewOutputFile(
+      pool,
+      request.actor,
+      idParam(request),
+      idParam(request, 'outputId'),
+      options.sandboxRoot,
+      options.uploadsRoot,
+    );
   });
 
   app.post('/v1/cards/:id/archive', async request => {

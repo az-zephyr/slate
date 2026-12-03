@@ -19,7 +19,7 @@ description: Collaborate with the human and sibling CLI agents on Slate cards us
 | `slate update [cardId]` | 编辑卡片 `title`、`body`、`priority`、`tags`、`checklist` / `checklistOps`、`expectedVersion`（乐观锁防并发踩踏）、`summary`（自动留痕只读审计） | `slate update <<'JSON' ... JSON` |
 | `slate status <todo\|doing\|review> [cardId]` | 直接切换工作状态（`done` 由人验收）；可从 stdin 附 `{"note":"..."}` | `slate status doing` / `slate status review` |
 | `slate comment [cardId]` | 在卡片评论区发表精炼进展、审查意见、附图说明或普通回复（`text` 与 `attachmentIds` 至少传其一） | `slate comment <<'JSON' {"text":"..."} JSON` |
-| `slate output [cardId]` | 挂载结构化产出（文件路径 `path`、Git 分支 `branch`、说明 `summary`、链接 `url`） | `slate output <<'JSON' ... JSON` |
+| `slate output [cardId]` | 交付任务产出：支持 `content` 直接托管长篇 Markdown 报告（不改业务仓库）、`--file <路径>` 一键上传图片/文档/制品，或挂接仓库 `path` / `branch` / `url` | `slate output --file ./report.md --label "调研报告"` |
 | `slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mime>]` | 上传本机图片或文件（上限 20MB）；默认返回未绑定 `id` 供 `slate comment` / `slate create` 的 `attachmentIds` 引用，加 `--bind-card` 直接挂到卡片资料区 | `slate upload ./result.png` |
 | `slate ask [cardId]` | 遇到需要人拍板的取舍/阻塞时发起结构化待确认决策（`options` 可省略作开放式提问；提供时须为 **2～6 项且 `id` 唯一**，支持对象或字符串数组简写） | `slate ask <<'JSON' {"question":"...","options":[...]} JSON` |
 
@@ -49,7 +49,18 @@ slate update <<'JSON'
 }
 JSON
 
-# 3. 挂载本机产出或分支
+# 3. 交付任务产出（报告/方案文档直接托管交付，不污染业务仓库；文件/图用 --file 上传；代码改动挂 path + branch）
+slate output <<'JSON'
+{
+  "label": "架构盘点与风险报告",
+  "filename": "architecture-overview.md",
+  "summary": "完成只读盘点并标出 1 项 P0 风险",
+  "content": "# 架构盘点结论\n\n## 核心模块\n..."
+}
+JSON
+# 或一键上传本机生成的报告/架构图/截图作为产出：
+slate output --file ./architecture.png --label "系统架构图" --summary "模块依赖与数据流"
+# 或挂载代码分支与关键变更文件：
 slate output <<'JSON'
 {"label":"登录接口实现","path":"src/auth.ts","branch":"slate/a1b2/codex","summary":"已完成接口与测试"}
 JSON
@@ -85,8 +96,9 @@ JSON
 3. **目录隔离与只读互访**：
    - 请只在你当前的工作目录（独立 worktree 或专属子目录）内修改文件；
    - 如果同卡其他 Agent 已在卡片 `participants` 中上报了 `workDir` / `branch`，你可以**只读**查看他们的文件或代码来做 Review、联调或汇总，但不要直接往对方的隔离目录里写文件。
-4. **字段与命令正交分工（避免冗余刷屏）**：
-   - **`body`（任务活文档）**：沉淀目标背景、边界约束、关键设计取舍与最终结论；**严禁在 `body` 中机械罗列或复述 `checklist` 步骤**。
+4. **字段与命令正交分工（避免冗余刷屏与职责混淆）**：
+   - **`body`（任务文档）**：只放任务目标、背景、边界约束与验收标准（如有补充需求再精简修订）；**严禁把长篇调研报告、架构盘点、设计方案或评审报告等交付成果写进 `body`**，也不要在 `body` 中复述 `checklist` 步骤。
+   - **`slate output`（产出与交付）**：任务产出的调研报告、方案文档、评审结论等长文档，统一通过 `slate output` 传 `content`（自动托管为 `.md` 交付物，支持预览与下载，不污染业务仓库）或 `slate output --file <路径>` 上传文件/截图；代码类交付挂 `branch` / `path` / `summary`。
    - **`checklist`（执行清单）**：只放可执行、可勾选的具体动作条目。
-   - **`status --note` / `ask` / `comment`**：`status` 附带 `note` 即已记录变更说明，无需再发同义 `comment`；`ask` 会自动生成待确认评论并挂起当前轮次（返回结果含 `hint`），调用后请直接结束本轮等待人确认，**不要重复调用 `slate comment`**；`comment` 仅用于阶段汇报、审查意见、附图说明或普通回复。
+   - **`status --note` / `ask` / `comment`**：`status` 附带 `note` 即已记录变更说明，无需再发同义 `comment`；`ask` 会自动生成待确认评论并挂起当前轮次（返回结果含 `hint`），调用后请直接结束本轮等待人确认，**不要重复调用 `slate comment`**；`comment` 仅用于精炼汇报结果、关键风险提醒、审查意见或附图说明。
 5. **尊重人工验收与决策边界**：不要尝试直接设 `done`；遇到真正需要人拍板的方案取舍、范围冲突或高危对外操作时，优先调用 `slate ask`（省略 `options` 可作开放式提问；提供选项时须为 2～6 项且 `id` 唯一，推荐给出 2～4 个清晰选项并标记 1 个 `recommended: true`），然后结束本轮等待人在抽屉里一键拍板续跑。

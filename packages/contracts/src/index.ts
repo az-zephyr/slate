@@ -100,6 +100,8 @@ export interface CardAttachment {
   createdAt: string;
 }
 
+export const OUTPUT_CONTENT_MAX_CHARS = 200_000;
+
 export const cardOutputInputSchema = z
   .object({
     label: shortText,
@@ -107,12 +109,46 @@ export const cardOutputInputSchema = z
     branch: z.string().trim().max(200).optional(),
     summary: z.string().trim().max(2000).optional(),
     url: httpUrlSchema(2000).optional(),
+    content: z.string().max(OUTPUT_CONTENT_MAX_CHARS).optional(),
+    filename: z.string().trim().min(1).max(255).optional(),
+    mimeType: z.string().trim().min(1).max(128).optional(),
+    attachmentId: z.string().uuid().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.content !== undefined && val.attachmentId !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['content'],
+        message: 'content 与 attachmentId 不能同时传入',
+      });
+    }
+    if (val.content !== undefined && val.content.trim().length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['content'],
+        message: 'content 不能为空',
+      });
+    }
+    if (val.content === undefined && (val.filename !== undefined || val.mimeType !== undefined)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [val.filename !== undefined ? 'filename' : 'mimeType'],
+        message: 'filename / mimeType 仅在传入 content 时可用',
+      });
+    }
+  });
 export type CardOutputInput = z.infer<typeof cardOutputInputSchema>;
 
-export interface CardOutput extends CardOutputInput {
+export interface CardOutput {
   id: string;
+  label: string;
+  path?: string;
+  branch?: string;
+  summary?: string;
+  url?: string;
+  attachmentId?: string;
+  attachment?: CardAttachment;
   actorKind: 'human' | 'agent';
   actorId: string;
   actorName: string;
@@ -546,6 +582,8 @@ export interface OutputPreview {
   outputId: string;
   label: string;
   path: string;
+  filename?: string;
+  mimeType?: string;
   content: string;
   truncated: boolean;
 }

@@ -23,7 +23,7 @@
 | `event_counter / card_events` | 全局单调 `server_seq` 事件流，持久化服务端解析出的 `mentions`、`targetActorIds` 与 `routingReason` |
 | `project_assistant_runs` | 项目级 AI 助手对话与 AI 建卡草稿任务（`002_project_assistant.sql`），记录 `thread_id`、`session_id` 复用、输入附件 `attachment_ids`（`005_card_attachments.sql`）、结构化草稿/提案及已应用的动作 ID |
 | `card_decisions` | Agent 执行卡片遇阻时通过 `slate ask` 发起的结构化待确认决策（`003_card_decisions.sql`），支持选项列表与人一键拍板/忽略 |
-| `card_attachments` | 独立于产出 `outputs` 的任务输入附件（`005_card_attachments.sql`、`006_comment_attachments.sql`）：支持两阶段「先上传落盘 `.local/uploads/`、建卡/AI 建卡/评论时绑定」，按 `event_id` 区分卡片级资料与评论内附图，服务启动自动清理超过 24 小时未绑定的孤儿附件 |
+| `card_attachments` | 统一管理落盘在 `.local/uploads/` 的文件（`005_card_attachments.sql`、`006_comment_attachments.sql`、`008_output_attachments.sql`）：按 `event_id` 与 `output_id` 严格区分卡片输入资料、评论内附图与托管产出文档/文件（Markdown 报告、截图、制品），支持预览/下载与删卡自动清理，服务启动自动清理超过 24 小时未绑定的孤儿附件 |
 
 ## 核心协同规则
 

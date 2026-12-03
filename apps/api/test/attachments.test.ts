@@ -314,4 +314,103 @@ describe('Card & Comment Attachments API', () => {
     expect(existsSync(bugShot.localPath)).toBe(false);
     expect(existsSync(onlyShot.localPath)).toBe(false);
   });
+
+  it('supports managed Markdown content outputs and file attachment outputs with preview, download, and delete cleanup', async () => {
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
+    ).json();
+    const agentHeader = { authorization: `Bearer ${reg.token}` };
+    const project = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '托管产出项目', rootPath: sandboxDir } })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '架构只读盘点', body: '仅产出报告，不修改仓库代码。' },
+      })
+    ).json();
+
+    // 1. Agent delivers a Markdown report directly via content (no repo files touched)
+    const mdRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs`,
+      headers: agentHeader,
+      payload: {
+        label: '项目全景架构盘点',
+        filename: 'overview.md',
+        summary: '完成目录与核心链路盘点',
+        content: '# 架构概览\n\n| 模块 | 说明 |\n| --- | --- |\n| api | HTTP 与 SQLite |\n',
+      },
+    });
+    expect(mdRes.statusCode).toBe(201);
+    const mdOut = mdRes.json().output;
+    expect(mdOut.attachmentId).toBeTruthy();
+    expect(mdOut.attachment.filename).toBe('overview.md');
+    expect(mdOut.attachment.mimeType).toBe('text/markdown');
+    expect(existsSync(mdOut.attachment.localPath)).toBe(true);
+
+    // Managed output must NOT leak into input card attachments or attachmentCount
+    const detail1 = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detail1.attachments).toHaveLength(0);
+    expect(detail1.attachmentCount).toBe(0);
+    expect(detail1.outputs).toHaveLength(1);
+    expect(detail1.outputs[0].attachment.filename).toBe('overview.md');
+
+    // Preview endpoint serves managed Markdown content with mimeType & filename
+    const previewRes = await app.inject({
+      method: 'GET',
+      url: `/v1/cards/${card.id}/outputs/${mdOut.id}/preview`,
+    });
+    expect(previewRes.statusCode).toBe(200);
+    const preview = previewRes.json();
+    expect(preview.filename).toBe('overview.md');
+    expect(preview.mimeType).toBe('text/markdown');
+    expect(preview.content).toContain('# 架构概览');
+    expect(preview.truncated).toBe(false);
+
+    // Download endpoint serves the managed file
+    const dlRes = await app.inject({
+      method: 'GET',
+      url: `${mdOut.attachment.url}?download=1`,
+    });
+    expect(dlRes.statusCode).toBe(200);
+    expect(dlRes.body).toContain('| api | HTTP 与 SQLite |');
+
+    // 2. Agent uploads an architecture PNG and binds it as an output attachment
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const uploadRes = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&filename=arch.png`,
+      headers: { ...agentHeader, 'content-type': 'image/png' },
+      payload: pngBytes,
+    });
+    expect(uploadRes.statusCode).toBe(201);
+    const uploadedImg = uploadRes.json();
+
+    const imgOutRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs`,
+      headers: agentHeader,
+      payload: { label: '系统架构图', attachmentId: uploadedImg.id, summary: '模块关系示意' },
+    });
+    expect(imgOutRes.statusCode).toBe(201);
+    const imgOut = imgOutRes.json().output;
+    expect(imgOut.attachment.kind).toBe('image');
+    expect(existsSync(imgOut.attachment.localPath)).toBe(true);
+
+    // Rebinding an output attachment to a comment must be rejected
+    const reuseRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      headers: agentHeader,
+      payload: { text: '复用', attachmentIds: [uploadedImg.id] },
+    });
+    expect(reuseRes.statusCode).toBe(400);
+
+    // Deleting the card cleans up both managed output files from disk
+    await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
+    expect(existsSync(mdOut.attachment.localPath)).toBe(false);
+    expect(existsSync(imgOut.attachment.localPath)).toBe(false);
+  });
 });

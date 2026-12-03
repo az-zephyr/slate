@@ -14,7 +14,7 @@ import type {
 import type { RequestActor } from '../../auth/context.js';
 import { config } from '../../config.js';
 import { type Pool, transaction } from '../../db/pool.js';
-import { fetchAttachmentsByEventIds, fetchCardAttachments } from '../attachments.js';
+import { fetchAttachmentsByEventIds, fetchAttachmentsByOutputIds, fetchCardAttachments } from '../attachments.js';
 import {
   assertAgentProjectAccess,
   buildCardSummaries,
@@ -277,11 +277,22 @@ export async function getCardDetail(
         }
       }
 
+      const rawOutputs = JSON.parse(row.outputs) as CardOutput[];
+      const outputIdsWithAttachment = rawOutputs.filter(o => Boolean(o.attachmentId)).map(o => o.id);
+      const outputAttachments =
+        outputIdsWithAttachment.length > 0
+          ? await fetchAttachmentsByOutputIds(client, cardId, outputIdsWithAttachment, uploadsRoot)
+          : new Map();
+      const outputs: CardOutput[] = rawOutputs.map(o => {
+        const att = outputAttachments.get(o.id);
+        return att ? { ...o, attachment: att } : o;
+      });
+
       return {
         ...summary!,
         body: row.body,
         checklist: JSON.parse(row.checklist) as ChecklistItem[],
-        outputs: JSON.parse(row.outputs) as CardOutput[],
+        outputs,
         attachments,
         decisions,
         children,
