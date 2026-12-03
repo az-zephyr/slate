@@ -2832,4 +2832,293 @@ describe('V2 Collaborative Kanban API', () => {
       fullDetail.events.slice(-2).map((e: { id: string }) => e.id),
     );
   });
+
+  it('guards disabled and cross-project agents in @mentions and decision resolution without leaving stuck pending responses', async () => {
+    const projectA = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '校验项目 A' } })
+    ).json();
+    const projectB = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '校验项目 B' } })
+    ).json();
+
+    const activeAgent = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'ActiveAgent', driver: 'codex', projectId: projectA.id },
+      })
+    ).json();
+    const disabledAgent = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'DisabledAgent', driver: 'claude-code', projectId: projectA.id },
+      })
+    ).json();
+    const movingAgent = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'MovingAgent', driver: 'antigravity', projectId: projectA.id },
+      })
+    ).json();
+    const otherProjectAgent = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'OtherProjectAgent', driver: 'codex', projectId: projectB.id },
+      })
+    ).json();
+
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: projectA.id, title: '决策与提及边界卡' },
+      })
+    ).json();
+
+    // Both agents raise pending decisions while still enabled and scoped to projectA
+    const decisionByDisabled = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/decisions`,
+        headers: { authorization: `Bearer ${disabledAgent.token}` },
+        payload: {
+          question: '采用方案 A 还是方案 B？',
+          options: [
+            { id: 'a', label: '方案 A' },
+            { id: 'b', label: '方案 B' },
+          ],
+        },
+      })
+    ).json();
+    const decisionByMoving = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/decisions`,
+        headers: { authorization: `Bearer ${movingAgent.token}` },
+        payload: {
+          question: '是否开启缓存？',
+          options: [
+            { id: 'yes', label: '开启' },
+            { id: 'no', label: '暂不开启' },
+          ],
+        },
+      })
+    ).json();
+
+    // Disable disabledAgent and move movingAgent to projectB
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${disabledAgent.agent.id}`,
+      payload: { enabled: false },
+    });
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${movingAgent.agent.id}`,
+      payload: { projectId: projectB.id },
+    });
+
+    // 1. Mentioning a disabled agent in card creation or comments is rejected cleanly (400)
+    const createWithDisabledMention = await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: {
+        projectId: projectA.id,
+        title: '不应被创建的卡',
+        mentions: [disabledAgent.agent.id],
+      },
+    });
+    expect(createWithDisabledMention.statusCode).toBe(400);
+    expect(createWithDisabledMention.json().message).toContain('已停用');
+
+    const commentWithMixedDisabledMention = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      payload: {
+        text: '@ActiveAgent @DisabledAgent 一起看一下',
+        mentions: [activeAgent.agent.id, disabledAgent.agent.id],
+      },
+    });
+    expect(commentWithMixedDisabledMention.statusCode).toBe(400);
+    expect(commentWithMixedDisabledMention.json().message).toContain('已停用');
+
+    // Cross-project mention remains 403
+    const commentWithCrossProjectMention = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      payload: {
+        text: '@OtherProjectAgent 越权提及',
+        mentions: [otherProjectAgent.agent.id],
+      },
+    });
+    expect(commentWithCrossProjectMention.statusCode).toBe(403);
+    expect(commentWithCrossProjectMention.json().message).toContain('不属于当前项目');
+
+    // 2. Resolving a decision whose asking agent is now disabled still resolves cleanly without waking it
+    const resolveDisabledRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/decisions/${decisionByDisabled.id}/resolve`,
+      payload: { optionId: 'a', note: '按方案 A 记录', wakeAgent: true },
+    });
+    expect(resolveDisabledRes.statusCode).toBe(200);
+    const resolvedDisabled = resolveDisabledRes.json();
+    expect(resolvedDisabled.decision.status).toBe('resolved');
+    expect(resolvedDisabled.event.data.targetActorIds).toEqual([]);
+    expect(resolvedDisabled.event.data.mentions).toEqual([]);
+    expect(resolvedDisabled.event.data.mentionNames).toEqual([]);
+    expect(resolvedDisabled.event.data.routingReason).toBe('none');
+
+    // 3. Resolving a decision whose asking agent moved to another project also skips waking it
+    const resolveMovingRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/decisions/${decisionByMoving.id}/resolve`,
+      payload: { optionId: 'yes', wakeAgent: true },
+    });
+    expect(resolveMovingRes.statusCode).toBe(200);
+    const resolvedMoving = resolveMovingRes.json();
+    expect(resolvedMoving.decision.status).toBe('resolved');
+    expect(resolvedMoving.event.data.targetActorIds).toEqual([]);
+    expect(resolvedMoving.event.data.mentions).toEqual([]);
+    expect(resolvedMoving.event.data.mentionNames).toEqual([]);
+    expect(resolvedMoving.event.data.routingReason).toBe('none');
+
+    // Card detail has no stuck pending responses on either decision resolution comment
+    const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    const evDisabled = detail.events.find((e: { id: string }) => e.id === resolvedDisabled.event.id);
+    const evMoving = detail.events.find((e: { id: string }) => e.id === resolvedMoving.event.id);
+    expect(evDisabled.responses).toBeUndefined();
+    expect(evMoving.responses).toBeUndefined();
+
+    // Ensure the rejected card creation rolled back completely
+    const cardsInA = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${projectA.id}` })).json();
+    expect(cardsInA.map((c: { title: string }) => c.title)).toEqual(['决策与提及边界卡']);
+  });
+
+  it('breaks same-millisecond timestamp ties by rowid in assistant run claiming, listing, and session reuse', async () => {
+    const reg = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: '同毫秒排序测试 Agent', driver: 'codex' },
+      })
+    ).json();
+    const agentHeader = { authorization: `Bearer ${reg.token}` };
+
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '同毫秒队列项目', rootPath: sandboxDir },
+      })
+    ).json();
+
+    const first = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: project.id,
+          agentId: reg.agent.id,
+          kind: 'assistant_chat',
+          prompt: '第一条任务',
+        },
+      })
+    ).json();
+
+    const second = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: project.id,
+          threadId: first.threadId,
+          agentId: reg.agent.id,
+          kind: 'assistant_chat',
+          prompt: '第二条任务',
+        },
+      })
+    ).json();
+
+    // Force identical created_at and invert lexical UUID order (firstId > secondId) to verify rowid tie-breaking.
+    const sameTimestamp = '2026-12-03T00:00:00.000000Z';
+    const firstId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const secondId = '00000000-0000-4000-8000-000000000000';
+    await db.pool.query('UPDATE project_assistant_runs SET id = $1, created_at = $2 WHERE id = $3', [
+      firstId,
+      sameTimestamp,
+      first.id,
+    ]);
+    await db.pool.query('UPDATE project_assistant_runs SET id = $1, created_at = $2 WHERE id = $3', [
+      secondId,
+      sameTimestamp,
+      second.id,
+    ]);
+
+    // 1. Listing follows insertion order (ASC within thread, DESC across project)
+    const threadRunsRes = await app.inject({
+      method: 'GET',
+      url: `/v1/assistant/runs?projectId=${project.id}&threadId=${first.threadId}`,
+    });
+    expect(threadRunsRes.statusCode).toBe(200);
+    expect(threadRunsRes.json().runs.map((r: { id: string }) => r.id)).toEqual([firstId, secondId]);
+
+    const projectRunsRes = await app.inject({
+      method: 'GET',
+      url: `/v1/assistant/runs?projectId=${project.id}`,
+    });
+    expect(projectRunsRes.statusCode).toBe(200);
+    expect(projectRunsRes.json().runs.map((r: { id: string }) => r.id)).toEqual([secondId, firstId]);
+
+    // 2. Claiming strictly follows FIFO insertion order even when firstId > secondId
+    const claimed1 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents/assistant-runs/claim',
+        headers: agentHeader,
+        payload: {},
+      })
+    ).json().claimed;
+    expect(claimed1.run.id).toBe(firstId);
+
+    const claimed2 = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents/assistant-runs/claim',
+        headers: agentHeader,
+        payload: {},
+      })
+    ).json().claimed;
+    expect(claimed2.run.id).toBe(secondId);
+
+    // 3. Continuing the same thread reuses the later-inserted run's sessionId on same-ms tie
+    await app.inject({
+      method: 'POST',
+      url: `/v1/agents/assistant-runs/${firstId}/progress`,
+      headers: agentHeader,
+      payload: { status: 'succeeded', sessionId: 'sess-first' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/agents/assistant-runs/${secondId}/progress`,
+      headers: agentHeader,
+      payload: { status: 'succeeded', sessionId: 'sess-second' },
+    });
+
+    const third = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/assistant/runs',
+        payload: {
+          projectId: project.id,
+          threadId: first.threadId,
+          agentId: reg.agent.id,
+          kind: 'assistant_chat',
+          prompt: '第三条继续会话',
+        },
+      })
+    ).json();
+    expect(third.sessionId).toBe('sess-second');
+  });
 });

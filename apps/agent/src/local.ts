@@ -72,59 +72,111 @@ export async function loadCredential(file: string): Promise<Credential> {
   return cred;
 }
 
+const agentMeSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1),
+  driver: driverTypeSchema,
+  projectId: z.string().uuid().nullable().optional(),
+});
+
+const agentRegisterResponseSchema = z.object({
+  agent: z.object({
+    id: z.string().uuid(),
+    name: z.string().min(1),
+    driver: driverTypeSchema,
+    projectId: z.string().uuid().nullable(),
+  }),
+  token: z.string().regex(/^[A-Za-z0-9_-]{16,256}$/),
+});
+
 export async function ensureCredential(options: {
   driver: DriverType;
   name?: string;
   apiBase?: string;
   explicitFile?: string;
   projectId?: string | null;
+  localDir?: string;
+  fetcher?: typeof fetch;
 }): Promise<{ file: string; credential: Credential }> {
-  await mkdir(local, { recursive: true, mode: 0o700 });
+  const baseDir = options.localDir ?? local;
+  const fetcher = options.fetcher ?? fetch;
+  const normalizedProjectId = typeof options.projectId === 'string' ? options.projectId.trim() : options.projectId;
+  const expectedProjectId =
+    normalizedProjectId === undefined || normalizedProjectId === null
+      ? null
+      : z.string().uuid('项目 ID 必须是合法 UUID').parse(normalizedProjectId);
+  const requestedName = options.name?.trim() || undefined;
+
+  await mkdir(baseDir, { recursive: true, mode: 0o700 });
   if (options.explicitFile) {
     const file = path.resolve(options.explicitFile);
-    return { file, credential: await loadCredential(file) };
+    const credential = await loadCredential(file);
+    if (options.projectId !== undefined && (credential.projectId ?? null) !== expectedProjectId) {
+      throw new Error(
+        `凭据文件所属项目（${credential.projectId ?? '全局'}）与指定的项目（${expectedProjectId ?? '全局'}）不匹配`,
+      );
+    }
+    return { file, credential };
   }
 
   const apiBase = assertLocalApi(options.apiBase ?? 'http://127.0.0.1:3100/v1');
   const prefix = `agent-${options.driver}-`;
-  const files = (await readdir(local)).filter(n => n.startsWith(prefix) && n.endsWith('.json')).sort();
+  const files = (await readdir(baseDir)).filter(n => n.startsWith(prefix) && n.endsWith('.json')).sort();
   for (const name of files) {
-    const file = path.join(local, name);
+    const file = path.join(baseDir, name);
     try {
       const cred = await loadCredential(file);
       if (cred.apiBase !== apiBase || cred.driver !== options.driver) continue;
-      if (options.name && cred.name !== options.name) continue;
-      const res = await fetch(`${apiBase}/agents/me`, {
+      const res = await fetcher(`${apiBase}/agents/me`, {
         headers: { authorization: `Bearer ${cred.token}` },
         signal: AbortSignal.timeout(5000),
         redirect: 'error',
       });
-      if (res.ok) return { file, credential: cred };
+      if (!res.ok) continue;
+      const parsedMe = agentMeSchema.safeParse(await res.json().catch(() => null));
+      if (!parsedMe.success) continue;
+      const me = parsedMe.data;
+      const serverProjectId = me.projectId ?? null;
+      if (me.id !== cred.agentId || me.driver !== options.driver) continue;
+      if (serverProjectId !== expectedProjectId) continue;
+      if (requestedName && me.name !== requestedName) continue;
+
+      const synced: Credential = {
+        ...cred,
+        name: me.name,
+        projectId: serverProjectId,
+      };
+      if (me.name !== cred.name || serverProjectId !== (cred.projectId ?? null)) {
+        await atomicJson(file, synced).catch(() => {});
+      }
+      return { file, credential: synced };
     } catch {
       /* try next */
     }
   }
 
   // Auto-register local CLI agent with loopback API for zero-friction startup.
-  const displayName = options.name?.trim() || driverLabels[options.driver];
-  const regRes = await fetch(`${apiBase}/agents`, {
+  const displayName = requestedName || driverLabels[options.driver];
+  const regRes = await fetcher(`${apiBase}/agents`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       name: displayName,
       driver: options.driver,
-      projectId: options.projectId ?? null,
+      projectId: expectedProjectId,
     }),
     signal: AbortSignal.timeout(5000),
     redirect: 'error',
   });
   if (!regRes.ok) {
-    throw new Error(`自动注册本机 ${displayName} 失败（HTTP ${regRes.status}），请确认看板 API 已启动`);
+    const body = (await regRes.json().catch(() => null)) as { message?: unknown } | null;
+    const detail =
+      body && typeof body === 'object' && typeof body.message === 'string' && body.message.trim()
+        ? body.message.trim()
+        : '请确认看板 API 已启动';
+    throw new Error(`自动注册本机 ${displayName} 失败（HTTP ${regRes.status}）：${detail}`);
   }
-  const created = (await regRes.json()) as {
-    agent: { id: string; name: string; driver: DriverType; projectId: string | null };
-    token: string;
-  };
+  const created = agentRegisterResponseSchema.parse(await regRes.json());
   const credential: Credential = {
     apiBase,
     token: created.token,
@@ -133,7 +185,7 @@ export async function ensureCredential(options: {
     driver: created.agent.driver,
     projectId: created.agent.projectId,
   };
-  const file = path.join(local, `agent-${credential.driver}-${credential.agentId}.json`);
+  const file = path.join(baseDir, `agent-${credential.driver}-${credential.agentId}.json`);
   await atomicJson(file, credential);
   return { file, credential };
 }

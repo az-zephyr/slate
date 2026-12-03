@@ -109,27 +109,42 @@ export class AgentPresenceReporter {
       .finally(() => {
         this.activeLogin = undefined;
         this.loop.loginBlocked = false;
-        this.loop.onIdle?.();
-        void this.report();
+        if (!this.stopping.signal.aborted) {
+          this.loop.onIdle?.();
+          void this.report();
+        }
       });
     this.activeLogin = { id: req.id, controller, done };
   }
 
   private async runDeviceLogin(req: PendingLogin, signal: AbortSignal) {
     const timeout = new AbortController();
-    const deadline = Math.min(Date.now() + 16 * 60_000, new Date(req.expiresAt).getTime());
+    const progressError = new AbortController();
+    const parsedExpires = new Date(req.expiresAt).getTime();
+    const deadline = Number.isFinite(parsedExpires)
+      ? Math.min(Date.now() + 16 * 60_000, parsedExpires)
+      : Date.now() + 16 * 60_000;
     const timer = setTimeout(() => timeout.abort(), Math.max(0, deadline - Date.now()));
-    const stopped = AbortSignal.any([signal, timeout.signal]);
+    const stopped = AbortSignal.any([signal, timeout.signal, progressError.signal]);
     const progress = (body: AgentLoginProgress) => this.api.loginProgress(req.id, body);
     let output = '';
-    let waiting: Promise<unknown> | undefined;
+    let waiting: Promise<void> | undefined;
+    let waitingReported = false;
     try {
       await progress({
         status: 'starting',
         message: this.loop.busy ? '等待当前任务结束后启动登录' : '正在本机启动设备授权登录',
       });
       while (this.loop.busy && !stopped.aborted) await delay(250, stopped);
-      if (stopped.aborted) return;
+      if (stopped.aborted) {
+        if (timeout.signal.aborted && !signal.aborted) {
+          await progress({
+            status: 'expired',
+            message: '设备登录已超时，请重试',
+          });
+        }
+        return;
+      }
       const result = await this.driver.startDeviceLogin!(stopped, chunk => {
         if (waiting || stopped.aborted) return;
         output = (output + chunk).slice(-16_384);
@@ -141,18 +156,38 @@ export class AgentPresenceReporter {
             ...parsed,
             expiresAt: new Date(Math.min(Date.now() + 15 * 60_000, deadline)).toISOString(),
             message: '请在官方页面输入验证码完成登录',
-          }).catch(() => timeout.abort());
+          })
+            .then(() => {
+              waitingReported = true;
+            })
+            .catch(() => {
+              progressError.abort();
+            });
         }
       });
       await waiting;
-      const auth = await this.driver.checkAuth(this.stopping.signal);
-      if (!signal.aborted) {
-        const ok = result.code === 0 && auth.loginState === 'logged_in' && Boolean(waiting);
+      if (signal.aborted) return;
+      if (timeout.signal.aborted) {
         await progress({
-          status: timeout.signal.aborted ? 'expired' : ok ? 'succeeded' : 'failed',
-          message: ok ? '本机已确认登录成功' : '设备登录未完成，请重试',
+          status: 'expired',
+          message: '设备登录已超时，请重试',
         });
+        return;
       }
+      if (!waitingReported || result.code !== 0) {
+        await progress({
+          status: 'failed',
+          message: '设备登录未完成，请重试',
+        });
+        return;
+      }
+      const auth = await this.driver.checkAuth(this.stopping.signal);
+      if (signal.aborted) return;
+      const ok = auth.loginState === 'logged_in';
+      await progress({
+        status: ok ? 'succeeded' : 'failed',
+        message: ok ? '本机已确认登录成功' : '设备登录未完成，请重试',
+      });
     } finally {
       clearTimeout(timer);
     }

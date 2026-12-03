@@ -123,6 +123,101 @@ test('slate events falls back to projectId when default cardId is absent', async
   assert.deepEqual(calls, ['/events?cursor=10&limit=25&projectId=proj-9']);
 });
 
+test('slate list validates --status values and allows done status', async () => {
+  const calls = [];
+  const cmd = createSlateCommand(
+    async suffix => {
+      calls.push(suffix);
+      return [];
+    },
+    { cardId: 'card-1', projectId: 'proj-1' },
+  );
+
+  for (const status of ['todo', 'doing', 'review', 'done']) {
+    await cmd('list', ['--status', status]);
+  }
+  assert.deepEqual(calls, [
+    '/cards?projectId=proj-1&status=todo',
+    '/cards?projectId=proj-1&status=doing',
+    '/cards?projectId=proj-1&status=review',
+    '/cards?projectId=proj-1&status=done',
+  ]);
+
+  await assert.rejects(() => cmd('list', ['--status', 'archived']), /list --status 仅支持 todo\|doing\|review\|done/);
+  await assert.rejects(() => cmd('list', ['--status', 'invalid']), /list --status 仅支持 todo\|doing\|review\|done/);
+  assert.equal(calls.length, 4);
+});
+
+test('slate ask validates options shape, label, count, and id uniqueness locally', async () => {
+  const calls = [];
+  const cmd = createSlateCommand(
+    async (suffix, opts = {}) => {
+      calls.push({ suffix, body: opts.body });
+      return { ok: true };
+    },
+    { cardId: 'card-1', projectId: 'proj-1' },
+  );
+
+  await cmd('ask', [], { question: '开放式提问？' });
+  await cmd('ask', [], { question: '空数组视作开放式提问？', options: [] });
+  assert.deepEqual(calls, [
+    { suffix: '/cards/card-1/decisions', body: { question: '开放式提问？' } },
+    { suffix: '/cards/card-1/decisions', body: { question: '空数组视作开放式提问？' } },
+  ]);
+
+  await assert.rejects(() => cmd('ask', [], { question: '选哪个？', options: 'not-array' }), /options 必须是数组/);
+  await assert.rejects(() => cmd('ask', [], { question: '选哪个？', options: ['只有一个'] }), /数量必须为 2～6 项/);
+  await assert.rejects(
+    () => cmd('ask', [], { question: '选哪个？', options: ['1', '2', '3', '4', '5', '6', '7'] }),
+    /数量必须为 2～6 项/,
+  );
+  await assert.rejects(
+    () => cmd('ask', [], { question: '选哪个？', options: [null, '方案 B'] }),
+    /第 1 个选项必须是字符串或对象/,
+  );
+  await assert.rejects(
+    () => cmd('ask', [], { question: '选哪个？', options: ['方案 A', 123] }),
+    /第 2 个选项必须是字符串或对象/,
+  );
+  await assert.rejects(
+    () => cmd('ask', [], { question: '选哪个？', options: ['方案 A', ['嵌套数组']] }),
+    /第 2 个选项必须是字符串或对象/,
+  );
+  await assert.rejects(
+    () => cmd('ask', [], { question: '选哪个？', options: ['   ', '方案 B'] }),
+    /第 1 个选项不能为空/,
+  );
+  await assert.rejects(
+    () => cmd('ask', [], { question: '选哪个？', options: [{ id: 'a', label: '   ' }, { label: '方案 B' }] }),
+    /第 1 个选项缺少非空 label/,
+  );
+  await assert.rejects(
+    () => cmd('ask', [], { question: '选哪个？', options: [{ id: 'a' }, { label: '方案 B' }] }),
+    /第 1 个选项缺少非空 label/,
+  );
+  await assert.rejects(
+    () => cmd('ask', [], { question: '选哪个？', options: [{ label: 42 }, { label: '方案 B' }] }),
+    /第 1 个选项缺少非空 label/,
+  );
+  await assert.rejects(
+    () =>
+      cmd('ask', [], {
+        question: '选哪个？',
+        options: [
+          { id: 'dup', label: '方案 A' },
+          { id: 'dup', label: '方案 B' },
+        ],
+      }),
+    /选项 id 重复：dup/,
+  );
+  await assert.rejects(
+    () => cmd('ask', [], { question: '选哪个？', options: [{ id: 'opt-2', label: '方案 A' }, '方案 B'] }),
+    /选项 id 重复：opt-2/,
+  );
+
+  assert.equal(calls.length, 2);
+});
+
 test('loadRuntime enforces 0600 regular files and loopback http apiBase', async t => {
   for (const apiBase of ['http://127.0.0.1:4310/v1', 'http://localhost:4310/v1', 'http://[::1]:4310/v1']) {
     const fixture = await setupRuntimeFixture(t, { apiBase });

@@ -28,17 +28,9 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则的“为抽而抽”样板重构。
 
-- [ ] **端到端测试（高优）**：修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu`、自定义 `Select` 及最新看板生命周期的旧定位器（`heading` / `toHaveValue` 以及看板 `<h3>` 与抽屉 `<h2>` 标题严格模式冲突），并运行 `pnpm test:e2e` 验证完整人机协同主链路
-- [ ] **真实链路与边界（高优）**：加固 `scripts/slate-cli.mjs` 中 `ask` 命令对非对象/`null`/空 `label` 选项与非法 `list --status` 参数的本地校验，避免运行时抛 `TypeError` 并补充 `scripts/slate-cli.test.mjs` 单测
-- [ ] **真实链路与边界（高优）**：修复 `apps/api/src/domain/cards/decisions.ts` 中 `resolveCardDecision`（`wakeAgent: true`）与 `apps/api/src/domain/cards/shared.ts` 中 `resolveMentionAgents` 对已停用/跨项目 Agent 的校验缺口，避免评论中残留永久 `pending` 响应状态并补单测
-- [ ] **真实链路与边界（高优）**：修复 `apps/agent/src/local.ts` 中 `ensureCredential` 复用本地凭据时未校验 `options.projectId` 匹配的问题，避免带 `--project` 启动时误复用其他项目或全局凭据
-- [ ] **真实链路与边界**：为 `apps/agent/src/watch.ts` 的 `watchEvents`（SSE 断线重连、指令路由与 stale 定时器清理）与 `apps/agent/src/presence.ts` 的 `AgentPresenceReporter` 补齐核心单测
-- [ ] **UI 与交互**：修复 `apps/web/src/CardDrawer.tsx` 中 `saveTitle` / `saveBody` 在请求前退出编辑态导致保存失败时丢失草稿的问题，并补充 `patchCard` / `runCardMutation` 的卡片切换序号防竞态保护
-- [ ] **UI 与交互**：优化 `apps/web/src/App.tsx` 看板拖拽 `moveCard` 跳过同列投放的冗余请求，并为搜索框补充 `Escape` 快速清空与错误横幅重试防连点状态
 - [ ] **结构与性能**：优化 `apps/api/src/domain/cards/queries.ts` 中 `getCardDetail` 复用已查询的 `card_participants` 字段，消除存在 `targetActorIds` 时的重复表查询
 - [ ] **结构与性能**：优化 `apps/api/src/domain/agents.ts` 中 `registerAgent`/`updateAgent` 定向读取单条 `AgentInfo`（替代全表 `listAgents` 再 `.find()`），并合并 `reportPresence` 尾部查询减少心跳往返
 - [ ] **结构与性能**：消除 `apps/web/src/App.tsx` 首次加载初始化 `selectedProjectId` 触发的二次全量 `loadAll()`，并让切换已有项目仅刷 `/cards`
-- [ ] **真实链路与边界**：为 `apps/api/src/domain/assistant.ts` 中 `claimNextAssistantRun` 补充 `rowid ASC` 同毫秒平手排序，消除高并发/单测同毫秒建单时的队列乱序
 - [ ] **类型与单测**：为 `apps/agent/src/assistant/parser.ts` 补充损坏 fenced JSON 回退与空 `update_card` patch 过滤等边界单测；为 `packages/contracts/src/index.ts` 的 `assistantProposalApplySchema` 补充 `actions` ID 唯一性校验
 
 ---
@@ -48,6 +40,16 @@
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
 | 2026-12-03 00:09 | 代码结构重构与性能优化 | 将 `apps/agent/src/assistant.ts`（711→244 行）按职责扁平拆出 `assistant/prompt.ts` 与 `assistant/parser.ts`（保留原入口导出兼容）；为 `AssistantRunner.drain()` 补齐单飞 `drainPromise` 串行锁与 `stop()` 拉取竞态取消兜底，并新增 `apps/agent/test/assistant-runner.test.ts` 单测 | `pnpm check` / `pnpm build` 全通过 | `refactor(agent): split assistant prompt and parser modules and serialize drain loop` |
+| 2026-12-03 02:51 | 端到端与核心契约测试 | 修复 `tests/e2e/slate.spec.ts` 中滞后于新版 `ProjectMenu`、手动建卡表单、自定义 `Select` 组合框及评论区占位文案的定位器并消除看板/抽屉标题严格模式冲突；补齐「待办→点击执行唤醒默认 Agent→待验收 SSE 同步→@ 自动补全响应状态→自定义 Select 验收完成」完整人机协同主链路断言 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `test(e2e): align kanban collaboration spec with current UI and lifecycle` |
+| 2026-12-03 04:48 | 真实链路与可诊断性 | 加固 `scripts/slate-cli.mjs` 的本地参数校验：`list --status` 严格校验 `todo\|doing\|review\|done`，`ask` 提取 `normalizeAskOptions` 校验非数组/数量（2～6）/非字符串与非对象元素（含 `null`）/空 `label`/重复 `id` 并在发请求前给出可读中文报错；在 `scripts/slate-cli.test.mjs` 补充对应单测 | `pnpm check` / `pnpm build` 全通过 | `fix(cli): validate ask options and list status locally in slate cli` |
+| 2026-12-03 06:50 | 真实链路与可诊断性 | 修复 `apps/api/src/domain/cards/shared.ts` 中 `resolveMentionAgents` 放行已停用 Agent（改为 400 明确拦截）及 `apps/api/src/domain/cards/decisions.ts` 中 `resolveCardDecision`（`wakeAgent: true`）仍唤醒已停用或跨项目 Agent 的缺口，避免评论残留永久 `pending` 响应状态，并在 `apps/api/test/slate-api.test.ts` 补齐边界单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): guard disabled and cross-project agents in mentions and decision resolution` |
+| 2026-12-03 08:48 | 真实链路与可诊断性 | 为 `apps/api/src/domain/assistant.ts` 中 `claimNextAssistantRun`（替代随机 UUID `id ASC`）、`listAssistantRuns` 及同线程 `priorSessionId` 复用查询补充 SQLite `rowid` 同毫秒平手排序，消除同毫秒建单导致的 FIFO 队列乱序与会话复用漂移，并在 `apps/api/test/slate-api.test.ts` 补充确定性回归单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): break same-millisecond assistant run ties by rowid` |
+| 2026-12-03 10:51 | 真实链路与可诊断性 | 修复 `apps/agent/src/local.ts` 中 `ensureCredential` 复用凭据时未校验 `projectId` 的问题：改为依据 `/agents/me` 实时 `projectId`/`name` 严格匹配并回写漂移的本地凭据、校验显式凭据与 `--project` 一致性及透出注册失败原因，同时在 `apps/agent/src/cli.ts` 与 `multi.ts` 贯通 `--project` 参数并新增 `apps/agent/test/local-credential.test.ts` 单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): enforce projectId matching when reusing local credentials` |
+| 2026-12-03 12:50 | 端到端与核心契约测试 | 在 `tests/e2e/slate.spec.ts` 新增端到端用例：覆盖结构化决策（`POST /v1/cards/:id/decisions`）触发看板/状态栏 SSE `待确认` 角标、点击直达抽屉并一键拍板唤醒 Agent 的完整链路，以及运行中卡片移回 `待办` 后 SSE 清除运行态并写入 `agent_stop_requested`（`moved_to_todo`）自动止停契约 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `test(e2e): cover structured decision resolution and todo auto-stop flow` |
+| 2026-12-03 15:22 | 真实链路与可诊断性 | 加固 `apps/agent/src/watch.ts`（重连退避响应 `AbortSignal` 立即退出、忽略已中止流的迟到帧防定时器泄漏）与 `apps/agent/src/presence.ts`（忙碌等待期间超时正确上报 `expired`、`waiting_user` 上报失败改为 `failed`、取消/超时跳过多余 `checkAuth` 且 `stop()` 不再触发 `onIdle`），并新增 `apps/agent/test/watch.test.ts` 与 `apps/agent/test/presence.test.ts` 核心单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): harden watchEvents and AgentPresenceReporter abort and timeout handling` |
+| 2026-12-03 17:29 | UI 与交互 | 在 `apps/web/src/CardDrawer.tsx` 快捷唤起条与 `CardCommentsSection.tsx` 的 `@` 候选中过滤已停用（`enabled === false`）Agent，并将卡片默认 Agent 下拉项、「执行」/评论路由/决策确认提示与服务端唤醒规则对齐（草稿中已停用 `@mention` 明确标红并阻断误发），在 `apps/web/test/card-drawer-utils.test.mjs` 补齐边界单测 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `fix(web): filter disabled agents from card drawer mentions and align wake hints` |
+| 2026-12-03 19:27 | UI 与交互 | 修复 `apps/web/src/CardDrawer.tsx` 中 `saveTitle`/`saveBody` 在请求前退出编辑态导致保存失败丢草稿的问题（改为成功后再退出并补齐就地错误提示、长度校验与保存中防重入）；新增 `cardSessionSeqRef` 与会话级 `pending` 计数守卫 `patchCard`/`runCardMutation`/归档/删除/附件回调防切卡串态，并补齐 `card-drawer-utils.test.mjs` 单测与 `tests/e2e/slate.spec.ts` 端到端回归用例 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `fix(web): preserve card title and body drafts on save failure and guard card-switch races` |
+| 2026-12-03 21:24 | UI 与交互 | 优化 `apps/web/src/App.tsx` 与 `KanbanBoard.tsx` 看板交互：拖拽跳过同列冗余投放与源列高亮、对齐启用态默认 Agent 唤醒提示（避免误报已停用 Agent）、顶部搜索框支持 `Escape` 清空/失焦（兼容 IME 组合态），并为错误横幅重试按钮补齐加载态与防连点锁；在 `tests/e2e/slate.spec.ts` 新增回归用例并加固评论定位器消除严格模式竞态 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `fix(web): skip no-op card drops, add Escape search clear, and guard retry clicks` |
 
 ---
 

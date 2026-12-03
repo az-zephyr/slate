@@ -12,6 +12,7 @@ const { values } = parseArgs({
   options: {
     drivers: { type: 'string' },
     api: { type: 'string' },
+    project: { type: 'string' },
     concurrency: { type: 'string' },
     optional: { type: 'boolean', default: false },
   },
@@ -46,7 +47,15 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 const results = await Promise.allSettled(
-  requested.map(driver => runAgentProcess({ driver, apiBase: values.api, maxConcurrency, signal: stop.signal })),
+  requested.map(driver =>
+    runAgentProcess({
+      driver,
+      apiBase: values.api,
+      projectId: values.project,
+      maxConcurrency,
+      signal: stop.signal,
+    }),
+  ),
 );
 
 for (const [idx, res] of results.entries()) {

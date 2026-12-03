@@ -23,6 +23,7 @@ import {
 } from './board-state';
 import { CardDrawer } from './CardDrawer';
 import { CreateCardModal } from './CreateCardModal';
+import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { FilterPopover } from './FilterPopover';
 import { BOARD_COLUMNS, KanbanBoard, type QuickCardCreatedInfo } from './KanbanBoard';
 import { ProjectAssistantPanel } from './ProjectAssistantPanel';
@@ -78,10 +79,12 @@ export function App() {
   const [filterAgentId, setFilterAgentId] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
   const [toast, setToast] = useState<FloatingToastState | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
+  const retryingRef = useRef(false);
   const loadSeqRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
   const cardsSeqRef = useRef(0);
@@ -245,6 +248,18 @@ export function App() {
 
   const loadAllRef = useRef(loadAll);
   loadAllRef.current = loadAll;
+
+  const handleRetryLoad = useCallback(async () => {
+    if (retryingRef.current) return;
+    retryingRef.current = true;
+    setRetrying(true);
+    try {
+      await loadAll();
+    } finally {
+      retryingRef.current = false;
+      setRetrying(false);
+    }
+  }, [loadAll]);
 
   useEffect(() => {
     void loadAll();
@@ -471,14 +486,24 @@ export function App() {
   const moveCard = useCallback(
     async (cardId: string, status: CardStatus) => {
       const targetCard = cards.find(c => c.id === cardId);
+      if (targetCard && targetCard.status === status) return;
+
       const startingFromTodo = targetCard?.status === 'todo' && status === 'doing';
       const stoppingToTodo =
         Boolean(targetCard) &&
         targetCard!.status !== 'todo' &&
         status === 'todo' &&
         targetCard!.participants.some(p => p.processing || p.state === 'running');
-      const effectiveAgentId = targetCard?.defaultAgentId ?? currentProject?.defaultAgentId ?? null;
-      const effectiveAgent = effectiveAgentId ? (agents.find(a => a.id === effectiveAgentId) ?? null) : null;
+      const projectId = targetCard?.projectId ?? currentProject?.id ?? '';
+      const cardDefaultAgent = targetCard?.defaultAgentId
+        ? (agents.find(a => a.id === targetCard.defaultAgentId) ?? null)
+        : null;
+      const projectDefaultAgent = currentProject?.defaultAgentId
+        ? (agents.find(a => a.id === currentProject.defaultAgentId) ?? null)
+        : null;
+      const effectiveAgent = projectId
+        ? getEffectiveDefaultAgent(cardDefaultAgent, projectDefaultAgent, projectId)
+        : null;
 
       setCards(prev => prev.map(c => (c.id === cardId ? { ...c, status } : c)));
       try {
@@ -496,7 +521,7 @@ export function App() {
         await loadAll();
       }
     },
-    [cards, currentProject?.defaultAgentId, agents, loadAll, showToast],
+    [cards, currentProject, agents, loadAll, showToast],
   );
 
   const cardsByColumn = useMemo(() => {
@@ -555,6 +580,17 @@ export function App() {
                 <input
                   value={search}
                   onChange={e => setSearch(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+                    if (search || debouncedSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSearch('');
+                      setDebouncedSearch('');
+                    } else {
+                      e.currentTarget.blur();
+                    }
+                  }}
                   placeholder="搜索任务…"
                   aria-label="搜索标题、正文或标签"
                 />
@@ -629,8 +665,14 @@ export function App() {
           <div className="banner danger mx banner-with-action" role="alert">
             <span>{error}</span>
             <div className="banner-actions">
-              <button type="button" className="btn ghost xs" onClick={() => void loadAll()}>
-                重试
+              <button
+                type="button"
+                className="btn ghost xs"
+                disabled={retrying}
+                aria-busy={retrying}
+                onClick={() => void handleRetryLoad()}
+              >
+                {retrying ? '重试中…' : '重试'}
               </button>
               <button type="button" className="icon-btn xs" aria-label="关闭错误提示" onClick={() => setError('')}>
                 <X size={13} />

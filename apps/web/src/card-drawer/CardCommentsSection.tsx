@@ -41,7 +41,7 @@ import {
   validateAttachmentFiles,
 } from '../attachments-utils';
 import { MarkdownContent } from '../MarkdownContent';
-import { formatEventTime } from './utils';
+import { filterMentionCandidates, formatEventTime, getCommentRoutingHint, isAgentEligibleForProject } from './utils';
 
 const RESPONSE_LABELS: Record<ActorResponseStatus, string> = {
   pending: '等待响应',
@@ -157,11 +157,13 @@ export function CardCommentsSection({
     return map;
   }, [agents]);
 
-  const mentionCandidates = useMemo(() => {
-    if (mentionQuery === null) return [];
-    const q = mentionQuery.toLowerCase();
-    return projectAgents.filter(a => a.name.toLowerCase().includes(q) || a.driver.toLowerCase().includes(q));
-  }, [projectAgents, mentionQuery]);
+  const enabledProjectAgents = useMemo(() => projectAgents.filter(a => a.enabled), [projectAgents]);
+
+  const mentionCandidates = useMemo(
+    () => filterMentionCandidates(projectAgents, mentionQuery),
+    [projectAgents, mentionQuery],
+  );
+  const activeMentionIdx = mentionIdx < mentionCandidates.length ? mentionIdx : 0;
 
   function jumpToCommentBox() {
     commentBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -170,6 +172,7 @@ export function CardCommentsSection({
   }
 
   function insertMention(agent: AgentInfo, scroll = false) {
+    if (!agent.enabled) return;
     setMentions(prev => (prev.includes(agent.id) ? prev : [...prev, agent.id]));
     if (mentionQuery !== null) {
       setCommentText(prev => prev.replace(/@[^\s@]*$/, `@${agent.name} `));
@@ -301,7 +304,7 @@ export function CardCommentsSection({
       }
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
-        const chosen = mentionCandidates[mentionIdx] ?? mentionCandidates[0];
+        const chosen = mentionCandidates[activeMentionIdx] ?? mentionCandidates[0];
         if (chosen) insertMention(chosen);
         return;
       }
@@ -323,7 +326,22 @@ export function CardCommentsSection({
     }
   }
 
-  const canSubmit = !pending && uploading.length === 0 && (Boolean(commentText.trim()) || draftAttachments.length > 0);
+  const routing = getCommentRoutingHint({
+    mentions,
+    replyTo,
+    cardDefaultAgent,
+    defaultAgent,
+    participants,
+    projectId,
+    projectAgents,
+    agentById,
+  });
+
+  const canSubmit =
+    !pending &&
+    uploading.length === 0 &&
+    !routing.blockedByDisabledMention &&
+    (Boolean(commentText.trim()) || draftAttachments.length > 0);
 
   async function sendComment(e?: FormEvent) {
     e?.preventDefault();
@@ -345,18 +363,6 @@ export function CardCommentsSection({
       setAttachError('');
     }
   }
-
-  const routingHint = (() => {
-    if (mentions.length > 0) {
-      const names = mentions.map(id => agentById.get(id)?.name ?? 'Agent').join('、');
-      return `将唤醒 ${names}`;
-    }
-    if (replyTo && replyTo.actorKind === 'agent') return `将唤醒 ${replyTo.actorName}`;
-    if (cardDefaultAgent) return `默认唤醒 ${cardDefaultAgent.name}`;
-    if (participants.length === 1) return `默认唤醒 ${participants[0]!.agentName}`;
-    if (defaultAgent) return `默认唤醒 ${defaultAgent.name}`;
-    return '输入 @ 可指定 Agent';
-  })();
 
   const totalDraftCount = draftAttachments.length + uploading.length;
   const activeLightboxImage = lightbox ? (lightbox.images[lightbox.index] ?? null) : null;
@@ -401,7 +407,11 @@ export function CardCommentsSection({
                     <button
                       type="button"
                       className="reply-btn has-tooltip tooltip-right"
-                      data-tooltip={`定向回复 ${ev.actorName}`}
+                      data-tooltip={
+                        isAgentEligibleForProject(agentById.get(ev.actorId), projectId)
+                          ? `定向回复 ${ev.actorName}`
+                          : `回复 ${ev.actorName}（已暂停，仅记录评论）`
+                      }
                       onClick={() => {
                         setReplyTo(ev);
                         jumpToCommentBox();
@@ -518,9 +528,11 @@ export function CardCommentsSection({
             )}
             {mentions.map(id => {
               const ag = agentById.get(id);
+              const unavailable = !isAgentEligibleForProject(ag, projectId);
               return (
-                <span key={id} className="mention-chip removable">
+                <span key={id} className={`mention-chip removable ${unavailable ? 'is-disabled' : ''}`}>
                   @{ag?.name ?? id.slice(0, 6)}
+                  {unavailable ? '（已暂停）' : ''}
                   <button
                     type="button"
                     aria-label={`取消提及 ${ag?.name ?? 'Agent'}`}
@@ -541,7 +553,7 @@ export function CardCommentsSection({
                 <button
                   key={a.id}
                   type="button"
-                  className={`mention-option ${idx === mentionIdx ? 'active' : ''}`}
+                  className={`mention-option ${idx === activeMentionIdx ? 'active' : ''}`}
                   onMouseDown={e => {
                     e.preventDefault();
                     insertMention(a);
@@ -636,7 +648,8 @@ export function CardCommentsSection({
             <button
               type="button"
               className="btn ghost xs has-tooltip"
-              data-tooltip="插入 @Agent 唤起执行"
+              data-tooltip={enabledProjectAgents.length > 0 ? '插入 @Agent 唤起执行' : '暂无可唤起的启用中 Agent'}
+              disabled={pending || enabledProjectAgents.length === 0}
               onClick={() => {
                 setMentionQuery('');
                 textareaRef.current?.focus();
@@ -657,7 +670,9 @@ export function CardCommentsSection({
             >
               <Paperclip size={12} /> {totalDraftCount > 0 ? `附件 (${totalDraftCount})` : '图片/文件'}
             </button>
-            <span className="composer-route-hint">{routingHint}</span>
+            <span className={`composer-route-hint ${routing.blockedByDisabledMention ? 'is-warning' : ''}`}>
+              {routing.text}
+            </span>
           </div>
           <button type="submit" className="btn primary small" disabled={!canSubmit}>
             {uploading.length > 0 ? '上传中…' : '发表评论'}

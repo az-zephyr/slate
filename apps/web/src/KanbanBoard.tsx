@@ -12,6 +12,7 @@ import {
   useState,
 } from 'react';
 import { api } from './api';
+import { getEffectiveDefaultAgent } from './card-drawer/utils';
 
 export const BOARD_COLUMNS: { id: CardStatus; label: string; dotColor: string }[] = [
   { id: 'todo', label: '待办', dotColor: '#2563eb' },
@@ -43,7 +44,7 @@ interface KanbanCardProps {
   dragging: boolean;
   cardDefaultAgent: AgentInfo | null;
   effectiveAgent: AgentInfo | null;
-  onDragStart: (e: DragEvent, cardId: string) => void;
+  onDragStart: (e: DragEvent, cardId: string, status: CardStatus) => void;
   onDragEnd: () => void;
   onOpen: (cardId: string) => void;
   onStart: (cardId: string) => void;
@@ -85,7 +86,7 @@ const KanbanCard = memo(function KanbanCard({
       role="button"
       tabIndex={0}
       draggable
-      onDragStart={e => onDragStart(e, card.id)}
+      onDragStart={e => onDragStart(e, card.id, card.status)}
       onDragEnd={onDragEnd}
       className={`kanban-card ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
       onClick={() => onOpen(card.id)}
@@ -142,8 +143,17 @@ const KanbanCard = memo(function KanbanCard({
             {card.priority === 'low' && <span className="prio-pill low">{priorityLabels.low}</span>}
             {card.archivedAt && <span className="tag-chip muted">已归档</span>}
             {cardDefaultAgent && (
-              <span className="card-default-agent-pill" title={`卡片默认 Agent：${cardDefaultAgent.name}`}>
-                <span className={`dot tiny ${cardDefaultAgent.online ? 'success' : 'warning'}`} />
+              <span
+                className="card-default-agent-pill"
+                title={
+                  cardDefaultAgent.enabled
+                    ? `卡片默认 Agent：${cardDefaultAgent.name}`
+                    : `卡片默认 Agent：${cardDefaultAgent.name}（已暂停）`
+                }
+              >
+                <span
+                  className={`dot tiny ${!cardDefaultAgent.enabled ? 'muted' : cardDefaultAgent.online ? 'success' : 'warning'}`}
+                />
                 {cardDefaultAgent.name}
               </span>
             )}
@@ -206,6 +216,7 @@ export const KanbanBoard = memo(function KanbanBoard({
   onQuickCardCreated,
 }: KanbanBoardProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [draggingFromCol, setDraggingFromCol] = useState<CardStatus | null>(null);
   const [dragOverCol, setDragOverCol] = useState<CardStatus | null>(null);
 
   const [quickAddCol, setQuickAddCol] = useState<CardStatus | null>(null);
@@ -237,23 +248,28 @@ export const KanbanBoard = memo(function KanbanBoard({
     }
   }, [currentProjectId]);
 
-  const handleDragStart = useCallback((e: DragEvent, cardId: string) => {
+  const handleDragStart = useCallback((e: DragEvent, cardId: string, sourceStatus: CardStatus) => {
     setDraggingId(cardId);
+    setDraggingFromCol(sourceStatus);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', cardId);
   }, []);
 
   const handleDragEnd = useCallback(() => {
     setDraggingId(null);
+    setDraggingFromCol(null);
     setDragOverCol(null);
   }, []);
 
   function onDropColumn(e: DragEvent, status: CardStatus) {
     e.preventDefault();
     const cardId = e.dataTransfer.getData('text/plain') || draggingId;
+    const sourceStatus = draggingFromCol;
     setDraggingId(null);
+    setDraggingFromCol(null);
     setDragOverCol(null);
-    if (cardId) void onMoveCard(cardId, status);
+    if (!cardId || sourceStatus === status) return;
+    void onMoveCard(cardId, status);
   }
 
   const closeQuickAdd = useCallback((restoreFocus = false) => {
@@ -308,6 +324,10 @@ export const KanbanBoard = memo(function KanbanBoard({
             className={`kanban-col col-${col.id} ${isOver ? 'drag-over' : ''}`}
             onDragOver={e => {
               e.preventDefault();
+              if (draggingFromCol === col.id) {
+                if (dragOverCol !== null) setDragOverCol(null);
+                return;
+              }
               if (dragOverCol !== col.id) setDragOverCol(col.id);
             }}
             onDragLeave={e => {
@@ -345,6 +365,9 @@ export const KanbanBoard = memo(function KanbanBoard({
               {!initialLoading &&
                 colCards.map(card => {
                   const cardDefaultAgent = card.defaultAgentId ? (agentById.get(card.defaultAgentId) ?? null) : null;
+                  const effectiveAgent = currentProject
+                    ? getEffectiveDefaultAgent(cardDefaultAgent, defaultAgent, currentProject.id)
+                    : null;
                   return (
                     <KanbanCard
                       key={card.id}
@@ -352,7 +375,7 @@ export const KanbanBoard = memo(function KanbanBoard({
                       selected={selectedCardId === card.id}
                       dragging={draggingId === card.id}
                       cardDefaultAgent={cardDefaultAgent}
-                      effectiveAgent={cardDefaultAgent ?? defaultAgent}
+                      effectiveAgent={effectiveAgent}
                       onDragStart={handleDragStart}
                       onDragEnd={handleDragEnd}
                       onOpen={onOpenCard}

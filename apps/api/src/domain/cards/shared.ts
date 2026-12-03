@@ -129,16 +129,20 @@ export async function resolveMentionAgents(client: Client, projectId: string, me
   const unique = [...new Set(mentions)];
   if (!unique.length) return [];
   const placeholders = unique.map((_, i) => `$${i + 1}`).join(', ');
-  const { rows } = await client.query<{ id: string; name: string; driver: DriverType; project_id: string | null }>(
-    `SELECT id, name, driver, project_id FROM agents WHERE id IN (${placeholders})`,
-    unique,
-  );
+  const { rows } = await client.query<{
+    id: string;
+    name: string;
+    driver: DriverType;
+    project_id: string | null;
+    enabled: number;
+  }>(`SELECT id, name, driver, project_id, enabled FROM agents WHERE id IN (${placeholders})`, unique);
   const byId = new Map(rows.map(row => [row.id, row]));
   const agents: Array<{ id: string; name: string; driver: DriverType }> = [];
   for (const agentId of unique) {
     const row = byId.get(agentId);
     if (!row) throw new HttpError(400, `指定的 Agent 不存在：${agentId}`);
     if (row.project_id && row.project_id !== projectId) throw new HttpError(403, `Agent「${row.name}」不属于当前项目`);
+    if (!row.enabled) throw new HttpError(400, `Agent「${row.name}」已停用`);
     agents.push({ id: row.id, name: row.name, driver: row.driver });
   }
   return agents;
