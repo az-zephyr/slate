@@ -369,11 +369,7 @@ export function CardCommentsSection({
         </div>
       </div>
 
-      {comments.length === 0 ? (
-        <p className="comments-empty-hint">
-          暂无评论。输入留言、粘贴截图或 <code>@Agent</code> 即可协同处理。
-        </p>
-      ) : (
+      {comments.length > 0 && (
         <div className="pure-comments-list">
           {comments.map(ev => {
             const mentionNames = Array.isArray(ev.data.mentionNames) ? (ev.data.mentionNames as string[]) : [];
@@ -395,23 +391,44 @@ export function CardCommentsSection({
                     )}
                     <time className="comment-time">{formatEventTime(ev.createdAt)}</time>
                   </div>
-                  {ev.actorKind === 'agent' && (
-                    <button
-                      type="button"
-                      className="reply-btn has-tooltip tooltip-right"
-                      data-tooltip={
-                        isAgentEligibleForProject(agentById.get(ev.actorId), projectId)
-                          ? `定向回复 ${ev.actorName}`
-                          : `回复 ${ev.actorName}（已暂停，仅记录评论）`
-                      }
-                      onClick={() => {
-                        setReplyTo(ev);
-                        jumpToCommentBox();
-                      }}
-                    >
-                      <Reply size={12} /> 回复
-                    </button>
-                  )}
+                  <div className="issue-comment-head-right">
+                    {ev.responses && ev.responses.length > 0 && (
+                      <div className="response-pills">
+                        {ev.responses.map(r => {
+                          const tooltip = responseTooltip(r.status, r.summary);
+                          return (
+                            <span
+                              key={r.agentId}
+                              className={`resp-status ${r.status}${tooltip ? ' has-tooltip tooltip-right' : ''}`}
+                              {...(tooltip ? { 'data-tooltip': tooltip } : {})}
+                            >
+                              <span className={responseDotClass(r.status)} />
+                              <span>
+                                {r.agentName} · {RESPONSE_LABELS[r.status]}
+                              </span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {ev.actorKind === 'agent' && (
+                      <button
+                        type="button"
+                        className="reply-btn has-tooltip tooltip-right"
+                        data-tooltip={
+                          isAgentEligibleForProject(agentById.get(ev.actorId), projectId)
+                            ? `定向回复 ${ev.actorName}`
+                            : `回复 ${ev.actorName}（已暂停，仅记录评论）`
+                        }
+                        onClick={() => {
+                          setReplyTo(ev);
+                          jumpToCommentBox();
+                        }}
+                      >
+                        <Reply size={12} /> 回复
+                      </button>
+                    )}
+                  </div>
                 </header>
                 <div className="issue-comment-body">
                   {extraMentions.length > 0 && (
@@ -461,25 +478,6 @@ export function CardCommentsSection({
                           <Download size={12} aria-hidden="true" />
                         </a>
                       ))}
-                    </div>
-                  )}
-                  {ev.responses && ev.responses.length > 0 && (
-                    <div className="response-pills">
-                      {ev.responses.map(r => {
-                        const tooltip = responseTooltip(r.status, r.summary);
-                        return (
-                          <span
-                            key={r.agentId}
-                            className={`resp-status ${r.status}${tooltip ? ' has-tooltip' : ''}`}
-                            {...(tooltip ? { 'data-tooltip': tooltip } : {})}
-                          >
-                            <span className={responseDotClass(r.status)} />
-                            <span>
-                              {r.agentName} · {RESPONSE_LABELS[r.status]}
-                            </span>
-                          </span>
-                        );
-                      })}
                     </div>
                   )}
                 </div>
@@ -665,9 +663,7 @@ export function CardCommentsSection({
             >
               <Paperclip size={12} /> {totalDraftCount > 0 ? `附件 (${totalDraftCount})` : '图片/文件'}
             </button>
-            <span className={`composer-route-hint ${routing.blockedByDisabledMention ? 'is-warning' : ''}`}>
-              {routing.text}
-            </span>
+            {routing.blockedByDisabledMention && <span className="composer-route-hint is-warning">{routing.text}</span>}
           </div>
           <button type="submit" className="btn primary small" disabled={!canSubmit}>
             {uploading.length > 0 ? '上传中…' : '发表评论'}

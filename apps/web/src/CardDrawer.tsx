@@ -17,10 +17,8 @@ import {
   Archive,
   Check,
   CheckSquare,
-  Code2,
   Download,
   ExternalLink,
-  Eye,
   FileText,
   GitBranch,
   History,
@@ -36,6 +34,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { type ClipboardEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from './api';
 import { extractClipboardFiles, formatFileSize } from './attachments-utils';
 import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
@@ -44,6 +43,7 @@ import { type CardAttachmentsHandle, CardAttachmentsSection } from './card-drawe
 import { CardAuditModal } from './card-drawer/CardAuditModal';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
+import { OutputPreviewModal } from './card-drawer/OutputPreviewModal';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
@@ -76,11 +76,6 @@ function isTextPreviewableAttachment(att: CardAttachment): boolean {
     return true;
   }
   return TEXT_PREVIEW_EXT_RE.test(att.filename);
-}
-
-function isMarkdownPreview(preview: OutputPreview): boolean {
-  if (preview.mimeType === 'text/markdown') return true;
-  return /\.(md|markdown)$/i.test(preview.filename ?? preview.path);
 }
 
 interface CardDrawerProps {
@@ -127,7 +122,7 @@ export function CardDrawer({
   const [addingChild, setAddingChild] = useState(false);
   const [submittingChild, setSubmittingChild] = useState(false);
   const [preview, setPreview] = useState<OutputPreview | null>(null);
-  const [previewRaw, setPreviewRaw] = useState(false);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [outputLightbox, setOutputLightbox] = useState<CardAttachment | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -526,15 +521,19 @@ export function CardDrawer({
   async function openPreview(output: CardOutput) {
     if (!card || (!output.path && !output.attachmentId)) return;
     const seq = ++previewSeqRef.current;
+    setPreviewLoadingId(output.id);
     setError('');
     try {
       const data = await api<OutputPreview>(`/cards/${card.id}/outputs/${output.id}/preview`);
       if (!mountedRef.current || seq !== previewSeqRef.current) return;
       setPreview(data);
-      setPreviewRaw(false);
     } catch (err) {
       if (!mountedRef.current || seq !== previewSeqRef.current) return;
       setError(err instanceof Error ? err.message : '无法预览文件');
+    } finally {
+      if (mountedRef.current && seq === previewSeqRef.current) {
+        setPreviewLoadingId(null);
+      }
     }
   }
 
@@ -627,7 +626,7 @@ export function CardDrawer({
                 />
                 <Select
                   aria-label="优先级"
-                  className="meta-select"
+                  className="meta-select priority-select"
                   value={card.priority}
                   disabled={pending}
                   onChange={p => void patchCard({ priority: p })}
@@ -640,30 +639,18 @@ export function CardDrawer({
                 {(selectableDefaultAgents.length > 0 || Boolean(card.defaultAgentId)) && (
                   <Select
                     aria-label="卡片默认 Agent"
-                    className="meta-select"
-                    value={card.defaultAgentId ?? ''}
+                    className="meta-select agent-select"
+                    value={card.defaultAgentId ?? defaultAgent?.id ?? ''}
+                    placeholder="默认：未设置"
                     disabled={pending}
                     onChange={v => void patchCard({ defaultAgentId: v || null })}
-                    options={[
-                      {
-                        value: '',
-                        label: defaultAgent
-                          ? defaultAgent.enabled
-                            ? `默认：${defaultAgent.name}（跟随工作空间）`
-                            : `默认：${defaultAgent.name}（跟随工作空间·已暂停）`
-                          : '默认：跟随工作空间',
-                      },
-                      ...selectableDefaultAgents.map(a => ({
-                        value: a.id,
-                        label: a.enabled ? `默认：${a.name}` : `默认：${a.name}（已暂停）`,
-                        dotColor: !a.enabled ? '#a8b0c4' : a.online ? '#06d6a0' : '#eab308',
-                      })),
-                    ]}
+                    options={selectableDefaultAgents.map(a => ({
+                      value: a.id,
+                      label: a.enabled ? `默认：${a.name}` : `默认：${a.name}（已暂停）`,
+                      dotColor: !a.enabled ? '#a8b0c4' : a.online ? '#06d6a0' : '#eab308',
+                    }))}
                   />
                 )}
-                <span className="muted xs">
-                  v{card.version} · {card.projectName}
-                </span>
               </>
             )}
           </div>
@@ -903,23 +890,6 @@ export function CardDrawer({
                       </div>
                     )}
                   </div>
-
-                  {enabledProjectAgents.length > 0 && (
-                    <div className="collab-strip">
-                      <span className="muted xs">指派 / 唤起：</span>
-                      {enabledProjectAgents.map(a => (
-                        <button
-                          key={a.id}
-                          type="button"
-                          className="collab-chip has-tooltip"
-                          data-tooltip={`到评论区 @${a.name} (${driverLabels[a.driver]})`}
-                          onClick={() => commentsRef.current?.insertMention(a, true)}
-                        >
-                          <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />@{a.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
                 {/* Pinned Human Decision Cards */}
@@ -1366,8 +1336,16 @@ export function CardDrawer({
                                 </span>
                               )}
                               {att && canPreviewAtt && (
-                                <button type="button" className="text-link xs" onClick={() => void openPreview(out)}>
-                                  <FileText size={12} /> 预览：{att.filename} ({formatFileSize(att.sizeBytes)})
+                                <button
+                                  type="button"
+                                  className="text-link xs"
+                                  disabled={previewLoadingId === out.id}
+                                  onClick={() => void openPreview(out)}
+                                >
+                                  <FileText size={12} />{' '}
+                                  {previewLoadingId === out.id
+                                    ? '加载中…'
+                                    : `预览：${att.filename} (${formatFileSize(att.sizeBytes)})`}
                                 </button>
                               )}
                               {att && (
@@ -1384,8 +1362,13 @@ export function CardDrawer({
                                 </a>
                               )}
                               {!att && out.path && (
-                                <button type="button" className="text-link xs" onClick={() => void openPreview(out)}>
-                                  <FileText size={12} /> 预览：{out.path}
+                                <button
+                                  type="button"
+                                  className="text-link xs"
+                                  disabled={previewLoadingId === out.id}
+                                  onClick={() => void openPreview(out)}
+                                >
+                                  <FileText size={12} /> {previewLoadingId === out.id ? '加载中…' : `预览：${out.path}`}
                                 </button>
                               )}
                               {out.url && (
@@ -1400,91 +1383,60 @@ export function CardDrawer({
                     </div>
                   )}
 
-                  {preview && (
-                    <div className={`preview-box${isMarkdownPreview(preview) && !previewRaw ? ' is-markdown' : ''}`}>
-                      <div className="section-row preview-box-head">
-                        <strong>
-                          {preview.label} · {preview.filename ?? preview.path}
-                          {preview.truncated ? '（内容过长已截断）' : ''}
-                        </strong>
-                        <div className="preview-box-actions">
-                          {isMarkdownPreview(preview) && (
-                            <button
-                              type="button"
-                              className="btn ghost xs"
-                              onClick={() => setPreviewRaw(v => !v)}
-                              title={previewRaw ? '切换为 Markdown 渲染视图' : '查看 Markdown 原文'}
-                            >
-                              {previewRaw ? (
-                                <>
-                                  <Eye size={12} /> 渲染
-                                </>
-                              ) : (
-                                <>
-                                  <Code2 size={12} /> 原文
-                                </>
-                              )}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="icon-btn xs has-tooltip tooltip-right"
-                            data-tooltip="关闭预览 (Esc)"
-                            aria-label="关闭预览"
-                            onClick={() => setPreview(null)}
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
-                      </div>
-                      {isMarkdownPreview(preview) && !previewRaw ? (
-                        <div className="preview-markdown">
-                          <MarkdownContent content={preview.content} />
-                        </div>
-                      ) : (
-                        <pre className="preview-code">{preview.content}</pre>
-                      )}
-                    </div>
-                  )}
+                  {preview &&
+                    (() => {
+                      const matchedAtt = card.outputs.find(o => o.id === preview.outputId)?.attachment;
+                      return (
+                        <OutputPreviewModal
+                          key={preview.outputId}
+                          preview={preview}
+                          downloadUrl={matchedAtt ? `${matchedAtt.url}?download=1` : undefined}
+                          downloadName={matchedAtt?.filename}
+                          onClose={() => setPreview(null)}
+                        />
+                      );
+                    })()}
 
-                  {outputLightbox && (
-                    <div
-                      className="lightbox-overlay"
-                      role="dialog"
-                      aria-modal="true"
-                      aria-label={`查看图片 ${outputLightbox.filename}`}
-                      onClick={() => setOutputLightbox(null)}
-                    >
-                      <div className="lightbox-shell" onClick={e => e.stopPropagation()}>
-                        <div className="lightbox-bar">
-                          <div className="lightbox-meta">
-                            <strong>{outputLightbox.filename}</strong>
-                            <span className="lightbox-size">{formatFileSize(outputLightbox.sizeBytes)}</span>
+                  {outputLightbox &&
+                    createPortal(
+                      <div
+                        className="lightbox-overlay"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={`查看图片 ${outputLightbox.filename}`}
+                        onClick={() => setOutputLightbox(null)}
+                      >
+                        <div className="lightbox-shell" onClick={e => e.stopPropagation()}>
+                          <div className="lightbox-bar">
+                            <div className="lightbox-meta">
+                              <strong>{outputLightbox.filename}</strong>
+                              <span className="lightbox-size">{formatFileSize(outputLightbox.sizeBytes)}</span>
+                            </div>
+                            <div className="lightbox-actions">
+                              <a
+                                href={`${outputLightbox.url}?download=1`}
+                                download={outputLightbox.filename}
+                                className="lightbox-btn"
+                              >
+                                <Download size={13} /> 下载
+                              </a>
+                              <button
+                                type="button"
+                                className="lightbox-btn icon"
+                                aria-label="关闭大图预览"
+                                onClick={() => setOutputLightbox(null)}
+                              >
+                                <X size={15} />
+                              </button>
+                            </div>
                           </div>
-                          <div className="lightbox-actions">
-                            <a
-                              href={`${outputLightbox.url}?download=1`}
-                              download={outputLightbox.filename}
-                              className="lightbox-btn"
-                            >
-                              <Download size={13} /> 下载
-                            </a>
-                            <button
-                              type="button"
-                              className="lightbox-btn icon"
-                              aria-label="关闭大图预览"
-                              onClick={() => setOutputLightbox(null)}
-                            >
-                              <X size={15} />
-                            </button>
+                          <div className="lightbox-stage">
+                            <img src={outputLightbox.url} alt={outputLightbox.filename} className="lightbox-img" />
                           </div>
                         </div>
-                        <div className="lightbox-stage">
-                          <img src={outputLightbox.url} alt={outputLightbox.filename} className="lightbox-img" />
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                      </div>,
+                      document.body,
+                    )}
                 </section>
               </div>
 

@@ -12,6 +12,7 @@
   "dependencies": {
     "@slate/contracts": "workspace:*",
     "lucide-react": "^0.468.0",
+    "mermaid": "^12.4.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",

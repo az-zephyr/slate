@@ -44,6 +44,7 @@ interface KanbanCardProps {
   selected: boolean;
   dragging: boolean;
   cardDefaultAgent: AgentInfo | null;
+  workspaceDefaultAgentId: string | null;
   effectiveAgent: AgentInfo | null;
   onDragStart: (e: DragEvent, cardId: string, status: CardStatus) => void;
   onDragEnd: () => void;
@@ -62,6 +63,7 @@ const KanbanCard = memo(function KanbanCard({
   selected,
   dragging,
   cardDefaultAgent,
+  workspaceDefaultAgentId,
   effectiveAgent,
   onDragStart,
   onDragEnd,
@@ -70,7 +72,11 @@ const KanbanCard = memo(function KanbanCard({
 }: KanbanCardProps) {
   const hasRunning = card.participants.some(p => p.processing);
   const needsDecision = card.pendingDecisionCount > 0;
-  const showCardDefaultPill = Boolean(cardDefaultAgent);
+  const showCardDefaultPill = Boolean(
+    cardDefaultAgent &&
+      cardDefaultAgent.id !== workspaceDefaultAgentId &&
+      !card.participants.some(p => p.agentId === cardDefaultAgent.id),
+  );
   const canStart = card.status === 'todo';
   const hasFoot =
     card.priority === 'low' ||
@@ -78,6 +84,7 @@ const KanbanCard = memo(function KanbanCard({
     card.attachmentCount > 0 ||
     card.outputCount > 0 ||
     card.commentCount > 0 ||
+    card.participants.length > 0 ||
     Boolean(card.archivedAt) ||
     showCardDefaultPill ||
     canStart;
@@ -98,20 +105,22 @@ const KanbanCard = memo(function KanbanCard({
         }
       }}
     >
-      <div className="card-head-row">
-        <h3 className="card-title">{card.title}</h3>
-        {(needsDecision || card.priority === 'high') && (
-          <div className="card-head-badges">
-            {needsDecision && (
-              <span className="decision-pill">
-                待确认{card.pendingDecisionCount > 1 ? ` · ${card.pendingDecisionCount}` : ''}
-              </span>
-            )}
-            {card.priority === 'high' && <span className="prio-pill high">高优</span>}
-          </div>
-        )}
+      <div className="card-content">
+        <div className="card-head-row">
+          <h3 className="card-title">{card.title}</h3>
+          {(needsDecision || card.priority === 'high') && (
+            <div className="card-head-badges">
+              {needsDecision && (
+                <span className="decision-pill">
+                  待确认{card.pendingDecisionCount > 1 ? ` · ${card.pendingDecisionCount}` : ''}
+                </span>
+              )}
+              {card.priority === 'high' && <span className="prio-pill high">高优</span>}
+            </div>
+          )}
+        </div>
+        {card.bodyPreview && <p className="card-preview">{card.bodyPreview}</p>}
       </div>
-      {card.bodyPreview && <p className="card-preview">{card.bodyPreview}</p>}
 
       {card.tags.length > 0 && (
         <div className="card-tags">
@@ -123,27 +132,12 @@ const KanbanCard = memo(function KanbanCard({
         </div>
       )}
 
-      {card.participants.length > 0 && (
-        <div className="card-participants">
-          {card.participants.map(p => (
-            <span
-              key={p.agentId}
-              className={`participant-pill ${p.processing ? 'running' : ''}`}
-              title={p.activityText || p.agentName}
-            >
-              {p.processing ? <span className="pulse-dot" /> : <DriverGlyph variant={p.driver} size={12} />}
-              {p.agentName}
-            </span>
-          ))}
-        </div>
-      )}
-
       {hasFoot && (
         <div className="card-foot">
           <div className="card-foot-meta">
             {card.priority === 'low' && <span className="prio-pill low">{priorityLabels.low}</span>}
             {card.archivedAt && <span className="tag-chip muted">已归档</span>}
-            {cardDefaultAgent && (
+            {showCardDefaultPill && cardDefaultAgent && (
               <span
                 className="card-default-agent-pill"
                 title={
@@ -159,7 +153,10 @@ const KanbanCard = memo(function KanbanCard({
               </span>
             )}
             {card.checklistTotal > 0 && (
-              <span title={`任务清单：${card.checklistDone}/${card.checklistTotal}`}>
+              <span
+                className={card.checklistDone === card.checklistTotal ? 'card-metric-done' : undefined}
+                title={`任务清单：${card.checklistDone}/${card.checklistTotal}`}
+              >
                 <CheckSquare size={12} /> {card.checklistDone}/{card.checklistTotal}
               </span>
             )}
@@ -179,24 +176,38 @@ const KanbanCard = memo(function KanbanCard({
               </span>
             )}
           </div>
-          {canStart && (
-            <button
-              type="button"
-              className="card-start-btn"
-              title={effectiveAgent ? `移入进行中并唤醒 ${effectiveAgent.name}` : '移入进行中开始执行'}
-              aria-label={`开始执行「${card.title}」`}
-              onClick={e => {
-                e.stopPropagation();
-                onStart(card.id);
-              }}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.stopPropagation();
-                }
-              }}
-            >
-              <Play size={11} fill="currentColor" /> 执行
-            </button>
+          {(card.participants.length > 0 || canStart) && (
+            <div className="card-foot-right">
+              {card.participants.map(p => (
+                <span
+                  key={p.agentId}
+                  className={`participant-pill ${p.processing ? 'running' : ''}`}
+                  title={p.activityText || p.agentName}
+                >
+                  {p.processing ? <span className="pulse-dot" /> : <DriverGlyph variant={p.driver} size={12} />}
+                  {p.agentName}
+                </span>
+              ))}
+              {canStart && (
+                <button
+                  type="button"
+                  className="card-start-btn"
+                  title={effectiveAgent ? `移入进行中并唤醒 ${effectiveAgent.name}` : '移入进行中开始执行'}
+                  aria-label={`开始执行「${card.title}」`}
+                  onClick={e => {
+                    e.stopPropagation();
+                    onStart(card.id);
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.stopPropagation();
+                    }
+                  }}
+                >
+                  <Play size={11} fill="currentColor" /> 执行
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -299,6 +310,7 @@ export const KanbanBoard = memo(function KanbanBoard({
         method: 'POST',
         body: JSON.stringify({
           projectId: targetProjectId,
+          defaultAgentId: currentProject.defaultAgentId,
           title,
           status,
         }),
@@ -376,6 +388,7 @@ export const KanbanBoard = memo(function KanbanBoard({
                       selected={selectedCardId === card.id}
                       dragging={draggingId === card.id}
                       cardDefaultAgent={cardDefaultAgent}
+                      workspaceDefaultAgentId={defaultAgent?.id ?? null}
                       effectiveAgent={effectiveAgent}
                       onDragStart={handleDragStart}
                       onDragEnd={handleDragEnd}

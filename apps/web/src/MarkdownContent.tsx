@@ -1,6 +1,7 @@
 import { Children, cloneElement, isValidElement, type ReactNode, useMemo } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { MermaidBlock } from './MermaidBlock';
 
 interface MarkdownContentProps {
   content: string;
@@ -92,6 +93,23 @@ function highlightMentionsInNode(node: ReactNode, re: RegExp, validNames: Set<st
   return node;
 }
 
+function extractMermaidCode(children: ReactNode): string | null {
+  const items = Children.toArray(children);
+  if (items.length !== 1) return null;
+  const only = items[0];
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(only)) return null;
+  if (only.type !== 'code') return null;
+  const className = typeof only.props.className === 'string' ? only.props.className : '';
+  if (!/\blanguage-mermaid\b/i.test(className)) return null;
+  const raw = Array.isArray(only.props.children)
+    ? only.props.children.map(item => (typeof item === 'string' ? item : '')).join('')
+    : typeof only.props.children === 'string'
+      ? only.props.children
+      : '';
+  const trimmed = raw.replace(/\n$/, '');
+  return trimmed.trim() ? trimmed : null;
+}
+
 export function MarkdownContent({ content, compact = false, mentionNames, className }: MarkdownContentProps) {
   const components = useMemo<Components>(() => {
     const mentionRegex = buildMentionRegex(mentionNames);
@@ -109,6 +127,13 @@ export function MarkdownContent({ content, compact = false, mentionNames, classN
             {children}
           </a>
         );
+      },
+      pre: ({ children }) => {
+        const mermaidCode = extractMermaidCode(children);
+        if (mermaidCode) {
+          return <MermaidBlock code={mermaidCode} />;
+        }
+        return <pre>{children}</pre>;
       },
       table: ({ children }) => (
         <div className="md-table-wrap">

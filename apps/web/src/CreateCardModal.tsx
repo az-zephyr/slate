@@ -78,9 +78,8 @@ interface CreateCardModalProps {
   onCreated: (createdCards: { id: string; defaultAgentId: string | null }[]) => Promise<void>;
 }
 
-function toEditableDraft(draft: AssistantCardDraft, projectDefaultAgentId: string | null): EditableDraft {
-  const suggested = draft.suggestedAgentIds[0] ?? null;
-  const defaultAgentId = suggested && suggested !== projectDefaultAgentId ? suggested : null;
+function toEditableDraft(draft: AssistantCardDraft, fallbackAgentId: string | null): EditableDraft {
+  const defaultAgentId = draft.suggestedAgentIds[0] ?? fallbackAgentId;
   return {
     id: createDraftClientId('draft'),
     checked: true,
@@ -142,10 +141,12 @@ export function CreateCardModal({
   const [attachments, setAttachments] = useState<CardAttachment[]>([]);
   const attachmentPickerRef = useRef<AttachmentPickerHandle>(null);
 
-  const projectDefaultAgent = useMemo(
-    () => (project?.defaultAgentId ? (agents.find(a => a.id === project.defaultAgentId) ?? null) : null),
-    [project?.defaultAgentId, agents],
-  );
+  const defaultCardAgentId = useMemo(() => {
+    if (project?.defaultAgentId && agents.some(a => a.id === project.defaultAgentId)) {
+      return project.defaultAgentId;
+    }
+    return (onlineAgents[0] ?? agents.find(a => a.enabled) ?? agents[0])?.id ?? null;
+  }, [project?.defaultAgentId, agents, onlineAgents]);
   const wasOpenRef = useRef(false);
   const cardsById = useMemo(() => new Map(cards.map(c => [c.id, c])), [cards]);
   const isRunning = draftRun?.status === 'queued' || draftRun?.status === 'running';
@@ -156,11 +157,11 @@ export function CreateCardModal({
     wasOpenRef.current = open;
     if (!justOpened) return;
     setManualStatus(initialStatus);
-    setManualDefaultAgentId(null);
+    setManualDefaultAgentId(defaultCardAgentId);
     setLocalError('');
     if (!draftRun) setAttachments([]);
     setMode(draftRun || onlineAgents.length > 0 ? 'ai' : 'manual');
-  }, [open, initialStatus, onlineAgents.length, draftRun]);
+  }, [open, initialStatus, defaultCardAgentId, onlineAgents.length, draftRun]);
 
   useEffect(() => {
     if (!aiAgentId || !onlineAgents.some(a => a.id === aiAgentId)) {
@@ -170,12 +171,12 @@ export function CreateCardModal({
 
   useEffect(() => {
     if (draftRun?.status === 'succeeded' && draftRun.result && hydratedRunId !== draftRun.id) {
-      setDrafts(draftRun.result.drafts.map(d => toEditableDraft(d, project?.defaultAgentId ?? null)));
+      setDrafts(draftRun.result.drafts.map(d => toEditableDraft(d, defaultCardAgentId)));
       setHydratedRunId(draftRun.id);
       setClarifyAnswer('');
       setNewCheckItem('');
     }
-  }, [draftRun, hydratedRunId, project?.defaultAgentId]);
+  }, [draftRun, hydratedRunId, defaultCardAgentId]);
 
   useEffect(() => {
     if (!open) return;
@@ -286,12 +287,13 @@ export function CreateCardModal({
             : i === 0
               ? attachments.map(a => a.id)
               : await cloneAttachmentsForProject(project.id, attachments);
+        const resolvedDefaultAgentId = draft.defaultAgentId ?? defaultCardAgentId;
         const created = await api<{ id: string }>('/cards', {
           method: 'POST',
           body: JSON.stringify({
             projectId: project.id,
             parentId: draft.parentId,
-            defaultAgentId: draft.defaultAgentId,
+            defaultAgentId: resolvedDefaultAgentId,
             title: draft.title.trim(),
             body: draft.body.trim(),
             status: draft.status,
@@ -304,7 +306,7 @@ export function CreateCardModal({
             attachmentIds,
           }),
         });
-        createdList.push({ id: created.id, defaultAgentId: draft.defaultAgentId ?? project.defaultAgentId });
+        createdList.push({ id: created.id, defaultAgentId: resolvedDefaultAgentId });
       }
       onDraftRunChange(null);
       setDrafts([]);
@@ -329,11 +331,12 @@ export function CreateCardModal({
     setSubmitting(true);
     setLocalError('');
     try {
+      const resolvedDefaultAgentId = manualDefaultAgentId ?? defaultCardAgentId;
       const created = await api<{ id: string }>('/cards', {
         method: 'POST',
         body: JSON.stringify({
           projectId: project.id,
-          defaultAgentId: manualDefaultAgentId,
+          defaultAgentId: resolvedDefaultAgentId,
           title: manualTitle.trim(),
           body: manualBody.trim(),
           priority: manualPriority,
@@ -346,7 +349,7 @@ export function CreateCardModal({
       setManualBody('');
       setManualTags('');
       setAttachments([]);
-      await onCreated([{ id: created.id, defaultAgentId: manualDefaultAgentId ?? project.defaultAgentId }]);
+      await onCreated([{ id: created.id, defaultAgentId: resolvedDefaultAgentId }]);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : '创建卡片失败');
     } finally {
@@ -737,21 +740,14 @@ export function CreateCardModal({
               <div className="field">
                 <span>卡片默认 Agent</span>
                 <div className="mention-picker">
-                  <button
-                    type="button"
-                    className={`picker-chip ${singleDraft.defaultAgentId === null ? 'active' : ''}`}
-                    onClick={() => updateDraft(0, { defaultAgentId: null })}
-                  >
-                    {projectDefaultAgent ? `跟随空间默认（${projectDefaultAgent.name}）` : '跟随空间默认'}
-                  </button>
                   {agents.map(a => {
-                    const active = singleDraft.defaultAgentId === a.id;
+                    const active = (singleDraft.defaultAgentId ?? defaultCardAgentId) === a.id;
                     return (
                       <button
                         key={a.id}
                         type="button"
                         className={`picker-chip ${active ? 'active' : ''}`}
-                        onClick={() => updateDraft(0, { defaultAgentId: active ? null : a.id })}
+                        onClick={() => updateDraft(0, { defaultAgentId: a.id })}
                       >
                         <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
                         {formatAgentChipLabel(a)}
@@ -844,22 +840,15 @@ export function CreateCardModal({
                       {agents.length > 0 && (
                         <Select
                           aria-label="卡片默认 Agent"
-                          value={d.defaultAgentId ?? ''}
+                          value={d.defaultAgentId ?? defaultCardAgentId ?? ''}
                           onChange={v => updateDraft(idx, { defaultAgentId: v || null })}
                           className="meta-select"
-                          options={[
-                            {
-                              value: '',
-                              label: projectDefaultAgent
-                                ? `跟随空间默认（${projectDefaultAgent.name}）`
-                                : '跟随空间默认',
-                            },
-                            ...agents.map(a => ({
-                              value: a.id,
-                              label: formatAgentChipLabel(a),
-                              dotColor: a.online ? '#06d6a0' : '#eab308',
-                            })),
-                          ]}
+                          placeholder="选择默认 Agent"
+                          options={agents.map(a => ({
+                            value: a.id,
+                            label: formatAgentChipLabel(a),
+                            dotColor: a.online ? '#06d6a0' : '#eab308',
+                          }))}
                         />
                       )}
                     </div>
@@ -952,21 +941,14 @@ export function CreateCardModal({
               <div className="field">
                 <span>卡片默认 Agent</span>
                 <div className="mention-picker">
-                  <button
-                    type="button"
-                    className={`picker-chip ${manualDefaultAgentId === null ? 'active' : ''}`}
-                    onClick={() => setManualDefaultAgentId(null)}
-                  >
-                    {projectDefaultAgent ? `跟随空间默认（${projectDefaultAgent.name}）` : '跟随空间默认'}
-                  </button>
                   {agents.map(a => {
-                    const active = manualDefaultAgentId === a.id;
+                    const active = (manualDefaultAgentId ?? defaultCardAgentId) === a.id;
                     return (
                       <button
                         key={a.id}
                         type="button"
                         className={`picker-chip ${active ? 'active' : ''}`}
-                        onClick={() => setManualDefaultAgentId(active ? null : a.id)}
+                        onClick={() => setManualDefaultAgentId(a.id)}
                       >
                         <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
                         {formatAgentChipLabel(a)}
