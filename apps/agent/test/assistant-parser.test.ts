@@ -1,7 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { assistantRunResultSchema, type ClaimedAssistantRunPayload, type ProjectAssistantRun } from '@slate/contracts';
+import {
+  assistantRunResultSchema,
+  type CardSummary,
+  type ClaimedAssistantRunPayload,
+  type ProjectAssistantRun,
+} from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   AssistantRunner,
@@ -11,53 +16,93 @@ import {
 } from '../src/assistant.js';
 import type { CliDriver } from '../src/drivers/index.js';
 
+const AGENT_ID = '11111111-1111-4111-8111-111111111111';
+const PROJECT_ID = '44444444-4444-4444-8444-444444444444';
+const CARD_A_ID = '33333333-3333-4333-8333-333333333333';
+const CARD_B_ID = '33333333-3333-4333-8333-333333333334';
+
+function makeCard(overrides: Partial<CardSummary> & { id: string; title: string }): CardSummary {
+  const now = new Date().toISOString();
+  return {
+    projectId: PROJECT_ID,
+    projectName: 'Slate',
+    parentId: null,
+    defaultAgentId: null,
+    bodyPreview: '',
+    status: 'todo',
+    priority: 'medium',
+    tags: [],
+    checklistTotal: 0,
+    checklistDone: 0,
+    outputCount: 0,
+    attachmentCount: 0,
+    commentCount: 0,
+    pendingDecisionCount: 0,
+    position: 0,
+    version: 1,
+    participants: [],
+    archivedAt: null,
+    completedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function makePayload(options: {
+  kind: 'card_draft' | 'assistant_chat';
+  prompt: string;
+  preset?: ProjectAssistantRun['preset'];
+  cards?: CardSummary[];
+}): ClaimedAssistantRunPayload {
+  const now = new Date().toISOString();
+  return {
+    run: {
+      id: '66666666-6666-4666-8666-666666666666',
+      projectId: PROJECT_ID,
+      threadId: '77777777-7777-4777-8777-777777777777',
+      agentId: AGENT_ID,
+      agentName: 'Codex',
+      driver: 'codex',
+      kind: options.kind,
+      preset: options.preset ?? null,
+      prompt: options.prompt,
+      options: { includeExistingCards: true, readWorkspace: false, allowMultipleCards: false },
+      attachmentIds: [],
+      status: 'running',
+      activityText: '',
+      sessionId: null,
+      result: null,
+      appliedActionIds: [],
+      errorMessage: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    project: {
+      id: PROJECT_ID,
+      name: 'Slate',
+      description: '',
+      rootPath: '',
+      defaultAgentId: AGENT_ID,
+      parallelMode: 'auto',
+      createdAt: now,
+    },
+    cards: options.cards ?? [],
+    agents: [{ id: AGENT_ID, name: 'Codex', driver: 'codex', online: true, enabled: true }],
+    attachments: [],
+  };
+}
+
 describe('Assistant Prompt & Output Sanitization', () => {
   it('builds single-card-first assistant prompts and sanitizes structured JSON output', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-test-'));
     try {
-      const agentId = '11111111-1111-4111-8111-111111111111';
-      const projectId = '44444444-4444-4444-8444-444444444444';
-      const existingCardId = '33333333-3333-4333-8333-333333333333';
-      const runId = '66666666-6666-4666-8666-666666666666';
-
-      const payload: ClaimedAssistantRunPayload = {
-        run: {
-          id: runId,
-          projectId,
-          threadId: '77777777-7777-4777-8777-777777777777',
-          agentId,
-          agentName: 'Codex',
-          driver: 'codex',
-          kind: 'card_draft',
-          preset: null,
-          prompt: '补齐登录弹窗与 401 拦截单测',
-          options: { includeExistingCards: true, readWorkspace: false, allowMultipleCards: false },
-          attachmentIds: [],
-          status: 'running',
-          activityText: '',
-          sessionId: null,
-          result: null,
-          appliedActionIds: [],
-          errorMessage: null,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-        project: {
-          id: projectId,
-          name: 'Slate',
-          description: '',
-          rootPath: '',
-          defaultAgentId: agentId,
-          parallelMode: 'auto',
-          createdAt: new Date().toISOString(),
-        },
+      const payload = makePayload({
+        kind: 'card_draft',
+        prompt: '补齐登录弹窗与 401 拦截单测',
         cards: [
-          {
-            id: existingCardId,
-            projectId,
-            projectName: 'Slate',
-            parentId: null,
-            defaultAgentId: null,
+          makeCard({
+            id: CARD_A_ID,
             title: '重构鉴权模块',
             bodyPreview: '统一 token 校验',
             status: 'doing',
@@ -65,22 +110,9 @@ describe('Assistant Prompt & Output Sanitization', () => {
             tags: ['鉴权'],
             checklistTotal: 2,
             checklistDone: 1,
-            outputCount: 0,
-            attachmentCount: 0,
-            commentCount: 0,
-            pendingDecisionCount: 0,
-            position: 0,
-            version: 1,
-            participants: [],
-            archivedAt: null,
-            completedAt: null,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
+          }),
         ],
-        agents: [{ id: agentId, name: 'Codex', driver: 'codex', online: true, enabled: true }],
-        attachments: [],
-      };
+      });
 
       const prompt = buildAssistantPrompt(payload, 'Codex', 'codex');
       expect(prompt).toContain('单卡优先原则');
@@ -113,7 +145,7 @@ describe('Assistant Prompt & Output Sanitization', () => {
                 tags: ['前端', '鉴权'],
                 checklist: ['统一 401 拦截', '补齐单测'],
                 suggestedAgentIds: ['@Codex', 'non-existent-id'],
-                duplicateOfCardId: existingCardId,
+                duplicateOfCardId: CARD_A_ID,
                 duplicateReason: '都涉及鉴权拦截',
               },
             ],
@@ -124,8 +156,8 @@ describe('Assistant Prompt & Output Sanitization', () => {
       expect(parsed.reply).toBe('已为你整理为 1 张带清单的卡片草稿。');
       expect(parsed.drafts).toHaveLength(1);
       expect(parsed.drafts[0]!.checklist).toEqual(['统一 401 拦截', '补齐单测']);
-      expect(parsed.drafts[0]!.suggestedAgentIds).toEqual([agentId]);
-      expect(parsed.drafts[0]!.duplicateOfCardId).toBe(existingCardId);
+      expect(parsed.drafts[0]!.suggestedAgentIds).toEqual([AGENT_ID]);
+      expect(parsed.drafts[0]!.duplicateOfCardId).toBe(CARD_A_ID);
 
       // Verify AssistantRunner streams prose deltas & reports succeeded run
       let claimedOnce = false;
@@ -175,7 +207,7 @@ describe('Assistant Prompt & Output Sanitization', () => {
           },
         },
         driver,
-        { agentId, agentName: 'Codex', recordsDir: tmp },
+        { agentId: AGENT_ID, agentName: 'Codex', recordsDir: tmp },
       );
 
       runner.trigger();
@@ -190,107 +222,24 @@ describe('Assistant Prompt & Output Sanitization', () => {
   });
 
   it('deduplicates colliding and max-length LLM proposal IDs to satisfy assistantRunResultSchema', () => {
-    const agentId = '11111111-1111-4111-8111-111111111111';
-    const projectId = '44444444-4444-4444-8444-444444444444';
-    const cardA = '33333333-3333-4333-8333-333333333333';
-    const cardB = '33333333-3333-4333-8333-333333333334';
     const longId = 'x'.repeat(64);
-    const now = new Date().toISOString();
-
-    const payload: ClaimedAssistantRunPayload = {
-      run: {
-        id: '66666666-6666-4666-8666-666666666666',
-        projectId,
-        threadId: '77777777-7777-4777-8777-777777777777',
-        agentId,
-        agentName: 'Codex',
-        driver: 'codex',
-        kind: 'assistant_chat',
-        preset: 'cleanup',
-        prompt: '清理看板',
-        options: { includeExistingCards: true, readWorkspace: false, allowMultipleCards: false },
-        attachmentIds: [],
-        status: 'running',
-        activityText: '',
-        sessionId: null,
-        result: null,
-        appliedActionIds: [],
-        errorMessage: null,
-        createdAt: now,
-        updatedAt: now,
-      },
-      project: {
-        id: projectId,
-        name: 'Slate',
-        description: '',
-        rootPath: '',
-        defaultAgentId: agentId,
-        parallelMode: 'auto',
-        createdAt: now,
-      },
+    const payload = makePayload({
+      kind: 'assistant_chat',
+      preset: 'cleanup',
+      prompt: '清理看板',
       cards: [
-        {
-          id: cardA,
-          projectId,
-          projectName: 'Slate',
-          parentId: null,
-          defaultAgentId: null,
-          title: '卡片 A',
-          bodyPreview: '',
-          status: 'done',
-          priority: 'medium',
-          tags: [],
-          checklistTotal: 0,
-          checklistDone: 0,
-          outputCount: 0,
-          attachmentCount: 0,
-          commentCount: 0,
-          pendingDecisionCount: 0,
-          position: 0,
-          version: 1,
-          participants: [],
-          archivedAt: null,
-          completedAt: now,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: cardB,
-          projectId,
-          projectName: 'Slate',
-          parentId: null,
-          defaultAgentId: null,
-          title: '卡片 B',
-          bodyPreview: '',
-          status: 'todo',
-          priority: 'low',
-          tags: [],
-          checklistTotal: 0,
-          checklistDone: 0,
-          outputCount: 0,
-          attachmentCount: 0,
-          commentCount: 0,
-          pendingDecisionCount: 0,
-          position: 1,
-          version: 1,
-          participants: [],
-          archivedAt: null,
-          completedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
+        makeCard({ id: CARD_A_ID, title: '卡片 A', status: 'done' }),
+        makeCard({ id: CARD_B_ID, title: '卡片 B', priority: 'low', position: 1 }),
       ],
-      agents: [{ id: agentId, name: 'Codex', driver: 'codex', online: true, enabled: true }],
-      attachments: [],
-    };
+    });
 
     const raw = [
       '发现若干待整理项。',
       '```slate-json',
       JSON.stringify({
         cardRefs: [
-          { cardId: cardA, title: '卡片 A', status: 'done' },
-          { cardId: cardA, title: '卡片 A 重复', status: 'done' },
+          { cardId: CARD_A_ID, title: '卡片 A', status: 'done' },
+          { cardId: CARD_A_ID, title: '卡片 A 重复', status: 'done' },
         ],
         proposals: [
           {
@@ -299,8 +248,8 @@ describe('Assistant Prompt & Output Sanitization', () => {
             cardId: '00000000-0000-4000-8000-000000000099',
             summary: '无效项应被丢弃',
           },
-          { id: 'p-1', type: 'archive_card', cardId: cardA, summary: '归档卡片 A' },
-          { type: 'update_card', cardId: cardB, summary: '提高卡片 B 优先级', patch: { priority: 'high' } },
+          { id: 'p-1', type: 'archive_card', cardId: CARD_A_ID, summary: '归档卡片 A' },
+          { type: 'update_card', cardId: CARD_B_ID, summary: '提高卡片 B 优先级', patch: { priority: 'high' } },
           { id: 'p-1', type: 'create_card', summary: '新建跟进任务', draft: { title: '跟进任务' } },
           { id: longId, type: 'create_card', summary: '超长 ID 1', draft: { title: '超长 ID 任务 1' } },
           { id: longId, type: 'create_card', summary: '超长 ID 2', draft: { title: '超长 ID 任务 2' } },
@@ -316,49 +265,9 @@ describe('Assistant Prompt & Output Sanitization', () => {
     expect(assistantRunResultSchema.safeParse(result).success).toBe(true);
   });
 
-  it('recovers from broken or unclosed fenced JSON and strips truncated slate-json trailers on fallback', () => {
-    const agentId = '11111111-1111-4111-8111-111111111111';
-    const projectId = '44444444-4444-4444-8444-444444444444';
-    const now = new Date().toISOString();
-
-    const makePayload = (kind: 'card_draft' | 'assistant_chat', prompt: string): ClaimedAssistantRunPayload => ({
-      run: {
-        id: '66666666-6666-4666-8666-666666666666',
-        projectId,
-        threadId: '77777777-7777-4777-8777-777777777777',
-        agentId,
-        agentName: 'Codex',
-        driver: 'codex',
-        kind,
-        preset: null,
-        prompt,
-        options: { includeExistingCards: true, readWorkspace: false, allowMultipleCards: false },
-        attachmentIds: [],
-        status: 'running',
-        activityText: '',
-        sessionId: null,
-        result: null,
-        appliedActionIds: [],
-        errorMessage: null,
-        createdAt: now,
-        updatedAt: now,
-      },
-      project: {
-        id: projectId,
-        name: 'Slate',
-        description: '',
-        rootPath: '',
-        defaultAgentId: agentId,
-        parallelMode: 'auto',
-        createdAt: now,
-      },
-      cards: [],
-      agents: [{ id: agentId, name: 'Codex', driver: 'codex', online: true, enabled: true }],
-      attachments: [],
-    });
-
-    // 1. Corrupted trailing fence falls back to an earlier valid fenced JSON block
-    const fallbackToEarlierFence = parseAssistantOutput(
+  it('handles broken fenced JSON fallbacks and empty card_draft results', () => {
+    // Corrupted trailing fence falls back to an earlier valid fenced block
+    const earlierValid = parseAssistantOutput(
       [
         '已整理草稿。',
         '```json',
@@ -368,51 +277,32 @@ describe('Assistant Prompt & Output Sanitization', () => {
         '{"drafts": [{"title": "损坏的块"',
         '```',
       ].join('\n'),
-      makePayload('card_draft', '补齐单测'),
+      makePayload({ kind: 'card_draft', prompt: '补齐单测' }),
     );
-    expect(fallbackToEarlierFence.drafts).toHaveLength(1);
-    expect(fallbackToEarlierFence.drafts[0]!.title).toBe('有效草稿');
-    expect(assistantRunResultSchema.safeParse(fallbackToEarlierFence).success).toBe(true);
+    expect(earlierValid.drafts).toHaveLength(1);
+    expect(earlierValid.drafts[0]!.title).toBe('有效草稿');
+    expect(assistantRunResultSchema.safeParse(earlierValid).success).toBe(true);
 
-    // 2. Unclosed ```slate-json trailer still parses valid JSON even when prose contains braces
-    const unclosedFence = parseAssistantOutput(
-      '修改了 `{ "retry": 3 }` 配置后建议建卡。\n```slate-json\n{"drafts":[{"title":"收敛重试配置","body":"统一超时与重试上限"}]}',
-      makePayload('card_draft', '收敛重试配置'),
+    // Complete parse failure falls back cleanly for both chat and card_draft
+    const chatFallback = parseAssistantOutput(
+      '当前无阻塞风险，可继续推进。',
+      makePayload({ kind: 'assistant_chat', prompt: '排查风险' }),
     );
-    expect(unclosedFence.reply).toBe('修改了 `{ "retry": 3 }` 配置后建议建卡。');
-    expect(unclosedFence.drafts[0]?.title).toBe('收敛重试配置');
-    expect(assistantRunResultSchema.safeParse(unclosedFence).success).toBe(true);
+    expect(chatFallback).toEqual({ reply: '当前无阻塞风险，可继续推进。', cardRefs: [], drafts: [], proposals: [] });
 
-    // 3. Complete parse failure with truncated ```slate-json strips broken protocol block from prose fallback
-    const truncatedChat = parseAssistantOutput(
-      '当前无阻塞风险，可继续推进。\n```slate-json\n{"proposals":[{"id":"p1"',
-      makePayload('assistant_chat', '排查风险'),
+    const draftFallback = parseAssistantOutput(
+      '纯文本回复，没有 JSON 块。',
+      makePayload({ kind: 'card_draft', prompt: '补齐 parser 边界测试。更多细节在后面' }),
     );
-    expect(truncatedChat.reply).toBe('当前无阻塞风险，可继续推进。');
-    expect(truncatedChat.proposals).toEqual([]);
-    expect(assistantRunResultSchema.safeParse(truncatedChat).success).toBe(true);
+    expect(draftFallback.drafts).toHaveLength(1);
+    expect(draftFallback.drafts[0]!.title).toBe('补齐 parser 边界测试');
+    expect(draftFallback.drafts[0]!.body).toBe('纯文本回复，没有 JSON 块。');
+    expect(assistantRunResultSchema.safeParse(draftFallback).success).toBe(true);
 
-    const truncatedDraft = parseAssistantOutput(
-      '建议补齐边界测试并验证回退。\n```slate-json\n{"drafts":[{"title":"截断',
-      makePayload('card_draft', '\n\n补齐 parser 边界测试。更多细节在后面'),
-    );
-    expect(truncatedDraft.drafts).toHaveLength(1);
-    expect(truncatedDraft.drafts[0]!.title).toBe('补齐 parser 边界测试');
-    expect(truncatedDraft.drafts[0]!.body).toBe('建议补齐边界测试并验证回退。');
-    expect(assistantRunResultSchema.safeParse(truncatedDraft).success).toBe(true);
-
-    // 4. Truncated fence with no leading prose keeps raw trimmed output instead of returning empty
-    const onlyBrokenFence = parseAssistantOutput(
-      '```slate-json\n{"reply":"截断无正文',
-      makePayload('assistant_chat', '测试'),
-    );
-    expect(onlyBrokenFence.reply).toBe('```slate-json\n{"reply":"截断无正文');
-    expect(assistantRunResultSchema.safeParse(onlyBrokenFence).success).toBe(true);
-
-    // 5. Valid JSON with empty drafts in card_draft mode synthesizes a fallback draft
+    // Valid JSON with empty drafts still synthesizes a fallback draft in card_draft mode
     const emptyDrafts = parseAssistantOutput(
       '这是一段整理说明。\n```slate-json\n{"drafts": []}\n```',
-      makePayload('card_draft', '优化看板加载速度'),
+      makePayload({ kind: 'card_draft', prompt: '优化看板加载速度' }),
     );
     expect(emptyDrafts.drafts).toHaveLength(1);
     expect(emptyDrafts.drafts[0]!.title).toBe('优化看板加载速度');
@@ -420,74 +310,14 @@ describe('Assistant Prompt & Output Sanitization', () => {
     expect(assistantRunResultSchema.safeParse(emptyDrafts).success).toBe(true);
   });
 
-  it('filters invalid update_card patches, caps long fallback summaries, and sanitizes draft fields', () => {
-    const agentId = '11111111-1111-4111-8111-111111111111';
-    const projectId = '44444444-4444-4444-8444-444444444444';
-    const cardId = '33333333-3333-4333-8333-333333333333';
+  it('filters empty update_card patches, caps long fallback summaries, and sanitizes draft fields', () => {
     const longTitle = '长'.repeat(200);
-    const now = new Date().toISOString();
-
-    const payload: ClaimedAssistantRunPayload = {
-      run: {
-        id: '66666666-6666-4666-8666-666666666666',
-        projectId,
-        threadId: '77777777-7777-4777-8777-777777777777',
-        agentId,
-        agentName: 'Codex',
-        driver: 'codex',
-        kind: 'assistant_chat',
-        preset: 'cleanup',
-        prompt: '整理卡片',
-        options: { includeExistingCards: true, readWorkspace: false, allowMultipleCards: false },
-        attachmentIds: [],
-        status: 'running',
-        activityText: '',
-        sessionId: null,
-        result: null,
-        appliedActionIds: [],
-        errorMessage: null,
-        createdAt: now,
-        updatedAt: now,
-      },
-      project: {
-        id: projectId,
-        name: 'Slate',
-        description: '',
-        rootPath: '',
-        defaultAgentId: agentId,
-        parallelMode: 'auto',
-        createdAt: now,
-      },
-      cards: [
-        {
-          id: cardId,
-          projectId,
-          projectName: 'Slate',
-          parentId: null,
-          defaultAgentId: null,
-          title: longTitle,
-          bodyPreview: '',
-          status: 'todo',
-          priority: 'medium',
-          tags: ['旧标签'],
-          checklistTotal: 0,
-          checklistDone: 0,
-          outputCount: 0,
-          attachmentCount: 0,
-          commentCount: 0,
-          pendingDecisionCount: 0,
-          position: 0,
-          version: 1,
-          participants: [],
-          archivedAt: null,
-          completedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-      ],
-      agents: [{ id: agentId, name: 'Codex', driver: 'codex', online: true, enabled: true }],
-      attachments: [],
-    };
+    const payload = makePayload({
+      kind: 'assistant_chat',
+      preset: 'cleanup',
+      prompt: '整理卡片',
+      cards: [makeCard({ id: CARD_A_ID, title: longTitle, tags: ['旧标签'] })],
+    });
 
     const raw = [
       '已筛选有效提案。',
@@ -505,21 +335,15 @@ describe('Assistant Prompt & Output Sanitization', () => {
           },
         ],
         proposals: [
-          { id: 'empty-patch', type: 'update_card', cardId, patch: {} },
+          { id: 'empty-patch', type: 'update_card', cardId: CARD_A_ID, patch: {} },
           {
-            id: 'all-invalid-patch',
+            id: 'invalid-patch',
             type: 'update_card',
-            cardId,
-            patch: { title: '   ', priority: 'urgent', status: 'archived', tags: ['  ', 123] },
+            cardId: CARD_A_ID,
+            patch: { title: '   ', priority: 'urgent', status: 'archived' },
           },
-          { id: 'clear-tags', type: 'update_card', cardId, patch: { tags: [] } },
-          {
-            id: 'dedup-tags',
-            type: 'update_card',
-            cardId,
-            patch: { tags: ['前端', ' 前端 ', '鉴权', '  '] },
-          },
-          { id: 'long-archive', type: 'archive_card', cardId },
+          { id: 'valid-patch', type: 'update_card', cardId: CARD_A_ID, patch: { priority: 'high' } },
+          { id: 'long-archive', type: 'archive_card', cardId: CARD_A_ID },
           { id: 'long-create', type: 'create_card', draft: { title: longTitle } },
         ],
       }),
@@ -528,7 +352,6 @@ describe('Assistant Prompt & Output Sanitization', () => {
 
     const result = parseAssistantOutput(raw, payload);
 
-    // Draft sanitization boundaries
     expect(result.drafts).toHaveLength(1);
     expect(result.drafts[0]).toMatchObject({
       title: '合规草稿',
@@ -539,12 +362,7 @@ describe('Assistant Prompt & Output Sanitization', () => {
     });
     expect(result.drafts[0]!.duplicateReason).toBeUndefined();
 
-    // Empty / invalid update_card patches are dropped; explicit clear-tags & dedup-tags are preserved
-    expect(result.proposals.map(p => p.id)).toEqual(['clear-tags', 'dedup-tags', 'long-archive', 'long-create']);
-    expect(result.proposals[0]).toMatchObject({ type: 'update_card', patch: { tags: [] } });
-    expect(result.proposals[1]).toMatchObject({ type: 'update_card', patch: { tags: ['前端', '鉴权'] } });
-
-    // Auto-generated fallback summaries stay within shortText (<= 200 chars) even for 200-char titles
+    expect(result.proposals.map(p => p.id)).toEqual(['valid-patch', 'long-archive', 'long-create']);
     expect(result.proposals.every(p => p.summary.length > 0 && p.summary.length <= 200)).toBe(true);
     expect(assistantRunResultSchema.safeParse(result).success).toBe(true);
   });

@@ -13,8 +13,6 @@ const VALID_PRIORITIES = new Set<Priority>(['high', 'medium', 'low']);
 const VALID_AGENT_STATUSES = new Set<AgentAllowedStatus>(['todo', 'doing', 'review']);
 const VALID_STATUSES = new Set<CardStatus>(['todo', 'doing', 'review', 'done']);
 const FENCE_START_RE = /```(?:slate-json|json)\b/i;
-const FENCE_START_GLOBAL_RE = /```(?:slate-json|json)\b/gi;
-const SLATE_FENCE_START_RE = /```slate-json\b/i;
 
 export function extractVisibleStreamState(raw: string): {
   text: string;
@@ -45,48 +43,37 @@ export function extractVisibleStreamState(raw: string): {
   };
 }
 
-function parseJsonRecord(candidate: string): Record<string, unknown> | null {
-  const trimmed = candidate.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    /* ignore invalid JSON */
-  }
-  return null;
-}
-
-function extractBraceJsonRecord(text: string): Record<string, unknown> | null {
-  const firstBrace = text.indexOf('{');
-  const lastBrace = text.lastIndexOf('}');
-  if (firstBrace < 0 || lastBrace <= firstBrace) return null;
-  return parseJsonRecord(text.slice(firstBrace, lastBrace + 1));
-}
-
 function extractJsonObject(raw: string): Record<string, unknown> | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
   const fenced = [...trimmed.matchAll(/```(?:slate-json|json)?\s*([\s\S]*?)```/gi)];
   for (let i = fenced.length - 1; i >= 0; i--) {
-    const parsed = parseJsonRecord(fenced[i]?.[1] ?? '');
-    if (parsed) return parsed;
+    const candidate = fenced[i]?.[1]?.trim();
+    if (!candidate) continue;
+    try {
+      const parsed = JSON.parse(candidate) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      /* try next block */
+    }
   }
 
-  // Recover valid JSON from an unclosed ```slate-json / ```json trailer even when earlier prose contains braces.
-  const openFences = [...trimmed.matchAll(FENCE_START_GLOBAL_RE)];
-  for (let i = openFences.length - 1; i >= 0; i--) {
-    const match = openFences[i];
-    if (!match || match.index === undefined) continue;
-    const afterFence = trimmed.slice(match.index + match[0].length);
-    const parsed = extractBraceJsonRecord(afterFence);
-    if (parsed) return parsed;
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(firstBrace, lastBrace + 1)) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      /* fallback below */
+    }
   }
-
-  return extractBraceJsonRecord(trimmed);
+  return null;
 }
 
 function resolveAgentIds(raw: unknown, agents: ClaimedAssistantRunPayload['agents']): string[] {
@@ -199,10 +186,9 @@ function allocateProposalId(rawId: unknown, usedIds: Set<string>, nextAuto: () =
 function buildFallbackDraft(prompt: string, body: string): AssistantCardDraft {
   const fallbackTitle =
     prompt
-      .split(/[\n。！？]/)
-      .map(part => part.trim())
-      .find(Boolean)
-      ?.slice(0, 80) || '新建任务';
+      .split(/[\n。！？]/)[0]
+      ?.trim()
+      .slice(0, 80) || '新建任务';
   return {
     title: fallbackTitle,
     body,
@@ -275,17 +261,11 @@ function sanitizeProposals(
         patch.priority = rawPatch.priority as Priority;
       }
       if (Array.isArray(rawPatch.tags)) {
-        const cleanedTags = Array.from(
-          new Set(
-            rawPatch.tags
-              .filter((t): t is string => typeof t === 'string')
-              .map(t => t.trim().slice(0, 40))
-              .filter(Boolean),
-          ),
-        ).slice(0, 20);
-        if (cleanedTags.length > 0 || rawPatch.tags.length === 0) {
-          patch.tags = cleanedTags;
-        }
+        patch.tags = rawPatch.tags
+          .filter((t): t is string => typeof t === 'string')
+          .map(t => t.trim().slice(0, 40))
+          .filter(Boolean)
+          .slice(0, 20);
       }
       if (typeof rawPatch.status === 'string' && VALID_STATUSES.has(rawPatch.status as CardStatus)) {
         patch.status = rawPatch.status as CardStatus;
@@ -324,9 +304,7 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
   const parsed = extractJsonObject(rawText);
 
   if (!parsed) {
-    const slateFenceMatch = SLATE_FENCE_START_RE.exec(rawText);
-    const proseBeforeBrokenFence = slateFenceMatch ? rawText.slice(0, slateFenceMatch.index).trim() : '';
-    const cleanReply = (proseBeforeBrokenFence || rawText.trim()).slice(0, 50000) || '已完成整理。';
+    const cleanReply = rawText.trim().slice(0, 50000) || '已完成整理。';
     if (payload.run.kind === 'card_draft') {
       return {
         reply: '已整理为草稿，请核对后创建。',
