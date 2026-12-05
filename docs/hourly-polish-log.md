@@ -32,7 +32,7 @@
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
 - [ ] **契约与单测**：为 `apps/agent/src/assistant/parser.ts` 补充损坏 fenced JSON 回退与空 `update_card` patch 过滤等边界单测；为 `packages/contracts/src/index.ts` 的 `assistantProposalApplySchema` 补充 `actions` ID 唯一性校验
-- [ ] **定向减法与拆分**：按独立业务职责将超 1480 行的 `apps/web/src/CardDrawer.tsx` 扁平拆出产出物/子卡片/清单等子组件至 `apps/web/src/card-drawer/`，降低单文件体积与状态耦合
+- [ ] **定向减法与拆分**：按 AI 草稿生成与手动表单职责扁平拆分超 970 行的 `apps/web/src/CreateCardModal.tsx`，降低建卡弹窗单文件体积与状态耦合
 
 ---
 
@@ -40,7 +40,7 @@
 
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
-| 2026-12-04 23:45 | 结构与体验 | 重构 `apps/web/src/App.tsx` 项目加载流：用 `selectedProjectIdRef` 解除 `loadAll` 对 `selectedProjectId` 的依赖并抽平 `fetchCardsForProject`（同时移除冗余 `loadAllRef`/`activeProjectIdRef`），消除首次加载回写项目 ID 触发的二次全量 `loadAll()`，并让切换已有项目仅刷新 `/cards`（新建工作空间仍全量刷新） | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `fix(web): avoid duplicate initial board load and refresh only cards on project switch` |
+| 2026-12-05 10:08 | 定向减法与拆分 | 按独立业务职责将 `apps/web/src/CardDrawer.tsx`（1483→845 行）扁平拆出 `CardTagsSection`、`CardParticipantsSection`、`CardChecklistSection`、`CardSubcardsSection`、`CardOutputsSection` 至 `apps/web/src/card-drawer/`，就近收口各区块状态/预览/弹窗与 Escape 关闭顺序，降低抽屉耦合度 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `refactor(web): split CardDrawer sections into domain subcomponents` |
 
 ---
 

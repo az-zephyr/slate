@@ -1,49 +1,27 @@
 import {
   type AgentInfo,
-  type CardAttachment,
   type CardDetail,
   type CardEvent,
-  type CardOutput,
   type CardStatus,
-  type ChecklistItem,
   cardStatusLabels,
-  driverLabels,
-  type OutputPreview,
   type Priority,
   type Project,
   priorityLabels,
 } from '@slate/contracts';
-import {
-  Archive,
-  Check,
-  CheckSquare,
-  Download,
-  ExternalLink,
-  FileText,
-  GitBranch,
-  History,
-  MessageSquare,
-  Pencil,
-  Play,
-  Plus,
-  Square,
-  StopCircle,
-  Tag,
-  Trash2,
-  X,
-  ZoomIn,
-} from 'lucide-react';
-import { type ClipboardEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Archive, Check, History, MessageSquare, Pencil, Play, Trash2, X } from 'lucide-react';
+import { type ClipboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { extractClipboardFiles, formatFileSize } from './attachments-utils';
-import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
+import { extractClipboardFiles } from './attachments-utils';
 import { ConfirmDialog } from './ConfirmDialog';
 import { type CardAttachmentsHandle, CardAttachmentsSection } from './card-drawer/CardAttachmentsSection';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
+import { CardChecklistSection } from './card-drawer/CardChecklistSection';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
-import { OutputPreviewModal } from './card-drawer/OutputPreviewModal';
+import { type CardOutputsHandle, CardOutputsSection } from './card-drawer/CardOutputsSection';
+import { CardParticipantsSection } from './card-drawer/CardParticipantsSection';
+import { type CardSubcardsHandle, CardSubcardsSection } from './card-drawer/CardSubcardsSection';
+import { CardTagsSection } from './card-drawer/CardTagsSection';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
@@ -60,23 +38,6 @@ const PRIORITY_DOTS: Record<Priority, string> = {
   medium: '#2563eb',
   low: '#06d6a0',
 };
-
-const TEXT_PREVIEW_EXT_RE =
-  /\.(md|markdown|txt|log|json|csv|ya?ml|xml|html?|svg|tsx?|jsx?|mjs|cjs|css|sql|sh|py|go|rs|toml)$/i;
-
-function isTextPreviewableAttachment(att: CardAttachment): boolean {
-  if (att.kind === 'image') return false;
-  if (
-    att.mimeType.startsWith('text/') ||
-    att.mimeType === 'application/json' ||
-    att.mimeType === 'application/xml' ||
-    att.mimeType === 'application/yaml' ||
-    att.mimeType === 'image/svg+xml'
-  ) {
-    return true;
-  }
-  return TEXT_PREVIEW_EXT_RE.test(att.filename);
-}
 
 interface CardDrawerProps {
   cardId: string | null;
@@ -111,29 +72,15 @@ export function CardDrawer({
   const [bodyDraft, setBodyDraft] = useState('');
   const [bodyError, setBodyError] = useState('');
   const [savingBody, setSavingBody] = useState(false);
-  const [newTag, setNewTag] = useState('');
-  const [tagError, setTagError] = useState('');
-  const [addingTag, setAddingTag] = useState(false);
-  const [newCheck, setNewCheck] = useState('');
-  const [checklistError, setChecklistError] = useState('');
-  const [addingCheck, setAddingCheck] = useState(false);
-  const [newChildTitle, setNewChildTitle] = useState('');
-  const [childError, setChildError] = useState('');
-  const [addingChild, setAddingChild] = useState(false);
-  const [submittingChild, setSubmittingChild] = useState(false);
-  const [preview, setPreview] = useState<OutputPreview | null>(null);
-  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
-  const [outputLightbox, setOutputLightbox] = useState<CardAttachment | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const attachmentsRef = useRef<CardAttachmentsHandle>(null);
   const commentsRef = useRef<CardCommentsHandle>(null);
-  const tagInputRef = useRef<HTMLInputElement>(null);
-  const checklistInputRef = useRef<HTMLInputElement>(null);
+  const outputsRef = useRef<CardOutputsHandle>(null);
+  const subcardsRef = useRef<CardSubcardsHandle>(null);
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
-  const previewSeqRef = useRef(0);
   const lastRefreshTickRef = useRef(refreshTick);
   const skipTitleBlurRef = useRef(false);
   const savingTitleRef = useRef(false);
@@ -190,7 +137,6 @@ export function CardDrawer({
     return () => {
       mountedRef.current = false;
       loadSeqRef.current += 1;
-      previewSeqRef.current += 1;
     };
   }, [cardId, load]);
 
@@ -206,8 +152,7 @@ export function CardDrawer({
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       e.preventDefault();
-      if (outputLightbox) {
-        setOutputLightbox(null);
+      if (outputsRef.current?.dismissLightbox()) {
         return;
       }
       if (attachmentsRef.current?.dismissLightbox() || commentsRef.current?.dismissLightbox()) {
@@ -217,8 +162,7 @@ export function CardDrawer({
         setAuditOpen(false);
         return;
       }
-      if (preview) {
-        setPreview(null);
+      if (outputsRef.current?.dismissPreview()) {
         return;
       }
       if (commentsRef.current?.dismissMentionPopover()) {
@@ -239,31 +183,14 @@ export function CardDrawer({
         }
         return;
       }
-      if (addingChild) {
-        if (!submittingChild) {
-          setNewChildTitle('');
-          setChildError('');
-          setAddingChild(false);
-        }
+      if (subcardsRef.current?.dismissForm()) {
         return;
       }
       onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [
-    cardId,
-    outputLightbox,
-    auditOpen,
-    preview,
-    editingTitle,
-    savingTitle,
-    editingBody,
-    savingBody,
-    addingChild,
-    submittingChild,
-    onClose,
-  ]);
+  }, [cardId, auditOpen, editingTitle, savingTitle, editingBody, savingBody, onClose]);
 
   const projectAgents = useMemo(
     () => agents.filter(a => !card || !a.projectId || a.projectId === card.projectId),
@@ -416,125 +343,19 @@ export function CardDrawer({
     }
   }
 
-  async function addTag(e: FormEvent) {
-    e.preventDefault();
-    if (!card || pending) return;
-    const tag = newTag.trim();
-    if (!tag) return;
-    if (card.tags.includes(tag)) {
-      setTagError(`标签「${tag}」已存在`);
-      return;
-    }
-    setTagError('');
-    setAddingTag(true);
-    try {
-      const ok = await patchCard(
-        { tags: [...card.tags, tag] },
-        { onError: message => setTagError(message || '添加标签失败') },
-      );
-      if (ok && mountedRef.current) {
-        setNewTag('');
-        requestAnimationFrame(() => tagInputRef.current?.focus());
-      }
-    } finally {
-      if (mountedRef.current) setAddingTag(false);
-    }
-  }
-
-  async function removeTag(tag: string) {
-    if (!card || pending) return;
-    setTagError('');
-    await patchCard(
-      { tags: card.tags.filter(t => t !== tag) },
-      { onError: message => setTagError(message || '移除标签失败') },
-    );
-  }
-
-  async function addChecklistItem(e: FormEvent) {
-    e.preventDefault();
-    if (!card || pending) return;
-    const text = newCheck.trim();
-    if (!text) return;
-    setChecklistError('');
-    setAddingCheck(true);
-    const id = `chk-${crypto.randomUUID().slice(0, 12)}`;
-    const next: ChecklistItem[] = [...card.checklist, { id, text, done: false, updatedBy: '我' }];
-    try {
-      const ok = await patchCard(
-        { checklist: next },
-        { onError: message => setChecklistError(message || '添加清单项失败') },
-      );
-      if (ok && mountedRef.current) {
-        setNewCheck('');
-        requestAnimationFrame(() => checklistInputRef.current?.focus());
-      }
-    } finally {
-      if (mountedRef.current) setAddingCheck(false);
-    }
-  }
-
-  async function toggleCheck(id: string) {
-    if (!card || pending) return;
-    setChecklistError('');
-    const next = card.checklist.map(item => (item.id === id ? { ...item, done: !item.done, updatedBy: '我' } : item));
-    await patchCard({ checklist: next }, { onError: message => setChecklistError(message || '更新清单项状态失败') });
-  }
-
-  async function removeCheck(id: string) {
-    if (!card || pending) return;
-    setChecklistError('');
-    await patchCard(
-      { checklist: card.checklist.filter(item => item.id !== id) },
-      { onError: message => setChecklistError(message || '删除清单项失败') },
-    );
-  }
-
-  async function addChildCard(e: FormEvent) {
-    e.preventDefault();
-    if (!card || pending) return;
-    const title = newChildTitle.trim();
-    if (!title) return;
+  function createChildCard(title: string, onError: (message: string) => void) {
+    if (!card) return Promise.resolve(false);
     const projectId = card.projectId;
-    setChildError('');
-    setSubmittingChild(true);
-    try {
-      const ok = await runCardMutation(
-        async id => {
-          await api('/cards', {
-            method: 'POST',
-            body: JSON.stringify({ projectId, parentId: id, title }),
-          });
-        },
-        '创建子任务失败',
-        { onError: message => setChildError(message || '创建子任务失败') },
-      );
-      if (ok && mountedRef.current) {
-        setNewChildTitle('');
-        setChildError('');
-        setAddingChild(false);
-      }
-    } finally {
-      if (mountedRef.current) setSubmittingChild(false);
-    }
-  }
-
-  async function openPreview(output: CardOutput) {
-    if (!card || (!output.path && !output.attachmentId)) return;
-    const seq = ++previewSeqRef.current;
-    setPreviewLoadingId(output.id);
-    setError('');
-    try {
-      const data = await api<OutputPreview>(`/cards/${card.id}/outputs/${output.id}/preview`);
-      if (!mountedRef.current || seq !== previewSeqRef.current) return;
-      setPreview(data);
-    } catch (err) {
-      if (!mountedRef.current || seq !== previewSeqRef.current) return;
-      setError(err instanceof Error ? err.message : '无法预览文件');
-    } finally {
-      if (mountedRef.current && seq === previewSeqRef.current) {
-        setPreviewLoadingId(null);
-      }
-    }
+    return runCardMutation(
+      async id => {
+        await api('/cards', {
+          method: 'POST',
+          body: JSON.stringify({ projectId, parentId: id, title }),
+        });
+      },
+      '创建子任务失败',
+      { onError },
+    );
   }
 
   async function stopAgent(agentId: string) {
@@ -586,9 +407,6 @@ export function CardDrawer({
       if (mountedRef.current) setPending(false);
     }
   }
-
-  const checkPercent =
-    card && card.checklistTotal > 0 ? Math.round((card.checklistDone / card.checklistTotal) * 100) : 0;
 
   function handleDrawerPaste(e: ClipboardEvent<HTMLElement>) {
     if (!card || pending) return;
@@ -822,75 +640,13 @@ export function CardDrawer({
                   )}
                 </div>
 
-                {/* Compact Tags + Quick @ Collaborator Bar */}
-                <div className="meta-strip">
-                  <div className="tags-section">
-                    <div className="tags-bar">
-                      <Tag size={13} className="tags-icon" aria-hidden="true" />
-                      {card.tags.map(t => (
-                        <span key={t} className="tag-chip">
-                          <span>{t}</span>
-                          <button
-                            type="button"
-                            className="has-tooltip"
-                            data-tooltip="移除标签"
-                            disabled={pending}
-                            onClick={() => void removeTag(t)}
-                            aria-label={`移除标签 ${t}`}
-                          >
-                            <X size={11} aria-hidden="true" />
-                          </button>
-                        </span>
-                      ))}
-                      <form className={`tag-add-form ${tagError ? 'has-error' : ''}`} onSubmit={e => void addTag(e)}>
-                        <input
-                          ref={tagInputRef}
-                          value={newTag}
-                          disabled={pending}
-                          onChange={e => {
-                            setNewTag(e.target.value);
-                            if (tagError) setTagError('');
-                          }}
-                          onKeyDown={e => {
-                            if (e.key === 'Enter' && e.nativeEvent.isComposing) {
-                              e.preventDefault();
-                              return;
-                            }
-                            if (e.nativeEvent.isComposing) return;
-                            if (e.key === 'Escape' && (newTag || tagError)) {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              if (!addingTag) {
-                                setNewTag('');
-                                setTagError('');
-                              }
-                            }
-                          }}
-                          placeholder={addingTag ? '添加中…' : '+ 标签'}
-                          maxLength={40}
-                          aria-label="添加标签"
-                          aria-invalid={Boolean(tagError)}
-                          aria-describedby={tagError ? 'tag-inline-error' : undefined}
-                        />
-                        {newTag.trim() && (
-                          <button type="submit" className="tag-add-submit" disabled={pending} aria-label="确认添加标签">
-                            {addingTag ? '添加中…' : '添加'}
-                          </button>
-                        )}
-                      </form>
-                      {card.tags.length >= 20 && (
-                        <span className="tags-limit-badge has-tooltip" data-tooltip="标签已达 20 个上限">
-                          {card.tags.length}/20
-                        </span>
-                      )}
-                    </div>
-                    {tagError && (
-                      <div id="tag-inline-error" className="inline-add-error" role="alert">
-                        {tagError}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                {/* Compact Tags */}
+                <CardTagsSection
+                  key={`tags-${card.id}`}
+                  tags={card.tags}
+                  pending={pending}
+                  onPatchTags={(tags, onError) => patchCard({ tags }, { onError })}
+                />
 
                 {/* Pinned Human Decision Cards */}
                 <CardDecisionsSection
@@ -904,86 +660,7 @@ export function CardDrawer({
                 />
 
                 {/* Active Parallel Participants (hidden when empty) */}
-                {card.participants.length > 0 && (
-                  <section className="clean-section">
-                    <div className="section-row">
-                      <h3>协作者 ({card.participants.length})</h3>
-                    </div>
-                    <div className="participant-list">
-                      {card.participants.map(p => {
-                        const isFailed = !p.processing && p.lastOutcome === 'failed';
-                        const isNoWrite = !p.processing && p.lastOutcome === 'no_write';
-                        const isStopped = !p.processing && (p.state === 'paused' || p.lastOutcome === 'stopped');
-                        const rowTone = p.processing
-                          ? 'is-running'
-                          : isFailed
-                            ? 'is-failed'
-                            : isNoWrite
-                              ? 'is-no-write'
-                              : '';
-                        const dotClass = p.processing
-                          ? 'pulse-dot'
-                          : isFailed
-                            ? 'dot danger'
-                            : isNoWrite || p.state === 'paused'
-                              ? 'dot warning'
-                              : 'dot muted';
-                        const activityLabel = p.processing
-                          ? p.activityText || '正在执行…'
-                          : isFailed
-                            ? p.lastOutcomeSummary
-                              ? `上轮执行失败：${p.lastOutcomeSummary}`
-                              : '上轮执行失败'
-                            : isNoWrite
-                              ? '上轮未写入卡片'
-                              : isStopped
-                                ? p.lastOutcomeSummary || p.activityText || '已停止'
-                                : '空闲';
-                        const activityTooltip =
-                          !p.processing && (isFailed || isNoWrite || isStopped)
-                            ? p.lastOutcomeSummary || (isNoWrite ? '执行已结束但未写入更新，可重新 @ 重试' : undefined)
-                            : undefined;
-
-                        return (
-                          <div key={p.agentId} className={`participant-row ${rowTone}`}>
-                            <div className="participant-left">
-                              <span className={dotClass} />
-                              <ActorMark variant={p.driver} size="sm" />
-                              <strong>{p.agentName}</strong>
-                              {shouldShowDriverBadge(p.agentName, p.driver) && (
-                                <span className="driver-badge xs">{driverLabels[p.driver]}</span>
-                              )}
-                              <span
-                                className={`participant-activity${isFailed ? ' is-failed' : isNoWrite ? ' is-no-write' : ''}${activityTooltip ? ' has-tooltip' : ''}`}
-                                {...(activityTooltip ? { 'data-tooltip': activityTooltip } : {})}
-                              >
-                                {activityLabel}
-                              </span>
-                            </div>
-                            <div className="participant-right">
-                              {p.branch && (
-                                <span className="branch-chip has-tooltip" data-tooltip={p.workDir ?? p.branch}>
-                                  <GitBranch size={11} /> {p.branch}
-                                </span>
-                              )}
-                              {p.processing && (
-                                <button
-                                  type="button"
-                                  className="btn ghost xs danger has-tooltip tooltip-right"
-                                  data-tooltip="中止该 Agent 本轮执行"
-                                  disabled={pending}
-                                  onClick={() => void stopAgent(p.agentId)}
-                                >
-                                  <StopCircle size={12} /> 停止
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
-                )}
+                <CardParticipantsSection participants={card.participants} pending={pending} onStopAgent={stopAgent} />
 
                 {/* Markdown Document Body */}
                 <section className="clean-section">
@@ -1097,347 +774,32 @@ export function CardDrawer({
                 />
 
                 {/* Checklist with Progress Bar */}
-                <section className="clean-section">
-                  <div className="section-row">
-                    <h3>任务清单</h3>
-                    {card.checklistTotal > 0 && (
-                      <div className="check-progress">
-                        <span className="muted xs">
-                          {card.checklistDone}/{card.checklistTotal}
-                        </span>
-                        <div className="progress-track">
-                          <div className="progress-fill" style={{ width: `${checkPercent}%` }} />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  {card.checklist.length > 0 && (
-                    <div className="checklist-items">
-                      {card.checklist.map(item => (
-                        <div key={item.id} className={`check-row ${item.done ? 'done' : ''}`}>
-                          <button
-                            type="button"
-                            className="check-toggle"
-                            disabled={pending}
-                            onClick={() => void toggleCheck(item.id)}
-                          >
-                            {item.done ? (
-                              <CheckSquare size={15} className="check-done-icon" />
-                            ) : (
-                              <Square size={15} className="muted" />
-                            )}
-                            <span>{item.text}</span>
-                          </button>
-                          <div className="check-row-meta">
-                            {item.updatedBy && <small className="muted xs">{item.updatedBy}</small>}
-                            <button
-                              type="button"
-                              className="icon-btn xs danger check-del has-tooltip tooltip-right"
-                              data-tooltip="删除此项"
-                              aria-label="删除此项"
-                              disabled={pending}
-                              onClick={() => void removeCheck(item.id)}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <form
-                    className={`inline-add ${checklistError ? 'has-error' : ''}`}
-                    onSubmit={e => void addChecklistItem(e)}
-                  >
-                    <div className="inline-add-row">
-                      <input
-                        ref={checklistInputRef}
-                        value={newCheck}
-                        disabled={pending}
-                        maxLength={500}
-                        onChange={e => {
-                          setNewCheck(e.target.value);
-                          if (checklistError) setChecklistError('');
-                        }}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter' && e.nativeEvent.isComposing) {
-                            e.preventDefault();
-                          }
-                        }}
-                        placeholder="+ 添加任务清单项，回车保存…"
-                        aria-label="添加任务清单项"
-                        aria-invalid={Boolean(checklistError)}
-                        aria-describedby={checklistError ? 'checklist-inline-error' : undefined}
-                      />
-                      <button
-                        type="submit"
-                        className="btn ghost xs inline-add-submit"
-                        disabled={pending || !newCheck.trim()}
-                      >
-                        {addingCheck ? '添加中…' : '添加'}
-                      </button>
-                    </div>
-                    {checklistError && (
-                      <div id="checklist-inline-error" className="inline-add-error" role="alert">
-                        {checklistError}
-                      </div>
-                    )}
-                  </form>
-                </section>
+                <CardChecklistSection
+                  key={`checklist-${card.id}`}
+                  checklist={card.checklist}
+                  checklistDone={card.checklistDone}
+                  checklistTotal={card.checklistTotal}
+                  pending={pending}
+                  onPatchChecklist={(checklist, onError) => patchCard({ checklist }, { onError })}
+                />
 
                 {/* Compact Sub-cards & Outputs */}
-                <section className="clean-section compact-block">
-                  <div className="section-row">
-                    <h3>子任务 ({card.children.length})</h3>
-                    {!addingChild && (
-                      <button
-                        type="button"
-                        className="btn ghost xs has-tooltip tooltip-right"
-                        data-tooltip="拆分一张关联子卡片"
-                        disabled={pending}
-                        onClick={() => {
-                          setChildError('');
-                          setAddingChild(true);
-                        }}
-                      >
-                        <Plus size={12} /> 拆分
-                      </button>
-                    )}
-                  </div>
-                  {card.children.length > 0 && (
-                    <div className="subcards-list">
-                      {card.children.map(child => (
-                        <button
-                          key={child.id}
-                          type="button"
-                          className="subcard-row"
-                          onClick={() => onSelectCard(child.id)}
-                        >
-                          <span className={`status-dot ${child.status}`} />
-                          <span className="subcard-title">{child.title}</span>
-                          <span className="muted xs">{cardStatusLabels[child.status]}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {addingChild && (
-                    <form
-                      className={`inline-add ${childError ? 'has-error' : ''}`}
-                      onSubmit={e => void addChildCard(e)}
-                      onBlur={e => {
-                        if (
-                          !submittingChild &&
-                          !newChildTitle.trim() &&
-                          !childError &&
-                          !e.currentTarget.contains(e.relatedTarget as Node | null)
-                        ) {
-                          setAddingChild(false);
-                        }
-                      }}
-                    >
-                      <div className="inline-add-row">
-                        <input
-                          autoFocus
-                          value={newChildTitle}
-                          disabled={pending}
-                          maxLength={200}
-                          onChange={e => {
-                            setNewChildTitle(e.target.value);
-                            if (childError) setChildError('');
-                          }}
-                          onKeyDown={e => {
-                            if (e.key === 'Enter' && e.nativeEvent.isComposing) {
-                              e.preventDefault();
-                              return;
-                            }
-                            if (e.nativeEvent.isComposing) return;
-                            if (e.key === 'Escape') {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              if (!submittingChild) {
-                                setNewChildTitle('');
-                                setChildError('');
-                                setAddingChild(false);
-                              }
-                            }
-                          }}
-                          placeholder="输入子卡片标题，回车创建…"
-                          aria-label="子卡片标题"
-                          aria-invalid={Boolean(childError)}
-                          aria-describedby={childError ? 'child-card-inline-error' : undefined}
-                        />
-                        <button
-                          type="submit"
-                          className="btn ghost xs inline-add-submit"
-                          disabled={pending || !newChildTitle.trim()}
-                        >
-                          {submittingChild ? '创建中…' : '创建'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn ghost xs inline-add-submit"
-                          disabled={submittingChild}
-                          onClick={() => {
-                            setNewChildTitle('');
-                            setChildError('');
-                            setAddingChild(false);
-                          }}
-                        >
-                          取消
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                  {childError && (
-                    <div id="child-card-inline-error" className="inline-add-error" role="alert">
-                      {childError}
-                    </div>
-                  )}
-                </section>
+                <CardSubcardsSection
+                  key={`subcards-${card.id}`}
+                  ref={subcardsRef}
+                  subcards={card.children}
+                  pending={pending}
+                  onSelectCard={onSelectCard}
+                  onCreateChild={createChildCard}
+                />
 
-                <section className="clean-section compact-block">
-                  <div className="section-row">
-                    <h3>产出 ({card.outputs.length})</h3>
-                  </div>
-                  {card.outputs.length === 0 ? (
-                    <p className="muted xs">Agent 生成的交付报告、文件、截图或分支会显示在这里。</p>
-                  ) : (
-                    <div className="outputs-list">
-                      {card.outputs.map(out => {
-                        const att = out.attachment;
-                        const canPreviewAtt = Boolean(att && isTextPreviewableAttachment(att));
-                        return (
-                          <div key={out.id} className="output-card">
-                            <div className="output-head">
-                              <strong>{out.label}</strong>
-                              <span className="driver-badge xs">
-                                <DriverGlyph variant={out.driver ?? 'human'} size={11} />
-                                {out.actorName}
-                              </span>
-                            </div>
-                            {out.summary && <p className="output-summary">{out.summary}</p>}
-                            {att?.kind === 'image' && (
-                              <button
-                                type="button"
-                                className="output-image-thumb"
-                                onClick={() => setOutputLightbox(att)}
-                                title={`点击放大查看 ${att.filename}`}
-                              >
-                                <img src={att.url} alt={att.filename} loading="lazy" />
-                                <span className="output-image-zoom" aria-hidden="true">
-                                  <ZoomIn size={14} />
-                                </span>
-                              </button>
-                            )}
-                            <div className="output-links">
-                              {out.branch && (
-                                <span className="branch-chip">
-                                  <GitBranch size={11} /> {out.branch}
-                                </span>
-                              )}
-                              {att && canPreviewAtt && (
-                                <button
-                                  type="button"
-                                  className="text-link xs"
-                                  disabled={previewLoadingId === out.id}
-                                  onClick={() => void openPreview(out)}
-                                >
-                                  <FileText size={12} />{' '}
-                                  {previewLoadingId === out.id
-                                    ? '加载中…'
-                                    : `预览：${att.filename} (${formatFileSize(att.sizeBytes)})`}
-                                </button>
-                              )}
-                              {att && (
-                                <a
-                                  href={`${att.url}?download=1`}
-                                  download={att.filename}
-                                  className="text-link xs"
-                                  title={`下载 ${att.filename}`}
-                                >
-                                  <Download size={12} /> 下载
-                                  {att.kind === 'image' || !canPreviewAtt
-                                    ? `：${att.filename} (${formatFileSize(att.sizeBytes)})`
-                                    : ''}
-                                </a>
-                              )}
-                              {!att && out.path && (
-                                <button
-                                  type="button"
-                                  className="text-link xs"
-                                  disabled={previewLoadingId === out.id}
-                                  onClick={() => void openPreview(out)}
-                                >
-                                  <FileText size={12} /> {previewLoadingId === out.id ? '加载中…' : `预览：${out.path}`}
-                                </button>
-                              )}
-                              {out.url && (
-                                <a href={out.url} target="_blank" rel="noreferrer" className="text-link xs">
-                                  <ExternalLink size={12} /> 打开链接
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {preview &&
-                    (() => {
-                      const matchedAtt = card.outputs.find(o => o.id === preview.outputId)?.attachment;
-                      return (
-                        <OutputPreviewModal
-                          key={preview.outputId}
-                          preview={preview}
-                          downloadUrl={matchedAtt ? `${matchedAtt.url}?download=1` : undefined}
-                          downloadName={matchedAtt?.filename}
-                          onClose={() => setPreview(null)}
-                        />
-                      );
-                    })()}
-
-                  {outputLightbox &&
-                    createPortal(
-                      <div
-                        className="lightbox-overlay"
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label={`查看图片 ${outputLightbox.filename}`}
-                        onClick={() => setOutputLightbox(null)}
-                      >
-                        <div className="lightbox-shell" onClick={e => e.stopPropagation()}>
-                          <div className="lightbox-bar">
-                            <div className="lightbox-meta">
-                              <strong>{outputLightbox.filename}</strong>
-                              <span className="lightbox-size">{formatFileSize(outputLightbox.sizeBytes)}</span>
-                            </div>
-                            <div className="lightbox-actions">
-                              <a
-                                href={`${outputLightbox.url}?download=1`}
-                                download={outputLightbox.filename}
-                                className="lightbox-btn"
-                              >
-                                <Download size={13} /> 下载
-                              </a>
-                              <button
-                                type="button"
-                                className="lightbox-btn icon"
-                                aria-label="关闭大图预览"
-                                onClick={() => setOutputLightbox(null)}
-                              >
-                                <X size={15} />
-                              </button>
-                            </div>
-                          </div>
-                          <div className="lightbox-stage">
-                            <img src={outputLightbox.url} alt={outputLightbox.filename} className="lightbox-img" />
-                          </div>
-                        </div>
-                      </div>,
-                      document.body,
-                    )}
-                </section>
+                <CardOutputsSection
+                  key={`outputs-${card.id}`}
+                  ref={outputsRef}
+                  cardId={card.id}
+                  outputs={card.outputs}
+                  onError={setError}
+                />
               </div>
 
               {/* LOWER: Pure Issue Comments Section */}
