@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -12,12 +12,21 @@ describe('Card & Comment Attachments API', () => {
   let app: FastifyInstance;
   let sandboxDir: string;
   let uploadsDir: string;
+  let revealedPaths: string[];
 
   beforeEach(async () => {
     db = await createTestDatabase('v2');
     sandboxDir = mkdtempSync(path.join(tmpdir(), 'wb-v2-sandbox-'));
     uploadsDir = mkdtempSync(path.join(tmpdir(), 'wb-v2-uploads-'));
-    app = await createApp({ pool: db.pool, sandboxRoot: sandboxDir, uploadsRoot: uploadsDir });
+    revealedPaths = [];
+    app = await createApp({
+      pool: db.pool,
+      sandboxRoot: sandboxDir,
+      uploadsRoot: uploadsDir,
+      revealFile: async filePath => {
+        revealedPaths.push(filePath);
+      },
+    });
   });
 
   afterEach(async () => {
@@ -27,7 +36,7 @@ describe('Card & Comment Attachments API', () => {
     rmSync(uploadsDir, { recursive: true, force: true });
   });
 
-  it('supports two-stage attachment uploads, XSS-safe serving, card/assistant binding, limits, and orphan cleanup', async () => {
+  it('enforces image-only card/assistant uploads, XSS-safe serving, server-side clone, and orphan cleanup', async () => {
     const reg = (
       await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
     ).json();
@@ -39,11 +48,12 @@ describe('Card & Comment Attachments API', () => {
       })
     ).json();
 
-    // 1. Upload PNG screenshot & SVG file (unbound)
+    // 1. Upload PNG & JPG screenshots (unbound) and SVG file (unbound for outputs only)
     const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
     const uploadPng = await app.inject({
       method: 'POST',
-      url: `/v1/attachments?projectId=${project.id}&filename=${encodeURIComponent('设计稿.png')}&mimeType=image/png`,
+      url: `/v1/attachments?projectId=${project.id}&imagesOnly=1&filename=${encodeURIComponent('设计稿.png')}&mimeType=image/png`,
       headers: { 'content-type': 'application/octet-stream' },
       payload: pngBytes,
     });
@@ -55,7 +65,26 @@ describe('Card & Comment Attachments API', () => {
     expect(pngAtt.url).toBe(`/v1/attachments/${pngAtt.id}/content`);
     expect(existsSync(pngAtt.localPath)).toBe(true);
 
+    const uploadJpg = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&imagesOnly=1&filename=flow.jpg&mimeType=image/jpeg`,
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: jpgBytes,
+    });
+    expect(uploadJpg.statusCode).toBe(201);
+    const jpgAtt = uploadJpg.json();
+
+    // imagesOnly=1 rejects non-image uploads (including SVG/PDF/Markdown)
     const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    const rejectedImgOnly = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&imagesOnly=1&filename=vector.svg&mimeType=image/svg%2Bxml`,
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: svgBytes,
+    });
+    expect(rejectedImgOnly.statusCode).toBe(400);
+
+    // Unbound upload without imagesOnly still allows non-image files (for `slate output --file`)
     const uploadSvg = await app.inject({
       method: 'POST',
       url: `/v1/attachments?projectId=${project.id}&filename=vector.svg&mimeType=image/svg%2Bxml`,
@@ -87,24 +116,37 @@ describe('Card & Comment Attachments API', () => {
     // 3. Reject empty uploads and >20MB uploads
     const emptyRes = await app.inject({
       method: 'POST',
-      url: `/v1/attachments?projectId=${project.id}&filename=empty.txt`,
-      headers: { 'content-type': 'application/octet-stream' },
+      url: `/v1/attachments?projectId=${project.id}&filename=empty.png`,
+      headers: { 'content-type': 'image/png' },
       payload: Buffer.alloc(0),
     });
     expect(emptyRes.statusCode).toBe(400);
 
     const oversizedRes = await app.inject({
       method: 'POST',
-      url: `/v1/attachments?projectId=${project.id}&filename=huge.bin`,
+      url: `/v1/attachments?projectId=${project.id}&filename=huge.png`,
       headers: {
-        'content-type': 'application/octet-stream',
+        'content-type': 'image/png',
         'content-length': String(20 * 1024 * 1024 + 10),
       },
       payload: Buffer.from('x'),
     });
     expect(oversizedRes.statusCode).toBe(413);
 
-    // 4. AI card_draft run attaches uploaded files and exposes them in claimNextAssistantRun
+    // 4. AI card_draft rejects non-image attachments, accepts images and exposes them in claimNextAssistantRun
+    const badRunRes = await app.inject({
+      method: 'POST',
+      url: '/v1/assistant/runs',
+      payload: {
+        projectId: project.id,
+        agentId: reg.agent.id,
+        kind: 'card_draft',
+        prompt: '根据文件生成任务卡',
+        attachmentIds: [svgAtt.id],
+      },
+    });
+    expect(badRunRes.statusCode).toBe(400);
+
     const runRes = await app.inject({
       method: 'POST',
       url: '/v1/assistant/runs',
@@ -113,11 +155,11 @@ describe('Card & Comment Attachments API', () => {
         agentId: reg.agent.id,
         kind: 'card_draft',
         prompt: '根据截图生成任务卡',
-        attachmentIds: [pngAtt.id, svgAtt.id],
+        attachmentIds: [pngAtt.id, jpgAtt.id],
       },
     });
     expect(runRes.statusCode).toBe(201);
-    expect(runRes.json().attachmentIds).toEqual([pngAtt.id, svgAtt.id]);
+    expect(runRes.json().attachmentIds).toEqual([pngAtt.id, jpgAtt.id]);
 
     const claimed = (
       await app.inject({
@@ -131,14 +173,25 @@ describe('Card & Comment Attachments API', () => {
     expect(claimed.attachments[0].id).toBe(pngAtt.id);
     expect(claimed.attachments[0].localPath).toBe(pngAtt.localPath);
 
-    // 5. Create card binding both attachments; verify attachmentCount & CardDetail.attachments
+    // 5. Creating card rejects non-image attachments, binds images cleanly
+    const badCardRes = await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: {
+        projectId: project.id,
+        title: '非法非图附件卡',
+        attachmentIds: [svgAtt.id],
+      },
+    });
+    expect(badCardRes.statusCode).toBe(400);
+
     const cardRes = await app.inject({
       method: 'POST',
       url: '/v1/cards',
       payload: {
         projectId: project.id,
-        title: '带附件的任务卡',
-        attachmentIds: [pngAtt.id, svgAtt.id],
+        title: '带参考图的任务卡',
+        attachmentIds: [pngAtt.id, jpgAtt.id],
       },
     });
     expect(cardRes.statusCode).toBe(201);
@@ -159,31 +212,80 @@ describe('Card & Comment Attachments API', () => {
     });
     expect(rebindRes.statusCode).toBe(400);
 
-    // 6. Direct upload to existing card (CardDrawer flow) & listCards attachmentCount
-    const directUpload = await app.inject({
+    // 5b. Server-side clone copies image files on disk so multi-card AI drafts don't round-trip via browser
+    const cloneRes = await app.inject({
+      method: 'POST',
+      url: '/v1/attachments/clone',
+      payload: { projectId: project.id, attachmentIds: [pngAtt.id, jpgAtt.id] },
+    });
+    expect(cloneRes.statusCode).toBe(201);
+    const cloned = cloneRes.json().attachments;
+    expect(cloned).toHaveLength(2);
+    expect(cloned[0].id).not.toBe(pngAtt.id);
+    expect(cloned[0].cardId).toBeNull();
+    expect(cloned[0].localPath).not.toBe(pngAtt.localPath);
+    expect(readFileSync(cloned[0].localPath).equals(pngBytes)).toBe(true);
+
+    // Agent cannot call human-only clone endpoint
+    const agentCloneRes = await app.inject({
+      method: 'POST',
+      url: '/v1/attachments/clone',
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: { projectId: project.id, attachmentIds: [pngAtt.id] },
+    });
+    expect(agentCloneRes.statusCode).toBe(403);
+
+    const card2Res = await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: {
+        projectId: project.id,
+        title: '多卡草稿第二张',
+        attachmentIds: cloned.map((a: { id: string }) => a.id),
+      },
+    });
+    expect(card2Res.statusCode).toBe(201);
+    expect(card2Res.json().attachments).toHaveLength(2);
+
+    // 6. Direct card upload rejects non-image files and accepts images
+    const directFileRejected = await app.inject({
       method: 'POST',
       url: `/v1/attachments?projectId=${project.id}&cardId=${card.id}&filename=error.log&mimeType=text/plain`,
       headers: { 'content-type': 'application/octet-stream' },
       payload: Buffer.from('TypeError: boom\n'),
     });
+    expect(directFileRejected.statusCode).toBe(400);
+
+    const directUpload = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&cardId=${card.id}&filename=extra.webp&mimeType=image/webp`,
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: Buffer.from('RIFFxxxxWEBP'),
+    });
     expect(directUpload.statusCode).toBe(201);
-    const logAtt = directUpload.json();
-    expect(logAtt.cardId).toBe(card.id);
+    const extraImg = directUpload.json();
+    expect(extraImg.cardId).toBe(card.id);
 
     const listRes = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
     const listedCard = listRes.find((c: { id: string }) => c.id === card.id);
     expect(listedCard.attachmentCount).toBe(3);
 
     // 7. Delete one attachment removes DB row & disk file
-    const delAtt = await app.inject({ method: 'DELETE', url: `/v1/attachments/${logAtt.id}` });
+    const delAtt = await app.inject({ method: 'DELETE', url: `/v1/attachments/${extraImg.id}` });
     expect(delAtt.statusCode).toBe(200);
-    expect(existsSync(logAtt.localPath)).toBe(false);
+    expect(existsSync(extraImg.localPath)).toBe(false);
 
-    // 8. Deleting card cascades DB rows & removes remaining attachment disk files
+    // 8. Deleting card cascades DB rows & removes remaining attachment disk files (without harming cloned files)
     const delCard = await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
     expect(delCard.statusCode).toBe(200);
     expect(existsSync(pngAtt.localPath)).toBe(false);
-    expect(existsSync(svgAtt.localPath)).toBe(false);
+    expect(existsSync(jpgAtt.localPath)).toBe(false);
+    expect(existsSync(cloned[0].localPath)).toBe(true);
+
+    // Clean up card 2 & svg orphan
+    await app.inject({ method: 'DELETE', url: `/v1/cards/${card2Res.json().id}` });
+    expect(existsSync(cloned[0].localPath)).toBe(false);
+    await app.inject({ method: 'DELETE', url: `/v1/attachments/${svgAtt.id}` });
 
     // 9. Orphan cleanup removes >24h unbound attachments but preserves fresh unbound attachments
     const staleUpload = (
@@ -213,7 +315,7 @@ describe('Card & Comment Attachments API', () => {
     expect(existsSync(freshUpload.localPath)).toBe(true);
   });
 
-  it('supports comment attachments with @mention wakeup, event hydration, isolation from card attachments, and cascade cleanup', async () => {
+  it('supports comment image attachments, rejects non-image comment attachments, and supports legacy text preview & Finder reveal', async () => {
     const reg = (
       await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
     ).json();
@@ -242,6 +344,23 @@ describe('Card & Comment Attachments API', () => {
         payload: { projectId: project.id, title: '验收带图评论测试', attachmentIds: [cardImg.id] },
       })
     ).json();
+
+    // Non-image unbound file cannot be attached to a comment
+    const logUnbound = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/attachments?projectId=${project.id}&filename=trace.log&mimeType=text/plain`,
+        headers: { 'content-type': 'application/octet-stream' },
+        payload: Buffer.from('stack trace\n'),
+      })
+    ).json();
+    const badCommentRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      payload: { text: '附日志', attachmentIds: [logUnbound.id] },
+    });
+    expect(badCommentRes.statusCode).toBe(400);
+    await app.inject({ method: 'DELETE', url: `/v1/attachments/${logUnbound.id}` });
 
     // Upload two bug screenshots and attach to a review comment mentioning Codex
     const bugShot = (
@@ -295,10 +414,47 @@ describe('Card & Comment Attachments API', () => {
     });
     expect(stealRes.statusCode).toBe(400);
 
+    // Legacy non-image text attachment already in DB supports inline preview & Finder reveal
+    const legacyId = '11111111-1111-4111-8111-111111111111';
+    const legacyRelPath = `${project.id}/2026-12/${legacyId}.md`;
+    const legacyDiskPath = path.join(uploadsDir, legacyRelPath);
+    mkdirSync(path.dirname(legacyDiskPath), { recursive: true });
+    writeFileSync(legacyDiskPath, '# 历史需求文档\n\n- 兼容页内预览\n', 'utf8');
+    await db.pool.query(
+      `INSERT INTO card_attachments(
+         id, project_id, card_id, event_id, output_id, filename, mime_type, kind, size_bytes, storage_path, uploaded_by_kind, uploaded_by_name
+       ) VALUES($1, $2, $3, NULL, NULL, 'legacy-spec.md', 'text/markdown', 'file', 36, $4, 'human', '我')`,
+      [legacyId, project.id, card.id, legacyRelPath],
+    );
+
+    const previewLegacy = await app.inject({ method: 'GET', url: `/v1/attachments/${legacyId}/preview` });
+    expect(previewLegacy.statusCode).toBe(200);
+    expect(previewLegacy.json().filename).toBe('legacy-spec.md');
+    expect(previewLegacy.json().localPath).toBe(legacyDiskPath);
+    expect(previewLegacy.json().content).toContain('# 历史需求文档');
+
+    // Previewing an image as text returns 400
+    const previewImgRes = await app.inject({ method: 'GET', url: `/v1/attachments/${cardImg.id}/preview` });
+    expect(previewImgRes.statusCode).toBe(400);
+
+    // Reveal attachment invokes local reveal hook (human only)
+    const revealRes = await app.inject({ method: 'POST', url: `/v1/attachments/${legacyId}/reveal`, payload: {} });
+    expect(revealRes.statusCode).toBe(200);
+    expect(revealRes.json()).toEqual({ ok: true, localPath: legacyDiskPath });
+    expect(revealedPaths).toContain(legacyDiskPath);
+
+    const agentRevealRes = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments/${legacyId}/reveal`,
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: {},
+    });
+    expect(agentRevealRes.statusCode).toBe(403);
+
     // Card detail keeps card-level attachments separate from comment attachments, while attachmentCount includes all
     const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
-    expect(detail.attachments.map((a: { id: string }) => a.id)).toEqual([cardImg.id]);
-    expect(detail.attachmentCount).toBe(3);
+    expect(detail.attachments.map((a: { id: string }) => a.id)).toEqual([cardImg.id, legacyId]);
+    expect(detail.attachmentCount).toBe(4);
     const hydratedComment = detail.events.find((e: { id: string }) => e.id === commentEv.id);
     expect(hydratedComment.attachments.map((a: { id: string }) => a.id)).toEqual([bugShot.id]);
 
@@ -308,14 +464,15 @@ describe('Card & Comment Attachments API', () => {
     expect(polledComment.attachments).toHaveLength(1);
     expect(polledComment.attachments[0].localPath).toBe(bugShot.localPath);
 
-    // Deleting card cleans up both card-level and comment-level attachment disk files
+    // Deleting card cleans up card-level, legacy, and comment-level attachment disk files
     await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
     expect(existsSync(cardImg.localPath)).toBe(false);
+    expect(existsSync(legacyDiskPath)).toBe(false);
     expect(existsSync(bugShot.localPath)).toBe(false);
     expect(existsSync(onlyShot.localPath)).toBe(false);
   });
 
-  it('supports managed Markdown content outputs and file attachment outputs with preview, download, and delete cleanup', async () => {
+  it('supports managed Markdown/file outputs, repo output preview & Finder reveal, export, and delete cleanup', async () => {
     const reg = (
       await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
     ).json();
@@ -357,7 +514,7 @@ describe('Card & Comment Attachments API', () => {
     expect(detail1.outputs).toHaveLength(1);
     expect(detail1.outputs[0].attachment.filename).toBe('overview.md');
 
-    // Preview endpoint serves managed Markdown content with mimeType & filename
+    // Preview endpoint serves managed Markdown content with mimeType, filename & localPath
     const previewRes = await app.inject({
       method: 'GET',
       url: `/v1/cards/${card.id}/outputs/${mdOut.id}/preview`,
@@ -366,10 +523,11 @@ describe('Card & Comment Attachments API', () => {
     const preview = previewRes.json();
     expect(preview.filename).toBe('overview.md');
     expect(preview.mimeType).toBe('text/markdown');
+    expect(preview.localPath).toBe(mdOut.attachment.localPath);
     expect(preview.content).toContain('# 架构概览');
     expect(preview.truncated).toBe(false);
 
-    // Download endpoint serves the managed file
+    // Export endpoint serves the managed file
     const dlRes = await app.inject({
       method: 'GET',
       url: `${mdOut.attachment.url}?download=1`,
@@ -377,7 +535,24 @@ describe('Card & Comment Attachments API', () => {
     expect(dlRes.statusCode).toBe(200);
     expect(dlRes.body).toContain('| api | HTTP 与 SQLite |');
 
-    // 2. Agent uploads an architecture PNG and binds it as an output attachment
+    // 2. Agent uploads a non-image CSV artifact and an architecture PNG as managed outputs
+    const csvUpload = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/attachments?projectId=${project.id}&filename=metrics.csv`,
+        headers: { ...agentHeader, 'content-type': 'text/csv' },
+        payload: Buffer.from('metric,value\nlatency,12\n'),
+      })
+    ).json();
+    const csvOutRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs`,
+      headers: agentHeader,
+      payload: { label: '性能指标表', attachmentId: csvUpload.id },
+    });
+    expect(csvOutRes.statusCode).toBe(201);
+    const csvOut = csvOutRes.json().output;
+
     const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
     const uploadRes = await app.inject({
       method: 'POST',
@@ -399,6 +574,14 @@ describe('Card & Comment Attachments API', () => {
     expect(imgOut.attachment.kind).toBe('image');
     expect(existsSync(imgOut.attachment.localPath)).toBe(true);
 
+    // Cloning a managed output attachment must be rejected
+    const cloneOutputRes = await app.inject({
+      method: 'POST',
+      url: '/v1/attachments/clone',
+      payload: { projectId: project.id, attachmentIds: [uploadedImg.id] },
+    });
+    expect(cloneOutputRes.statusCode).toBe(400);
+
     // Rebinding an output attachment to a comment must be rejected
     const reuseRes = await app.inject({
       method: 'POST',
@@ -408,9 +591,126 @@ describe('Card & Comment Attachments API', () => {
     });
     expect(reuseRes.statusCode).toBe(400);
 
-    // Deleting the card cleans up both managed output files from disk
+    // 3. Repo-path output preview returns localPath and reveal endpoint enforces project/sandbox boundary
+    const repoFile = path.join(sandboxDir, 'notes.md');
+    writeFileSync(repoFile, '# Repo Notes\n', 'utf8');
+    const repoOut = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/outputs`,
+        headers: agentHeader,
+        payload: { path: 'notes.md', summary: '仓库文件' },
+      })
+    ).json().output;
+
+    const repoPreview = (
+      await app.inject({ method: 'GET', url: `/v1/cards/${card.id}/outputs/${repoOut.id}/preview` })
+    ).json();
+    expect(repoPreview.localPath).toBe(realpathSync(repoFile));
+    expect(repoPreview.content).toContain('# Repo Notes');
+
+    const repoReveal = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs/${repoOut.id}/reveal`,
+      payload: {},
+    });
+    expect(repoReveal.statusCode).toBe(200);
+    expect(revealedPaths).toContain(repoReveal.json().localPath);
+
+    const managedReveal = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs/${csvOut.id}/reveal`,
+      payload: {},
+    });
+    expect(managedReveal.statusCode).toBe(200);
+    expect(managedReveal.json().localPath).toBe(csvOut.attachment.localPath);
+
+    // Escaping outside project/sandbox root is blocked on reveal
+    const outsideOut = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/outputs`,
+        headers: agentHeader,
+        payload: { path: '/etc/hosts' },
+      })
+    ).json().output;
+    const outsideReveal = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs/${outsideOut.id}/reveal`,
+      payload: {},
+    });
+    expect(outsideReveal.statusCode).toBe(403);
+
+    // Deleting the card cleans up all managed output files from disk
     await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
     expect(existsSync(mdOut.attachment.localPath)).toBe(false);
+    expect(existsSync(csvOut.attachment.localPath)).toBe(false);
     expect(existsSync(imgOut.attachment.localPath)).toBe(false);
+  });
+
+  it('auto-populates output label from filename when label is omitted', async () => {
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
+    ).json();
+    const agentHeader = { authorization: `Bearer ${reg.token}` };
+    const project = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '统一命名项目', rootPath: sandboxDir } })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '文件名即标题', body: '验证不传 label 时的统一命名。' },
+      })
+    ).json();
+
+    // 1. Inline Markdown output with filename only (no label)
+    const mdRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs`,
+      headers: agentHeader,
+      payload: {
+        filename: 'Lorelei 项目架构概览.md',
+        summary: '覆盖入口与分层架构',
+        content: '# Lorelei\n\n细节说明。',
+      },
+    });
+    expect(mdRes.statusCode).toBe(201);
+    const mdOut = mdRes.json().output;
+    expect(mdOut.label).toBe('Lorelei 项目架构概览.md');
+    expect(mdOut.attachment.filename).toBe('Lorelei 项目架构概览.md');
+
+    // 2. Uploaded attachment bound without label inherits attachment filename
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const uploadRes = await app.inject({
+      method: 'POST',
+      url: `/v1/attachments?projectId=${project.id}&filename=${encodeURIComponent('系统架构图.png')}`,
+      headers: { ...agentHeader, 'content-type': 'image/png' },
+      payload: pngBytes,
+    });
+    expect(uploadRes.statusCode).toBe(201);
+    const uploadedImg = uploadRes.json();
+
+    const imgOutRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs`,
+      headers: agentHeader,
+      payload: { attachmentId: uploadedImg.id, summary: '模块关系图' },
+    });
+    expect(imgOutRes.statusCode).toBe(201);
+    const imgOut = imgOutRes.json().output;
+    expect(imgOut.label).toBe('系统架构图.png');
+    expect(imgOut.attachment.filename).toBe('系统架构图.png');
+
+    // 3. Reject output with neither label nor file/path/branch/url
+    const emptyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs`,
+      headers: agentHeader,
+      payload: { summary: '只有摘要' },
+    });
+    expect(emptyRes.statusCode).toBe(400);
+
+    await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
   });
 });

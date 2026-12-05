@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ATTACHMENT_MAX_BYTES, CARD_MAX_ATTACHMENTS } from '@slate/contracts';
-import { formatFileSize, normalizeUploadFilename, validateAttachmentFiles } from '../src/attachments-utils.ts';
+import {
+  formatFileSize,
+  isSupportedImageFile,
+  isTextPreviewableAttachment,
+  normalizeUploadFilename,
+  validateAttachmentFiles,
+} from '../src/attachments-utils.ts';
 
 test('formatFileSize renders bytes, KB, and MB cleanly', () => {
   assert.equal(formatFileSize(0), '0 B');
@@ -12,18 +18,37 @@ test('formatFileSize renders bytes, KB, and MB cleanly', () => {
 
 test('normalizeUploadFilename preserves explicit filenames and timestamps pasted screenshots', () => {
   const fixedNow = new Date(2026, 11, 2, 9, 5, 3);
-  assert.equal(normalizeUploadFilename({ name: 'error.log', type: 'text/plain' }, fixedNow), 'error.log');
+  assert.equal(normalizeUploadFilename({ name: 'design.png', type: 'image/png' }, fixedNow), 'design.png');
   assert.equal(normalizeUploadFilename({ name: 'image.png', type: 'image/png' }, fixedNow), 'screenshot-090503.png');
   assert.equal(normalizeUploadFilename({ name: '', type: 'image/webp' }, fixedNow), 'screenshot-090503.webp');
   assert.equal(normalizeUploadFilename({ name: 'blob', type: 'image/jpeg' }, fixedNow), 'screenshot-090503.jpg');
 });
 
-test('validateAttachmentFiles enforces empty, 20MB size, and 20-attachment count limits', () => {
-  const mkFile = (name, size) => ({ name, size, type: 'image/png' });
+test('isSupportedImageFile and isTextPreviewableAttachment classify raster images and previewable texts', () => {
+  assert.equal(isSupportedImageFile({ name: 'shot.png', type: 'image/png' }), true);
+  assert.equal(isSupportedImageFile({ name: 'photo.jpg', type: '' }), true);
+  assert.equal(isSupportedImageFile({ name: 'vector.svg', type: 'image/svg+xml' }), false);
+  assert.equal(isSupportedImageFile({ name: 'spec.pdf', type: 'application/pdf' }), false);
 
-  const emptyRes = validateAttachmentFiles([mkFile('empty.txt', 0)], 0);
+  assert.equal(isTextPreviewableAttachment({ kind: 'file', mimeType: 'text/markdown', filename: 'a.md' }), true);
+  assert.equal(
+    isTextPreviewableAttachment({ kind: 'file', mimeType: 'application/octet-stream', filename: 'a.log' }),
+    true,
+  );
+  assert.equal(isTextPreviewableAttachment({ kind: 'file', mimeType: 'application/pdf', filename: 'a.pdf' }), false);
+  assert.equal(isTextPreviewableAttachment({ kind: 'image', mimeType: 'image/png', filename: 'a.png' }), false);
+});
+
+test('validateAttachmentFiles enforces image-only, empty, 20MB size, and count limits', () => {
+  const mkFile = (name, size, type = 'image/png') => ({ name, size, type });
+
+  const emptyRes = validateAttachmentFiles([mkFile('empty.png', 0)], 0);
   assert.equal(emptyRes.valid.length, 0);
   assert.match(emptyRes.error ?? '', /内容为空/);
+
+  const nonImageRes = validateAttachmentFiles([mkFile('notes.md', 256, 'text/markdown')], 0);
+  assert.equal(nonImageRes.valid.length, 0);
+  assert.match(nonImageRes.error ?? '', /不是图片（仅支持 PNG \/ JPG \/ WebP \/ GIF/);
 
   const tooBigRes = validateAttachmentFiles([mkFile('huge.png', ATTACHMENT_MAX_BYTES + 1)], 0);
   assert.equal(tooBigRes.valid.length, 0);
@@ -34,5 +59,5 @@ test('validateAttachmentFiles enforces empty, 20MB size, and 20-attachment count
     CARD_MAX_ATTACHMENTS - 2,
   );
   assert.equal(mixed.valid.length, 2);
-  assert.match(mixed.error ?? '', /最多支持 20 个附件/);
+  assert.match(mixed.error ?? '', /最多支持 20 张图片/);
 });

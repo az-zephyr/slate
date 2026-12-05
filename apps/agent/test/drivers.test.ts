@@ -11,7 +11,7 @@ import {
 } from '../src/drivers/antigravity.js';
 import { claudeArgs, parseClaudeAuthStatus } from '../src/drivers/claude-code.js';
 import { codexArgs, parseCodexDeviceOutput, parseCodexLoginStatus } from '../src/drivers/codex.js';
-import { detectAuthFailure, findExecutable } from '../src/drivers/types.js';
+import { classifyCommandStep, classifyToolStep, detectAuthFailure, findExecutable } from '../src/drivers/types.js';
 import { resolveUserPath } from '../src/local.js';
 import { buildPrompt } from '../src/loop.js';
 
@@ -303,5 +303,76 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
     expect(prompt).toContain('历史评论 #1');
     expect(prompt).toContain('历史评论 #35');
     expect(prompt).not.toContain('历史评论 #2"');
+  });
+
+  it('classifies slate commands, shell commands, and tool calls into structured execution steps without duplicates', () => {
+    expect(classifyCommandStep('slate update <<\'JSON\' {"body":"hi"} JSON')).toEqual({
+      kind: 'slate',
+      title: '调用 slate update（更新卡片内容）',
+      detail: 'slate update <<\'JSON\' {"body":"hi"} JSON',
+    });
+    expect(classifyCommandStep('pnpm --filter @slate/api test')).toEqual({
+      kind: 'command',
+      title: '执行命令',
+      detail: 'pnpm --filter @slate/api test',
+    });
+    expect(classifyToolStep('Bash', { command: 'slate status review' })).toEqual({
+      kind: 'slate',
+      title: '调用 slate status（切换卡片状态）',
+      detail: 'slate status review',
+    });
+    expect(classifyToolStep('Read', { file_path: 'apps/web/src/CardDrawer.tsx' })).toEqual({
+      kind: 'tool',
+      title: '读取文件',
+      detail: 'apps/web/src/CardDrawer.tsx',
+    });
+    expect(classifyToolStep('Edit', { path: 'apps/agent/src/loop.ts' })).toEqual({
+      kind: 'tool',
+      title: '编辑文件',
+      detail: 'apps/agent/src/loop.ts',
+    });
+
+    const state: AgyStreamState = { sessionId: null, completed: false };
+    const steps: Array<{ kind: string; title: string; detail?: string }> = [];
+    const callbacks = { onStep: (s: { kind: string; title: string; detail?: string }) => steps.push(s) };
+
+    // Duplicate RUNNING + DONE updates for the same tool step_index should emit only once
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: { step_index: 1, step_type: 'run_command', state: 'RUNNING', command: 'slate read' },
+      }),
+      state,
+      callbacks,
+    );
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: { step_index: 1, step_type: 'run_command', state: 'DONE', command: 'slate read' },
+      }),
+      state,
+      callbacks,
+    );
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: { step_index: 2, step_type: 'agent_response', text_delta: '已完成排查并更新文档' },
+      }),
+      state,
+      callbacks,
+    );
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: { step_index: 2, step_type: 'agent_response', state: 'DONE' },
+      }),
+      state,
+      callbacks,
+    );
+
+    expect(steps).toEqual([
+      { kind: 'slate', title: '调用 slate read（读取卡片）', detail: 'slate read' },
+      { kind: 'message', title: '阶段回复', detail: '已完成排查并更新文档' },
+    ]);
   });
 });

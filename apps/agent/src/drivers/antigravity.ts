@@ -2,12 +2,14 @@ import { spawn } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import type { CardRunStepInput } from '@slate/contracts';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
 import {
   type AuthCheckResult,
   baseEnv,
   type CliDriver,
+  classifyToolStep,
   type DriverRunOptions,
   type DriverRunResult,
   detectAuthFailure,
@@ -56,6 +58,7 @@ export interface AgyStreamState {
   activeStepIndex?: number;
   activeStepText?: string;
   recentEvents?: AgyRecentEvent[];
+  emittedStepKeys?: Set<string>;
 }
 
 function recordRecentEvent(state: AgyStreamState, entry: AgyRecentEvent) {
@@ -82,6 +85,7 @@ export function applyAgyStreamLine(
   callbacks?: {
     onSessionId?: (sid: string) => void;
     onActivity?: (text: string) => void;
+    onStep?: (step: CardRunStepInput) => void;
     onDelta?: (text: string) => void;
   },
 ) {
@@ -138,6 +142,18 @@ export function applyAgyStreamLine(
         callbacks?.onDelta?.(state.activeStepText);
         callbacks?.onActivity?.(state.activeStepText.replace(/\s+/g, ' ').slice(0, 120));
       }
+    } else if (stepType === 'agent_response' && stepState === 'DONE' && state.activeStepText?.trim()) {
+      const key = `msg:${stepIndex ?? 'final'}`;
+      const emitted = state.emittedStepKeys ?? new Set<string>();
+      state.emittedStepKeys = emitted;
+      if (!emitted.has(key)) {
+        emitted.add(key);
+        callbacks?.onStep?.({
+          kind: 'message',
+          title: '阶段回复',
+          detail: state.activeStepText.replace(/\s+/g, ' ').trim().slice(0, 240),
+        });
+      }
     } else if (
       stepType &&
       stepType !== 'user_input' &&
@@ -149,6 +165,19 @@ export function applyAgyStreamLine(
         (typeof stepUpdate.name === 'string' && stepUpdate.name) ||
         stepType;
       callbacks?.onActivity?.(`调用工具：${toolName}`);
+      const key = stepIndex !== undefined ? `tool:${stepIndex}:${toolName}` : `tool:${toolName}`;
+      const emitted = state.emittedStepKeys ?? new Set<string>();
+      state.emittedStepKeys = emitted;
+      if (!emitted.has(key)) {
+        emitted.add(key);
+        const args =
+          stepUpdate.args && typeof stepUpdate.args === 'object'
+            ? (stepUpdate.args as Record<string, unknown>)
+            : stepUpdate.input && typeof stepUpdate.input === 'object'
+              ? (stepUpdate.input as Record<string, unknown>)
+              : stepUpdate;
+        callbacks?.onStep?.(classifyToolStep(toolName, args));
+      }
     }
     return;
   }
@@ -211,6 +240,8 @@ export function applyAgyStreamLine(
     }
   } else if (ev.type === 'tool_use' && typeof ev.name === 'string') {
     callbacks?.onActivity?.(`调用工具：${ev.name}`);
+    const input = ev.input && typeof ev.input === 'object' ? (ev.input as Record<string, unknown>) : undefined;
+    callbacks?.onStep?.(classifyToolStep(ev.name, input));
   }
 }
 
@@ -323,6 +354,7 @@ export function createAntigravityDriver(): CliDriver {
               void sessionSave.catch(stop);
             },
             onActivity: options.onActivity,
+            onStep: options.onStep,
             onDelta: options.onDelta,
           });
           result.completed = streamState.completed;

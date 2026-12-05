@@ -841,4 +841,163 @@ describe('AgentLoop Routing, Sessions & Attachments', () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('correlates processing/clear with runId and flushes deduplicated execution steps before clearing', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-loop-steps-'));
+    try {
+      const agentId = '11111111-1111-4111-8111-111111111111';
+      const projectId = '44444444-4444-4444-8444-444444444444';
+      const cardId = '33333333-3333-4333-8333-333333333333';
+      const now = new Date().toISOString();
+
+      const ev: CardEvent = {
+        id: '55555555-5555-4555-8555-555555555599',
+        serverSeq: '1',
+        projectId,
+        cardId,
+        type: 'comment',
+        actorKind: 'human',
+        actorId: 'local-user',
+        actorName: '我',
+        data: { text: '@Codex 检查步骤上报', targetActorIds: [agentId] },
+        createdAt: now,
+      };
+      const project: Project = {
+        id: projectId,
+        name: '步骤测试项目',
+        description: '',
+        rootPath: tmp,
+        defaultAgentId: agentId,
+        parallelMode: 'isolated_dir',
+        createdAt: now,
+      };
+      const card: CardDetail = {
+        id: cardId,
+        projectId,
+        projectName: project.name,
+        parentId: null,
+        defaultAgentId: null,
+        title: '验证步骤上报',
+        body: '',
+        bodyPreview: '',
+        status: 'doing',
+        priority: 'medium',
+        tags: [],
+        checklist: [],
+        checklistTotal: 0,
+        checklistDone: 0,
+        outputs: [],
+        outputCount: 0,
+        attachments: [],
+        attachmentCount: 0,
+        commentCount: 1,
+        pendingDecisionCount: 0,
+        decisions: [],
+        position: 0,
+        version: 1,
+        participants: [],
+        children: [],
+        events: [ev],
+        revisions: [],
+        createdByKind: 'human',
+        createdById: 'local-user',
+        createdByName: '我',
+        archivedAt: null,
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const callOrder: string[] = [];
+      const processingRunIds: string[] = [];
+      const clearedRunIds: string[] = [];
+      const appendedBatches: Array<{ runId: string; titles: string[] }> = [];
+
+      const driver: CliDriver = {
+        type: 'codex',
+        authMode: 'device_flow',
+        binaryPath: () => '/usr/local/bin/codex',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async opts => {
+          await opts.onSessionStarted('sess-steps-1');
+          opts.onStep?.({ kind: 'slate', title: '调用 slate read（读取卡片）', detail: 'slate read' });
+          // Immediate consecutive duplicate should be deduplicated
+          opts.onStep?.({ kind: 'slate', title: '调用 slate read（读取卡片）', detail: 'slate read' });
+          opts.onStep?.({ kind: 'command', title: '执行命令', detail: 'pnpm test' });
+          return {
+            driver: 'codex',
+            sessionId: 'sess-steps-1',
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+          };
+        },
+      };
+
+      let poll = 0;
+      const loop = new AgentLoop(
+        {
+          events: async () => {
+            poll += 1;
+            return poll === 1
+              ? { events: [ev], nextCursor: '1', hasMore: false }
+              : { events: [], nextCursor: '1', hasMore: false };
+          },
+          card: async () => card,
+          project: async () => project,
+          comment: async () => ev,
+          processing: async (_cid, body) => {
+            callOrder.push('processing');
+            if (body.runId) processingRunIds.push(body.runId);
+            return { ok: true };
+          },
+          appendRunSteps: async (_cid, body) => {
+            callOrder.push('appendRunSteps');
+            appendedBatches.push({ runId: body.runId, titles: body.steps.map(s => s.title) });
+            return { ok: true, runId: body.runId, stepCount: body.steps.length, truncated: false };
+          },
+          processingClear: async (_cid, body) => {
+            callOrder.push('processingClear');
+            if (body?.runId) clearedRunIds.push(body.runId);
+            return { ok: true };
+          },
+        },
+        driver,
+        {
+          agentId,
+          agentName: 'Codex',
+          credentialFile: path.join(tmp, 'cred.json'),
+          cursorFile: path.join(tmp, 'cursor.json'),
+          sessionsFile: path.join(tmp, 'sessions.json'),
+          recordsDir: path.join(tmp, 'records'),
+          cardId,
+          workspacePreparer: async () => ({
+            workDir: tmp,
+            branch: null,
+            binDir: tmp,
+            skillPath: path.join(tmp, 'SKILL.md'),
+            runtimeConfigFile: path.join(tmp, 'runtime.json'),
+          }),
+        },
+      );
+
+      const done = new Promise<void>(resolve => {
+        loop.onIdle = () => resolve();
+      });
+      await loop.init();
+      await loop.tick();
+      await done;
+      await loop.stop();
+
+      expect(processingRunIds).toHaveLength(1);
+      expect(clearedRunIds).toEqual(processingRunIds);
+      expect(appendedBatches).toHaveLength(1);
+      expect(appendedBatches[0]?.runId).toBe(processingRunIds[0]);
+      expect(appendedBatches[0]?.titles).toEqual(['开始执行本轮任务', '调用 slate read（读取卡片）', '执行命令']);
+      expect(callOrder.indexOf('appendRunSteps')).toBeLessThan(callOrder.indexOf('processingClear'));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

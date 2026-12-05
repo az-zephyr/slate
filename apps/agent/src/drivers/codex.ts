@@ -7,6 +7,8 @@ import {
   type AuthCheckResult,
   baseEnv,
   type CliDriver,
+  classifyCommandStep,
+  classifyToolStep,
   type DriverRunOptions,
   type DriverRunResult,
   findExecutable,
@@ -189,6 +191,7 @@ export function createCodexDriver(): CliDriver {
         let closed = false;
         let spawnFailed = false;
         let killTimer: NodeJS.Timeout | undefined;
+        const emittedItemIds = new Set<string>();
 
         const stop = () => {
           if (closed || result.aborted) return;
@@ -225,13 +228,75 @@ export function createCodexDriver(): CliDriver {
             }
             if (type === 'item.started' || type === 'item.updated' || type === 'item.completed') {
               const item = ev.item as Record<string, unknown> | undefined;
+              const itemId = typeof item?.id === 'string' ? item.id : undefined;
               if (item?.type === 'command_execution' && typeof item.command === 'string') {
                 options.onActivity?.(`执行命令：${item.command.slice(0, 80)}`);
+                const key = itemId ? `cmd:${itemId}` : `cmd:${item.command}`;
+                if (!emittedItemIds.has(key)) {
+                  emittedItemIds.add(key);
+                  options.onStep?.(classifyCommandStep(item.command));
+                }
+              } else if (item?.type === 'mcp_tool_call') {
+                const toolName =
+                  (typeof item.tool === 'string' && item.tool) ||
+                  (typeof item.name === 'string' && item.name) ||
+                  'mcp_tool';
+                options.onActivity?.(`调用工具：${toolName.slice(0, 80)}`);
+                const key = itemId ? `tool:${itemId}` : `tool:${toolName}`;
+                if (!emittedItemIds.has(key)) {
+                  emittedItemIds.add(key);
+                  const args =
+                    item.arguments && typeof item.arguments === 'object'
+                      ? (item.arguments as Record<string, unknown>)
+                      : undefined;
+                  options.onStep?.(classifyToolStep(toolName, args));
+                }
+              } else if (item?.type === 'file_change' && type === 'item.completed') {
+                const key = itemId ? `file:${itemId}` : undefined;
+                if (!key || !emittedItemIds.has(key)) {
+                  if (key) emittedItemIds.add(key);
+                  const changes = Array.isArray(item.changes) ? item.changes : [];
+                  const paths = changes
+                    .map(c =>
+                      c && typeof c === 'object' && typeof (c as { path?: unknown }).path === 'string'
+                        ? (c as { path: string }).path
+                        : '',
+                    )
+                    .filter(Boolean)
+                    .slice(0, 4);
+                  options.onStep?.({
+                    kind: 'tool',
+                    title: '修改文件',
+                    ...(paths.length > 0 ? { detail: paths.join(', ').slice(0, 240) } : {}),
+                  });
+                }
+              } else if (item?.type === 'web_search') {
+                const query = typeof item.query === 'string' ? item.query : undefined;
+                const key = itemId ? `web:${itemId}` : `web:${query ?? ''}`;
+                if (!emittedItemIds.has(key)) {
+                  emittedItemIds.add(key);
+                  options.onStep?.({
+                    kind: 'tool',
+                    title: '查阅外部资料',
+                    ...(query ? { detail: query.slice(0, 240) } : {}),
+                  });
+                }
               } else if (item?.type === 'agent_message' && typeof item.text === 'string') {
                 if (item.text.trim()) {
                   streamedText = item.text;
                   result.finalOutput = item.text;
                   options.onDelta?.(item.text);
+                  if (type === 'item.completed') {
+                    const key = itemId ? `msg:${itemId}` : undefined;
+                    if (!key || !emittedItemIds.has(key)) {
+                      if (key) emittedItemIds.add(key);
+                      options.onStep?.({
+                        kind: 'message',
+                        title: '阶段回复',
+                        detail: item.text.replace(/\s+/g, ' ').trim().slice(0, 240),
+                      });
+                    }
+                  }
                 }
                 options.onActivity?.(item.text.replace(/\s+/g, ' ').slice(0, 120));
               }

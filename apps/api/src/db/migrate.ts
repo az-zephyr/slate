@@ -12,6 +12,7 @@ export const migrationNames = [
   '006_comment_attachments',
   '007_participant_last_outcome',
   '008_output_attachments',
+  '009_card_agent_runs',
 ] as const;
 
 export async function migrate(pool: Pool) {

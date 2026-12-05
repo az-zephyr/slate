@@ -11,10 +11,12 @@ import {
   assistantRunKindSchema,
   assistantRunProgressSchema,
   assistantRunStreamSchema,
+  attachmentCloneSchema,
   cardCreateSchema,
   cardDecisionCreateSchema,
   cardDecisionResolveSchema,
   cardOutputInputSchema,
+  cardRunStepsAppendSchema,
   cardStatusChangeSchema,
   cardStatusSchema,
   cardUpdateSchema,
@@ -49,15 +51,20 @@ import {
   streamAssistantRunDelta,
 } from '../domain/assistant.js';
 import {
+  cloneAttachments,
   collectStoragePathsForProject,
   deleteAttachment,
   getAttachmentContent,
+  getAttachmentLocalPath,
+  previewAttachmentText,
+  revealLocalFile,
   unlinkStoragePaths,
   uploadAttachment,
 } from '../domain/attachments.js';
 import {
   addCardOutput,
   addComment,
+  appendCardRunSteps,
   archiveCard,
   changeCardStatus,
   clearProcessing,
@@ -66,6 +73,8 @@ import {
   deleteCard,
   dismissCardDecision,
   getCardDetail,
+  getOutputLocalPath,
+  listCardRuns,
   listCards,
   listEvents,
   previewOutputFile,
@@ -155,6 +164,7 @@ const attachmentUploadQuery = z
   .object({
     projectId: uuid,
     cardId: uuid.optional(),
+    imagesOnly: optionalQueryBoolean,
     filename: z.string().trim().min(1).max(255),
     mimeType: z.string().trim().max(128).optional(),
   })
@@ -170,8 +180,9 @@ export function registerRoutes(
   app: FastifyInstance,
   pool: Pool,
   streams: BoardEventStreams,
-  options: { sandboxRoot: string; uploadsRoot: string },
+  options: { sandboxRoot: string; uploadsRoot: string; revealFile?: (filePath: string) => Promise<void> },
 ) {
+  const revealFile = options.revealFile ?? revealLocalFile;
   // ---- Projects ----
   app.get('/v1/projects', async request => {
     const projectId = request.agent?.projectId ?? null;
@@ -305,6 +316,7 @@ export function registerRoutes(
         {
           projectId: query.projectId,
           cardId: query.cardId,
+          imagesOnly: query.imagesOnly === true,
           filename: query.filename,
           mimeType: query.mimeType ?? mimeFromHeader,
           contentLength: parsedLength,
@@ -315,6 +327,24 @@ export function registerRoutes(
       );
       return reply.code(201).send(attachment);
     });
+  });
+
+  app.post('/v1/attachments/clone', async (request, reply) => {
+    requireHuman(request, '复制附件');
+    const data = attachmentCloneSchema.parse(request.body);
+    const attachments = await cloneAttachments(pool, request.actor, data, options.uploadsRoot);
+    return reply.code(201).send({ attachments });
+  });
+
+  app.get('/v1/attachments/:id/preview', async request => {
+    return previewAttachmentText(pool, request.actor, idParam(request), options.uploadsRoot);
+  });
+
+  app.post('/v1/attachments/:id/reveal', async request => {
+    requireHuman(request, '在访达中显示文件');
+    const localPath = await getAttachmentLocalPath(pool, request.actor, idParam(request), options.uploadsRoot);
+    await revealFile(localPath);
+    return { ok: true as const, localPath };
   });
 
   app.get('/v1/attachments/:id/content', async (request, reply) => {
@@ -412,6 +442,20 @@ export function registerRoutes(
     );
   });
 
+  app.post('/v1/cards/:id/outputs/:outputId/reveal', async request => {
+    requireHuman(request, '在访达中显示产出文件');
+    const localPath = await getOutputLocalPath(
+      pool,
+      request.actor,
+      idParam(request),
+      idParam(request, 'outputId'),
+      options.sandboxRoot,
+      options.uploadsRoot,
+    );
+    await revealFile(localPath);
+    return { ok: true as const, localPath };
+  });
+
   app.post('/v1/cards/:id/archive', async request => {
     requireHuman(request, '归档卡片');
     const body = z
@@ -443,6 +487,20 @@ export function registerRoutes(
     const { actor } = requireAgent(request);
     const data = processingClearSchema.parse(request.body ?? {});
     return clearProcessing(pool, actor, idParam(request), data, streams.publish);
+  });
+
+  app.get('/v1/cards/:id/runs', async request => {
+    const query = z
+      .object({ limit: z.coerce.number().int().min(1).max(50).default(15) })
+      .strict()
+      .parse(request.query);
+    return listCardRuns(pool, request.actor, idParam(request), query.limit);
+  });
+
+  app.post('/v1/cards/:id/runs/steps', async request => {
+    const { actor } = requireAgent(request);
+    const data = cardRunStepsAppendSchema.parse(request.body ?? {});
+    return appendCardRunSteps(pool, actor, idParam(request), data, streams.publish);
   });
 
   // ---- Events & SSE ----

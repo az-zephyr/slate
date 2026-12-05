@@ -1,13 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type {
-  CardAttachment,
-  CardDetail,
-  CardEvent,
-  DriverType,
-  ProcessingClearInput,
-  Project,
+import {
+  CARD_RUN_STEP_BATCH_MAX,
+  type CardAttachment,
+  type CardDetail,
+  type CardEvent,
+  type CardRunStepInput,
+  type DriverType,
+  type ProcessingClearInput,
+  type Project,
 } from '@slate/contracts';
 import type { BoardApi } from './api.js';
 import type { CliDriver } from './drivers/index.js';
@@ -214,7 +217,8 @@ export class AgentLoop {
   private readonly sessions: CardSessions;
 
   constructor(
-    private readonly api: Pick<BoardApi, 'events' | 'card' | 'project' | 'comment' | 'processing' | 'processingClear'>,
+    private readonly api: Pick<BoardApi, 'events' | 'card' | 'project' | 'comment' | 'processing' | 'processingClear'> &
+      Partial<Pick<BoardApi, 'appendRunSteps'>>,
     private readonly driver: CliDriver,
     private readonly options: {
       agentId: string;
@@ -455,6 +459,7 @@ export class AgentLoop {
     for (const j of pendingJobs) j.phase = 'running';
     await this.save();
 
+    const runId = randomUUID();
     let latestActivity = '正在阅读卡片并准备执行…';
     let lastPush = 0;
     const pushActivity = (text: string, force = false) => {
@@ -464,6 +469,7 @@ export class AgentLoop {
       lastPush = now;
       void this.api
         .processing(card.id, {
+          runId,
           eventId: latestJob.event.id,
           activityText: latestActivity,
           workDir: workspace.workDir,
@@ -472,14 +478,61 @@ export class AgentLoop {
         .catch(() => {});
     };
 
+    const pendingSteps: CardRunStepInput[] = [];
+    let lastStepSignature = '';
+    let stepFlushTimer: ReturnType<typeof setTimeout> | undefined;
+    let stepFlushes = Promise.resolve();
+    const flushSteps = () => {
+      if (stepFlushTimer) {
+        clearTimeout(stepFlushTimer);
+        stepFlushTimer = undefined;
+      }
+      if (!this.api.appendRunSteps || pendingSteps.length === 0) return stepFlushes;
+      const chunks: CardRunStepInput[][] = [];
+      while (pendingSteps.length > 0) {
+        chunks.push(pendingSteps.splice(0, CARD_RUN_STEP_BATCH_MAX));
+      }
+      const append = this.api.appendRunSteps.bind(this.api);
+      for (const steps of chunks) {
+        stepFlushes = stepFlushes
+          .catch(() => {})
+          .then(() => append(card.id, { runId, eventId: latestJob.event.id, steps }).then(() => undefined));
+      }
+      return stepFlushes;
+    };
+    const pushStep = (step: CardRunStepInput) => {
+      if (!this.api.appendRunSteps) return;
+      const title = step.title.trim().slice(0, 200);
+      if (!title) return;
+      const detail = step.detail?.trim().slice(0, 400);
+      const sig = `${step.kind}|${title}|${detail ?? ''}`;
+      if (sig === lastStepSignature) return;
+      lastStepSignature = sig;
+      pendingSteps.push({
+        kind: step.kind,
+        title,
+        ...(detail ? { detail } : {}),
+        at: step.at ?? new Date().toISOString(),
+      });
+      if (pendingSteps.length >= 8) {
+        void flushSteps();
+      } else if (!stepFlushTimer) {
+        stepFlushTimer = setTimeout(() => {
+          void flushSteps();
+        }, 500);
+      }
+    };
+
     let timer: ReturnType<typeof setInterval> | undefined;
     let clearPayload: ProcessingClearInput = {
+      runId,
       eventId: latestJob.event.id,
       outcome: 'failed',
       summary: '执行过程发生异常',
     };
     try {
       await this.api.processing(card.id, {
+        runId,
         eventId: latestJob.event.id,
         activityText: latestActivity,
         workDir: workspace.workDir,
@@ -502,6 +555,12 @@ export class AgentLoop {
           `工作目录已变更（${binding.workDir ?? '未记录'} -> ${workspace.workDir}），放弃旧会话并改用完整卡片上下文新建会话`,
         );
       }
+
+      pushStep({
+        kind: 'status',
+        title: reusableBinding ? '续跑卡片会话' : '开始执行本轮任务',
+        detail: workspace.branch ? `${workspace.branch} · ${workspace.workDir}` : workspace.workDir,
+      });
 
       const eventAttachments = resolveEventsAttachments(card, coalescedEvents);
 
@@ -533,12 +592,14 @@ export class AgentLoop {
           skipPermissions: true,
           onSessionStarted,
           onActivity: text => pushActivity(text),
+          onStep: step => pushStep(step),
         });
       };
 
       let result = await runOnce(reusableBinding);
       if (reusableBinding && result.resumeUnavailable && !signal.aborted) {
         this.log('无法恢复旧会话，改用完整卡片上下文新建会话');
+        pushStep({ kind: 'status', title: '旧会话不可恢复，改用完整卡片上下文新建会话' });
         result = await runOnce(undefined);
       }
 
@@ -549,18 +610,23 @@ export class AgentLoop {
       }
 
       if (this.stopped && result.aborted) {
-        clearPayload = { eventId: latestJob.event.id, outcome: 'stopped', summary: '接入进程退出，本轮执行已中断' };
+        clearPayload = {
+          runId,
+          eventId: latestJob.event.id,
+          outcome: 'stopped',
+          summary: '接入进程退出，本轮执行已中断',
+        };
         for (const j of pendingJobs) j.phase = 'done';
         latestJob.phase = 'recover';
         await this.save();
         return 'completed';
       }
       if (result.aborted) {
-        clearPayload = { eventId: latestJob.event.id, outcome: 'stopped', summary: '已停止本轮执行' };
+        clearPayload = { runId, eventId: latestJob.event.id, outcome: 'stopped', summary: '已停止本轮执行' };
         await this.api.comment(card.id, `已停止本轮执行（工作目录保留：${workspace.workDir}）。`, latestJob.event.id);
       } else if (result.authFailure) {
         const msg = (result.authFailure.loginMessage ?? '令牌已过期，请在本机重新登录').slice(0, 280);
-        clearPayload = { eventId: latestJob.event.id, outcome: 'failed', summary: msg };
+        clearPayload = { runId, eventId: latestJob.event.id, outcome: 'failed', summary: msg };
         await this.api.comment(
           card.id,
           `登录状态已失效：${result.authFailure.loginMessage ?? '令牌已过期，请在本机重新登录'}。完成后可再次 @${this.options.agentName} 继续。`,
@@ -568,20 +634,21 @@ export class AgentLoop {
         );
       } else if (result.outerExit !== 0 || !result.completed) {
         const reason = (result.errorMessage ?? `退出码 ${result.outerExit ?? 'signal'}`).slice(0, 280);
-        clearPayload = { eventId: latestJob.event.id, outcome: 'failed', summary: reason };
+        clearPayload = { runId, eventId: latestJob.event.id, outcome: 'failed', summary: reason };
         await this.api.comment(
           card.id,
           `本轮 CLI 执行未正常完成（${result.errorMessage ?? `退出码 ${result.outerExit ?? 'signal'}`}），请检查本机环境后重试。`,
           latestJob.event.id,
         );
       } else {
-        clearPayload = { eventId: latestJob.event.id, outcome: 'completed' };
+        clearPayload = { runId, eventId: latestJob.event.id, outcome: 'completed' };
       }
       for (const j of pendingJobs) j.phase = 'done';
       await this.save();
       return 'completed';
     } finally {
       if (timer) clearInterval(timer);
+      await flushSteps().catch(() => {});
       await this.api.processingClear(card.id, clearPayload).catch(() => {});
     }
   }

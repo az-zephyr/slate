@@ -9,6 +9,7 @@ import type {
   AssistantRunStreamInput,
   CardDetail,
   CardEvent,
+  CardRunStepsAppendInput,
   ClaimedAssistantRunPayload,
   EventPage,
   ProcessingClearInput,
@@ -99,6 +100,16 @@ export class BoardApi {
       method: 'POST',
       body: JSON.stringify(body),
     });
+  }
+
+  appendRunSteps(cardId: string, body: CardRunStepsAppendInput) {
+    return this.request<{ ok: true; runId: string; stepCount: number; truncated: boolean }>(
+      `/cards/${cardId}/runs/steps`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
   }
 
   presence(report: AgentPresenceReport) {

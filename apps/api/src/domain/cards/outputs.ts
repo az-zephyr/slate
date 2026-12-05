@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { open, realpath, stat, unlink } from 'node:fs/promises';
+import { realpath, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { CardAttachment, CardDetail, CardOutput, CardOutputInput, OutputPreview } from '@slate/contracts';
@@ -11,7 +11,10 @@ import {
   bindAttachmentToOutput,
   getOutputAttachmentFile,
   insertManagedOutputAttachment,
+  isTextPreviewable,
+  MAX_TEXT_PREVIEW_BYTES,
   normalizeMimeType,
+  readBoundedUtf8File,
   sanitizeFilename,
   stageManagedOutputText,
 } from '../attachments.js';
@@ -20,53 +23,11 @@ import { getCardDetail } from './queries.js';
 import { appendEvent, assertAgentProjectAccess, readCardRow, touchParticipant } from './shared.js';
 
 const MAX_PREVIEW_BYTES = 64 * 1024;
-const MAX_MANAGED_PREVIEW_BYTES = 256 * 1024;
-
-const PREVIEWABLE_TEXT_EXTS = new Set([
-  '.md',
-  '.markdown',
-  '.txt',
-  '.log',
-  '.json',
-  '.csv',
-  '.yaml',
-  '.yml',
-  '.xml',
-  '.html',
-  '.htm',
-  '.svg',
-  '.ts',
-  '.tsx',
-  '.js',
-  '.mjs',
-  '.cjs',
-  '.jsx',
-  '.css',
-  '.sql',
-  '.sh',
-  '.py',
-  '.go',
-  '.rs',
-  '.toml',
-]);
-
-function isTextPreviewable(mimeType: string, filename: string): boolean {
-  if (mimeType.startsWith('text/')) return true;
-  if (
-    mimeType === 'application/json' ||
-    mimeType === 'application/xml' ||
-    mimeType === 'application/yaml' ||
-    mimeType === 'image/svg+xml'
-  ) {
-    return true;
-  }
-  return PREVIEWABLE_TEXT_EXTS.has(path.extname(filename).toLowerCase());
-}
 
 function defaultMarkdownFilename(label: string): string {
   const clean = sanitizeFilename(label)
     .replace(/[:*?"<>|]/g, '-')
-    .replace(/\s+/g, '-')
+    .replace(/\s+/g, ' ')
     .trim();
   const base = (clean || 'output').slice(0, 80);
   return /\.md$/i.test(base) ? base : `${base}.md`;
@@ -90,27 +51,6 @@ function isPathInsideRoot(root: string, target: string): boolean {
   return target === root || target.startsWith(prefix);
 }
 
-async function readBoundedFile(filePath: string, maxBytes: number): Promise<{ content: string; truncated: boolean }> {
-  const handle = await open(filePath, 'r');
-  try {
-    const buf = Buffer.allocUnsafe(maxBytes + 1);
-    let offset = 0;
-    while (offset < buf.length) {
-      const { bytesRead } = await handle.read(buf, offset, buf.length - offset, offset);
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-    }
-    const truncated = offset > maxBytes;
-    const slice = buf.subarray(0, truncated ? maxBytes : offset);
-    const content = truncated
-      ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(slice, { stream: true })
-      : slice.toString('utf8');
-    return { content, truncated };
-  } finally {
-    await handle.close();
-  }
-}
-
 export async function addCardOutput(
   pool: Pool,
   actor: RequestActor,
@@ -125,26 +65,12 @@ export async function addCardOutput(
 
   let staged: Awaited<ReturnType<typeof stageManagedOutputText>> | undefined;
   if (input.content !== undefined) {
-    const filename = input.filename?.trim() || defaultMarkdownFilename(input.label);
+    const filename = input.filename?.trim() || defaultMarkdownFilename(input.label ?? 'output');
     const mimeType = input.mimeType ?? (/\.md$/i.test(filename) ? 'text/markdown' : undefined);
     staged = await stageManagedOutputText(uploadsRoot, precheck.project_id, filename, mimeType, input.content);
   }
 
-  const storedOutput: CardOutput = {
-    id: outputId,
-    label: input.label,
-    ...(input.path !== undefined ? { path: input.path } : {}),
-    ...(input.branch !== undefined ? { branch: input.branch } : {}),
-    ...(input.summary !== undefined ? { summary: input.summary } : {}),
-    ...(input.url !== undefined ? { url: input.url } : {}),
-    ...(staged ? { attachmentId: staged.id } : input.attachmentId ? { attachmentId: input.attachmentId } : {}),
-    actorKind: actor.kind,
-    actorId: actor.id,
-    actorName: actor.name,
-    ...(actor.kind === 'agent' ? { driver: actor.driver } : {}),
-    createdAt: new Date().toISOString(),
-  };
-
+  let storedOutput!: CardOutput;
   let hydratedAttachment: CardAttachment | undefined;
   try {
     await transaction(pool, async client => {
@@ -171,6 +97,30 @@ export async function addCardOutput(
         );
       }
 
+      const resolvedLabel =
+        input.label?.trim() ||
+        hydratedAttachment?.filename ||
+        staged?.filename ||
+        input.path?.trim() ||
+        input.branch?.trim() ||
+        input.url?.trim() ||
+        '产出文件';
+
+      storedOutput = {
+        id: outputId,
+        label: resolvedLabel,
+        ...(input.path !== undefined ? { path: input.path } : {}),
+        ...(input.branch !== undefined ? { branch: input.branch } : {}),
+        ...(input.summary !== undefined ? { summary: input.summary } : {}),
+        ...(input.url !== undefined ? { url: input.url } : {}),
+        ...(staged ? { attachmentId: staged.id } : input.attachmentId ? { attachmentId: input.attachmentId } : {}),
+        actorKind: actor.kind,
+        actorId: actor.id,
+        actorName: actor.name,
+        ...(actor.kind === 'agent' ? { driver: actor.driver } : {}),
+        createdAt: new Date().toISOString(),
+      };
+
       const outputs = JSON.parse(current.outputs) as CardOutput[];
       outputs.push(storedOutput);
       await client.query(
@@ -194,14 +144,21 @@ export async function addCardOutput(
   return { output: hydratedOutput, card: await getCardDetail(pool, actor, cardId, uploadsRoot) };
 }
 
-export async function previewOutputFile(
+async function resolveOutputTarget(
   pool: Pool,
   actor: RequestActor,
   cardId: string,
   outputId: string,
   sandboxRoot: string,
-  uploadsRoot = config.uploadsDir,
-): Promise<OutputPreview> {
+  uploadsRoot: string,
+): Promise<{
+  output: CardOutput;
+  managed: boolean;
+  displayPath: string;
+  filename: string;
+  mimeType: string;
+  filePath: string;
+}> {
   const row = await readCardRow(pool, cardId);
   assertAgentProjectAccess(actor, row.project_id);
   const outputs = JSON.parse(row.outputs) as CardOutput[];
@@ -211,9 +168,6 @@ export async function previewOutputFile(
   if (output.attachmentId) {
     const file = await getOutputAttachmentFile(pool, cardId, outputId, output.attachmentId, uploadsRoot);
     if (!file) throw new HttpError(404, '托管产出文件不存在或已被移除');
-    if (!isTextPreviewable(file.mimeType, file.filename)) {
-      throw new HttpError(400, '该产出为二进制文件，请直接下载或内联查看');
-    }
     let info: Awaited<ReturnType<typeof stat>>;
     try {
       info = await stat(file.filePath);
@@ -221,15 +175,13 @@ export async function previewOutputFile(
       throw new HttpError(404, '托管产出文件不存在或已被移除');
     }
     if (!info.isFile()) throw new HttpError(400, '目标路径不是普通文件');
-    const { content, truncated } = await readBoundedFile(file.filePath, MAX_MANAGED_PREVIEW_BYTES);
     return {
-      outputId: output.id,
-      label: output.label,
-      path: file.filename,
+      output,
+      managed: true,
+      displayPath: file.filename,
       filename: file.filename,
       mimeType: file.mimeType,
-      content,
-      truncated,
+      filePath: file.filePath,
     };
   }
 
@@ -259,13 +211,57 @@ export async function previewOutputFile(
   }
 
   const inAllowed = allowedRoots.some(root => isPathInsideRoot(root, actualPath));
-  if (!inAllowed) throw new HttpError(403, '仅允许预览项目工作目录或沙箱目录内的产出文件');
+  if (!inAllowed) throw new HttpError(403, '仅允许访问项目工作目录或沙箱目录内的产出文件');
 
   const info = await stat(actualPath);
   if (!info.isFile()) throw new HttpError(400, '目标路径不是普通文件');
 
-  const { content, truncated } = await readBoundedFile(actualPath, MAX_PREVIEW_BYTES);
   const filename = path.basename(output.path);
   const mimeType = normalizeMimeType(undefined, filename);
-  return { outputId: output.id, label: output.label, path: output.path, filename, mimeType, content, truncated };
+  return {
+    output,
+    managed: false,
+    displayPath: output.path,
+    filename,
+    mimeType,
+    filePath: actualPath,
+  };
+}
+
+export async function getOutputLocalPath(
+  pool: Pool,
+  actor: RequestActor,
+  cardId: string,
+  outputId: string,
+  sandboxRoot: string,
+  uploadsRoot = config.uploadsDir,
+): Promise<string> {
+  const target = await resolveOutputTarget(pool, actor, cardId, outputId, sandboxRoot, uploadsRoot);
+  return target.filePath;
+}
+
+export async function previewOutputFile(
+  pool: Pool,
+  actor: RequestActor,
+  cardId: string,
+  outputId: string,
+  sandboxRoot: string,
+  uploadsRoot = config.uploadsDir,
+): Promise<OutputPreview> {
+  const target = await resolveOutputTarget(pool, actor, cardId, outputId, sandboxRoot, uploadsRoot);
+  if (target.managed && !isTextPreviewable(target.mimeType, target.filename)) {
+    throw new HttpError(400, '该产出为二进制文件，请在访达中查看或直接导出');
+  }
+  const maxBytes = target.managed ? MAX_TEXT_PREVIEW_BYTES : MAX_PREVIEW_BYTES;
+  const { content, truncated } = await readBoundedUtf8File(target.filePath, maxBytes);
+  return {
+    outputId: target.output.id,
+    label: target.output.label,
+    path: target.displayPath,
+    filename: target.filename,
+    mimeType: target.mimeType,
+    localPath: target.filePath,
+    content,
+    truncated,
+  };
 }

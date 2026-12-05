@@ -1,5 +1,5 @@
-import { CARD_MAX_ATTACHMENTS, type CardAttachment } from '@slate/contracts';
-import { FileText, Loader2, Paperclip, X } from 'lucide-react';
+import { CARD_MAX_ATTACHMENTS, type CardAttachment, IMAGE_ATTACHMENT_ACCEPT } from '@slate/contracts';
+import { FileText, ImagePlus, Loader2, X } from 'lucide-react';
 import { type DragEvent, forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react';
 import { deleteAttachment, uploadAttachment } from './api';
 import { formatFileSize, normalizeUploadFilename, validateAttachmentFiles } from './attachments-utils';
@@ -64,7 +64,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
           });
           onChange(prev => [...prev, uploaded]);
         } catch (err) {
-          uploadErrors.push(`${item.filename}：${err instanceof Error ? err.message : '上传失败'}`);
+          uploadErrors.push(`${item.filename}：${err instanceof Error ? err.message : '添加失败'}`);
         } finally {
           setUploading(prev => prev.filter(u => u.tempId !== item.tempId));
         }
@@ -112,20 +112,21 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
   return (
     <div className="field attachment-picker-field">
       <div className="attachment-picker-head">
-        <span>输入附件{totalCount > 0 ? ` (${totalCount}/${maxCount})` : '（可选）'}</span>
+        <span>参考图{totalCount > 0 ? ` (${totalCount}/${maxCount})` : '（可选）'}</span>
         <button
           type="button"
           className="btn ghost xs"
           disabled={disabled || !projectId || atLimit}
           onClick={() => fileInputRef.current?.click()}
         >
-          <Paperclip size={12} /> 添加图片或文件
+          <ImagePlus size={12} /> 添加图片
         </button>
       </div>
 
       <input
         ref={fileInputRef}
         type="file"
+        accept={IMAGE_ATTACHMENT_ACCEPT}
         multiple
         hidden
         onChange={e => {
@@ -156,8 +157,8 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
             disabled={disabled || !projectId}
             onClick={() => fileInputRef.current?.click()}
           >
-            <Paperclip size={13} />
-            <span>点击、拖拽或 ⌘V 粘贴上传（≤ 20MB）</span>
+            <ImagePlus size={13} />
+            <span>点击、拖拽或 ⌘V 粘贴截图（PNG / JPG / WebP / GIF，≤ 20MB）</span>
           </button>
         ) : (
           <div className="attachment-chips">
@@ -183,7 +184,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
                   <button
                     type="button"
                     className="icon-btn xs attachment-chip-remove"
-                    aria-label={`移除附件 ${att.filename}`}
+                    aria-label={`移除图片 ${att.filename}`}
                     disabled={disabled || removing}
                     onClick={() => void handleRemove(att)}
                   >
@@ -199,7 +200,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
                 </span>
                 <div className="attachment-chip-meta">
                   <span className="attachment-chip-name">{item.filename}</span>
-                  <small className="muted xs">上传中…</small>
+                  <small className="muted xs">添加中…</small>
                 </div>
               </div>
             ))}

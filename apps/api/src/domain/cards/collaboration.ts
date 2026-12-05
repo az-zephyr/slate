@@ -14,6 +14,7 @@ import { type Pool, transaction } from '../../db/pool.js';
 import { HttpError } from '../../http/errors.js';
 import { bindAttachmentsToComment, fetchAttachmentsByEventIds, validateCommentAttachments } from '../attachments.js';
 import { notifyAfterCommit, type PublishNotification } from '../notifications.js';
+import { finalizeCardRun, upsertCardRunStart } from './runs.js';
 import {
   appendEvent,
   assertAgentProjectAccess,
@@ -217,6 +218,21 @@ export async function reportProcessing(
          updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
       [cardId, actor.id, input.activityText, input.workDir ?? null, input.branch ?? null, input.eventId ?? null],
     );
+    if (input.runId) {
+      await upsertCardRunStart(
+        client,
+        {
+          runId: input.runId,
+          projectId: current.project_id,
+          cardId,
+          actor,
+          eventId: input.eventId,
+          workDir: input.workDir,
+          branch: input.branch,
+        },
+        publish,
+      );
+    }
     notifyAfterCommit(client, publish, {
       type: 'board_updated',
       projectId: current.project_id,
@@ -299,6 +315,18 @@ export async function clearProcessing(
         [cardId, actor.id],
       );
     }
+    await finalizeCardRun(
+      client,
+      {
+        cardId,
+        actor,
+        runId: input?.runId,
+        eventId: resolvedEventId,
+        outcome: resolvedOutcome,
+        summary: resolvedSummary,
+      },
+      publish,
+    );
     notifyAfterCommit(client, publish, {
       type: 'board_updated',
       projectId: current.project_id,

@@ -8,6 +8,7 @@ import {
   type AuthCheckResult,
   baseEnv,
   type CliDriver,
+  classifyToolStep,
   type DriverRunOptions,
   type DriverRunResult,
   detectAuthFailure,
@@ -198,6 +199,7 @@ export function createClaudeCodeDriver(): CliDriver {
         let closed = false;
         let spawnFailed = false;
         let killTimer: NodeJS.Timeout | undefined;
+        const emittedToolIds = new Set<string>();
 
         const stop = () => {
           if (closed || result.aborted) return;
@@ -250,7 +252,15 @@ export function createClaudeCodeDriver(): CliDriver {
             }
             if (ev.type === 'assistant') {
               const msg = ev.message as
-                | { content?: Array<{ type?: string; text?: string; name?: string }> }
+                | {
+                    content?: Array<{
+                      id?: string;
+                      type?: string;
+                      text?: string;
+                      name?: string;
+                      input?: Record<string, unknown>;
+                    }>;
+                  }
                 | undefined;
               const texts = msg?.content
                 ?.filter(c => c.type === 'text' && typeof c.text === 'string')
@@ -261,6 +271,17 @@ export function createClaudeCodeDriver(): CliDriver {
                 streamedText = texts;
                 result.finalOutput = texts;
                 options.onDelta?.(texts);
+                options.onStep?.({
+                  kind: 'message',
+                  title: '阶段回复',
+                  detail: texts.replace(/\s+/g, ' ').slice(0, 240),
+                });
+              }
+              for (const block of msg?.content ?? []) {
+                if (block.type !== 'tool_use' || !block.name) continue;
+                if (block.id && emittedToolIds.has(block.id)) continue;
+                if (block.id) emittedToolIds.add(block.id);
+                options.onStep?.(classifyToolStep(block.name, block.input));
               }
               const first = msg?.content?.find(c => c.type === 'text' || c.type === 'tool_use');
               if (first?.type === 'tool_use' && first.name) options.onActivity?.(`调用工具：${first.name}`);

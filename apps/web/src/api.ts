@@ -1,4 +1,10 @@
-import type { AssistantStreamDelta, CardAttachment } from '@slate/contracts';
+import type {
+  AssistantStreamDelta,
+  AttachmentPreview,
+  CardAgentRun,
+  CardAttachment,
+  CardRunStepStreamEvent,
+} from '@slate/contracts';
 
 export class ApiError extends Error {
   constructor(
@@ -28,6 +34,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export async function uploadAttachment(options: {
   projectId: string;
   cardId?: string;
+  imagesOnly?: boolean;
   file: File;
   filename?: string;
 }): Promise<CardAttachment> {
@@ -36,6 +43,7 @@ export async function uploadAttachment(options: {
     filename: options.filename ?? options.file.name ?? 'attachment',
   });
   if (options.cardId) qs.set('cardId', options.cardId);
+  if (options.imagesOnly ?? true) qs.set('imagesOnly', '1');
   if (options.file.type) qs.set('mimeType', options.file.type);
 
   const response = await fetch(`/v1/attachments?${qs.toString()}`, {
@@ -47,18 +55,52 @@ export async function uploadAttachment(options: {
   });
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
-    throw new ApiError(response.status, String(payload.message ?? `上传失败 (${response.status})`), payload);
+    throw new ApiError(response.status, String(payload.message ?? `添加图片失败 (${response.status})`), payload);
   }
   return payload as unknown as CardAttachment;
+}
+
+export async function cloneAttachments(projectId: string, attachmentIds: string[]): Promise<CardAttachment[]> {
+  const res = await api<{ attachments: CardAttachment[] }>('/attachments/clone', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, attachmentIds }),
+  });
+  return res.attachments;
+}
+
+export function previewAttachment(attachmentId: string): Promise<AttachmentPreview> {
+  return api<AttachmentPreview>(`/attachments/${attachmentId}/preview`);
+}
+
+export function revealAttachment(attachmentId: string): Promise<{ ok: true; localPath: string }> {
+  return api<{ ok: true; localPath: string }>(`/attachments/${attachmentId}/reveal`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function revealCardOutput(cardId: string, outputId: string): Promise<{ ok: true; localPath: string }> {
+  return api<{ ok: true; localPath: string }>(`/cards/${cardId}/outputs/${outputId}/reveal`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
 }
 
 export function deleteAttachment(attachmentId: string): Promise<{ ok: true }> {
   return api<{ ok: true }>(`/attachments/${attachmentId}`, { method: 'DELETE' });
 }
 
+export function listCardRuns(cardId: string, limit = 15, signal?: AbortSignal): Promise<{ runs: CardAgentRun[] }> {
+  return api<{ runs: CardAgentRun[] }>(`/cards/${cardId}/runs?limit=${limit}`, { signal });
+}
+
 export function subscribeBoardStream(
   onUpdate: () => void,
-  options?: { projectId?: string; onAssistantDelta?: (delta: AssistantStreamDelta) => void },
+  options?: {
+    projectId?: string;
+    onAssistantDelta?: (delta: AssistantStreamDelta) => void;
+    onCardRunStep?: (event: CardRunStepStreamEvent) => void;
+  },
 ) {
   const qs = options?.projectId ? `?projectId=${encodeURIComponent(options.projectId)}` : '';
   const es = new EventSource(`/v1/events/stream${qs}`);
@@ -76,6 +118,16 @@ export function subscribeBoardStream(
         onDelta(JSON.parse((event as MessageEvent<string>).data) as AssistantStreamDelta);
       } catch {
         // Ignore malformed delta payload
+      }
+    });
+  }
+  if (options?.onCardRunStep) {
+    const onStep = options.onCardRunStep;
+    es.addEventListener('card_run_step', event => {
+      try {
+        onStep(JSON.parse((event as MessageEvent<string>).data) as CardRunStepStreamEvent);
+      } catch {
+        // Ignore malformed run step payload
       }
     });
   }

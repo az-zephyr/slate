@@ -1,28 +1,58 @@
-import type { OutputPreview } from '@slate/contracts';
-import { Check, Code2, Copy, Download, Eye, FileText, X } from 'lucide-react';
+import { Check, Code2, Copy, Download, Eye, FileText, FolderOpen, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MarkdownContent } from '../MarkdownContent';
 
-function isMarkdownPreview(preview: OutputPreview): boolean {
+export interface PreviewDocument {
+  label: string;
+  path: string;
+  filename?: string;
+  mimeType?: string;
+  localPath?: string;
+  content: string;
+  truncated: boolean;
+}
+
+function isMarkdownPreview(preview: PreviewDocument): boolean {
   if (preview.mimeType === 'text/markdown') return true;
   return /\.(md|markdown)$/i.test(preview.filename ?? preview.path);
 }
 
 interface OutputPreviewModalProps {
-  preview: OutputPreview;
-  downloadUrl?: string;
-  downloadName?: string;
+  preview: PreviewDocument;
+  localPath?: string;
+  onReveal?: () => Promise<void>;
+  exportUrl?: string;
+  exportName?: string;
   onClose: () => void;
 }
 
-export function OutputPreviewModal({ preview, downloadUrl, downloadName, onClose }: OutputPreviewModalProps) {
+export function OutputPreviewModal({
+  preview,
+  localPath,
+  onReveal,
+  exportUrl,
+  exportName,
+  onClose,
+}: OutputPreviewModalProps) {
   const isMarkdown = isMarkdownPreview(preview);
   const [raw, setRaw] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
+  const [revealing, setRevealing] = useState(false);
+  const [revealError, setRevealError] = useState('');
   const copyTimerRef = useRef<number | undefined>(undefined);
+  const pathTimerRef = useRef<number | undefined>(undefined);
 
-  useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(copyTimerRef.current);
+      window.clearTimeout(pathTimerRef.current);
+    },
+    [],
+  );
+
+  const effectiveLocalPath = localPath ?? preview.localPath;
 
   async function copyContent() {
     try {
@@ -35,7 +65,35 @@ export function OutputPreviewModal({ preview, downloadUrl, downloadName, onClose
     }
   }
 
+  async function copyLocalPath() {
+    if (!effectiveLocalPath) return;
+    try {
+      await navigator.clipboard.writeText(effectiveLocalPath);
+      setCopiedPath(true);
+      window.clearTimeout(pathTimerRef.current);
+      pathTimerRef.current = window.setTimeout(() => setCopiedPath(false), 1800);
+    } catch {
+      /* ignore clipboard failure */
+    }
+  }
+
+  async function handleReveal() {
+    if (!onReveal || revealing) return;
+    setRevealing(true);
+    setRevealError('');
+    try {
+      await onReveal();
+    } catch (err) {
+      setRevealError(err instanceof Error ? err.message : '无法在访达中显示该文件');
+    } finally {
+      setRevealing(false);
+    }
+  }
+
   const displayName = preview.filename ?? preview.path;
+  const title = displayName || preview.label;
+  const showLegacyLabel = Boolean(preview.label && preview.label !== title);
+  const showSub = showLegacyLabel || preview.truncated || Boolean(effectiveLocalPath);
   const showRenderedMarkdown = isMarkdown && !raw;
 
   return createPortal(
@@ -44,7 +102,7 @@ export function OutputPreviewModal({ preview, downloadUrl, downloadName, onClose
         className="output-preview-modal"
         role="dialog"
         aria-modal="true"
-        aria-label={`预览 ${preview.label}`}
+        aria-label={`预览 ${title}`}
         onClick={e => e.stopPropagation()}
       >
         <header className="output-preview-head">
@@ -53,13 +111,35 @@ export function OutputPreviewModal({ preview, downloadUrl, downloadName, onClose
               <FileText size={16} />
             </span>
             <div className="output-preview-heading">
-              <h3>{preview.label}</h3>
-              <div className="output-preview-sub">
-                <span className="output-preview-path" title={displayName}>
-                  {displayName}
-                </span>
-                {preview.truncated && <span className="output-preview-badge">内容过长已截断</span>}
-              </div>
+              <h3 title={title}>{title}</h3>
+              {showSub && (
+                <div className="output-preview-sub">
+                  {showLegacyLabel && (
+                    <span className="output-preview-path" title={preview.label}>
+                      {preview.label}
+                    </span>
+                  )}
+                  {effectiveLocalPath && (
+                    <button
+                      type="button"
+                      className="output-preview-path-btn"
+                      title={`点击复制本机路径：${effectiveLocalPath}`}
+                      onClick={() => void copyLocalPath()}
+                    >
+                      {copiedPath ? (
+                        <>
+                          <Check size={11} /> 已复制路径
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={11} /> 复制路径
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {preview.truncated && <span className="output-preview-badge">内容过长已截断</span>}
+                </div>
+              )}
             </div>
           </div>
 
@@ -95,9 +175,20 @@ export function OutputPreviewModal({ preview, downloadUrl, downloadName, onClose
                 </>
               )}
             </button>
-            {downloadUrl && (
-              <a href={downloadUrl} download={downloadName ?? displayName} className="btn ghost xs">
-                <Download size={12} /> 下载
+            {onReveal && (
+              <button
+                type="button"
+                className="btn ghost xs"
+                disabled={revealing}
+                onClick={() => void handleReveal()}
+                title={effectiveLocalPath ? `在访达中显示：${effectiveLocalPath}` : '在访达中显示'}
+              >
+                <FolderOpen size={12} /> {revealing ? '打开中…' : '在访达中显示'}
+              </button>
+            )}
+            {exportUrl && (
+              <a href={exportUrl} download={exportName ?? displayName} className="btn ghost xs">
+                <Download size={12} /> 导出
               </a>
             )}
             <button
@@ -111,6 +202,12 @@ export function OutputPreviewModal({ preview, downloadUrl, downloadName, onClose
             </button>
           </div>
         </header>
+
+        {revealError && (
+          <div className="banner danger output-preview-error" role="alert">
+            {revealError}
+          </div>
+        )}
 
         <div className={`output-preview-body${showRenderedMarkdown ? ' is-markdown' : ' is-code'}`}>
           {showRenderedMarkdown ? (

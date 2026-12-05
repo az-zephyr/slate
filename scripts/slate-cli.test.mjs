@@ -709,20 +709,51 @@ test('slate upload sends binary file attachments and comment supports attachment
     summary: '只读盘点产出',
   });
 
-  // 6. output accepts inline content JSON from stdin
+  // 6. output accepts inline content JSON from stdin with filename only (no label)
   const stdoutOutContent = createBufferWriter();
   const outContentCode = await main(
     fixture.configFile,
     ['output'],
-    Readable.from([JSON.stringify({ label: '方案文档', filename: 'plan.md', content: '# Plan\n- Step 1' })]),
+    Readable.from([JSON.stringify({ filename: '方案文档.md', content: '# Plan\n- Step 1' })]),
     stdoutOutContent,
     createBufferWriter(),
     fetcher,
   );
   assert.equal(outContentCode, 0);
   assert.deepEqual(JSON.parse(requests[5].init.body), {
-    label: '方案文档',
-    filename: 'plan.md',
+    filename: '方案文档.md',
     content: '# Plan\n- Step 1',
   });
+
+  // 7. output --file without --label omits label so server unifies it with filename
+  const stdoutOutFileNoLabel = createBufferWriter();
+  const outFileNoLabelCode = await main(
+    fixture.configFile,
+    ['output', '--file', reportFile, '--filename', '架构概览.md', '--summary', '统一命名'],
+    Object.assign(Readable.from([]), { isTTY: true }),
+    stdoutOutFileNoLabel,
+    createBufferWriter(),
+    fetcher,
+  );
+  assert.equal(outFileNoLabelCode, 0);
+  assert.match(requests[6].url, /\/attachments\?projectId=proj-1&filename=%E6%9E%B6%E6%9E%84%E6%A6%82%E8%A7%88\.md$/);
+  assert.deepEqual(JSON.parse(requests[7].init.body), {
+    attachmentId: 'att-1',
+    summary: '统一命名',
+  });
+
+  // 8. output rejects payload lacking filename/label/attachmentId/path/branch/url
+  const stderrOutEmpty = createBufferWriter();
+  assert.equal(
+    await main(
+      fixture.configFile,
+      ['output'],
+      Readable.from([JSON.stringify({ summary: '只有摘要' })]),
+      createBufferWriter(),
+      stderrOutEmpty,
+      fetcher,
+    ),
+    1,
+  );
+  assert.match(stderrOutEmpty.output(), /filename\/label/);
 });

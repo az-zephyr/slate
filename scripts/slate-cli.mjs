@@ -72,18 +72,18 @@ const COMMAND_HELP = {
   ].join('\n'),
   output: [
     "用法：slate output [cardId] <<'JSON' ... JSON",
-    '      slate output [cardId] --file <filePath> [--label <名称>] [--summary <摘要>] [--filename <name>] [--mime <mime>] [--branch <branch>] [--url <url>]',
+    '      slate output [cardId] --file <filePath> [--filename <名称>] [--summary <摘要>] [--mime <mime>] [--branch <branch>] [--url <url>]',
     '说明：挂载交付产出。支持三种方式：',
-    '  1) 托管文档报告：JSON 传入 label + content（长篇调研/方案 Markdown，上限 200K 字符，可选 filename/mimeType），自动托管落盘、不修改业务仓库；',
-    '  2) 托管文件/图片：直接传 --file <本地文件>（上限 20MB，自动上传并挂载到产出区，支持图片预览与下载），或先 slate upload 后传 attachmentId；',
-    '  3) 仓库路径/分支/外链：JSON 传入 label + path/branch/url/summary。',
-    '字段：label(必填), content?, filename?, mimeType?, attachmentId?, path?, branch?, summary?, url?',
+    '  1) 托管文档报告：JSON 传入 filename + content（长篇调研/方案 Markdown，上限 200K 字符，可选 mimeType），文件名直接作为展示名、自动托管落盘不修改原目录；',
+    '  2) 托管文件/图片：直接传 --file <本地文件>（上限 20MB，可用 --filename 指定可读展示文件名，自动上传并挂载到产出区），或先 slate upload 后传 attachmentId；',
+    '  3) 目录路径/分支/外链：JSON 传入 path/branch/url（可选 label/summary）。',
+    '字段：filename?, content?, mimeType?, attachmentId?, path?, branch?, url?, label?(仅纯外链/分支时按需提供), summary?',
     "示例：slate output <<'JSON'",
-    '{"label":"项目全景架构盘点","filename":"architecture-overview.md","summary":"完成只读架构盘点并标记 P0 风险","content":"# 项目全景架构\\n..."}',
+    '{"filename":"项目全景架构盘点.md","summary":"完成只读架构盘点并标记 P0 风险","content":"# 项目全景架构\\n..."}',
     'JSON',
-    '      slate output --file ./architecture.png --label "系统架构图" --summary "模块依赖关系"',
+    '      slate output --file ./architecture.png --filename "系统架构图.png" --summary "模块依赖关系"',
     "      slate output <<'JSON'",
-    '{"label":"接口实现","path":"apps/api/src/domain/cards.ts","branch":"slate/a1b2/codex","summary":"新增乐观锁与局部清单更新"}',
+    '{"path":"apps/api/src/domain/cards.ts","branch":"slate/a1b2/codex","summary":"新增乐观锁与局部清单更新"}',
     'JSON',
   ].join('\n'),
   ask: [
@@ -96,9 +96,9 @@ const COMMAND_HELP = {
   ].join('\n'),
   upload: [
     '用法：slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mimeType>]',
-    '说明：上传本机图片或文件（上限 20MB）。默认上传为未绑定附件，返回的 id 可直接用于 slate comment / slate create 的 attachmentIds；加 --bind-card 则直接挂到卡片输入附件区。',
+    '说明：托管本机图片或文件（上限 20MB）。卡片参考图与评论附图仅支持 PNG/JPG/WebP/GIF 图片（加 --bind-card 直接挂到卡片参考图区，默认返回未绑定 id 供 slate comment / slate create 的 attachmentIds 使用）；交付 Markdown 报告或非图文件请优先使用 slate output --file <路径>。',
     '示例：slate upload ./screenshot.png',
-    '      slate upload ./report.md --bind-card',
+    '      slate upload ./design.png --bind-card',
   ].join('\n'),
 };
 
@@ -130,7 +130,7 @@ export function formatUsage(readOnly = false) {
     '  comment 发表评论或附图说明',
     '  output  挂载交付产出（托管 Markdown 报告 content、--file 上传文件/截图、或仓库路径/分支）',
     '  ask     发起结构化人工决策并挂起等待确认',
-    '  upload  上传本机图片/文件附件（用于评论附图或挂载到卡片）',
+    '  upload  托管本机图片/文件（评论附图或卡片参考图仅支持图片；文档交付请用 output）',
     '运行 slate <子命令> --help 查看具体参数与 JSON 示例。',
   ].join('\n');
 }
@@ -555,13 +555,11 @@ export function createSlateCommand(request, defaults) {
           mimeType: parsed.mimeType,
         });
         const baseInput = inputObj && typeof inputObj === 'object' && !Array.isArray(inputObj) ? inputObj : {};
-        const label =
-          parsed.label?.trim() ||
-          (typeof baseInput.label === 'string' && baseInput.label.trim()) ||
-          path.basename(parsed.filePath);
+        const explicitLabel =
+          parsed.label?.trim() || (typeof baseInput.label === 'string' && baseInput.label.trim()) || '';
         const body = {
           ...baseInput,
-          label,
+          ...(explicitLabel ? { label: explicitLabel } : {}),
           attachmentId: uploaded.id,
           ...(parsed.summary ? { summary: parsed.summary } : {}),
           ...(parsed.branch ? { branch: parsed.branch } : {}),
@@ -570,9 +568,16 @@ export function createSlateCommand(request, defaults) {
         return request(`/cards/${parsed.cardId}/outputs`, { method: 'POST', body });
       }
 
-      if (!inputObj || typeof inputObj.label !== 'string' || !inputObj.label.trim()) {
+      const hasOutputIdentity =
+        inputObj &&
+        typeof inputObj === 'object' &&
+        !Array.isArray(inputObj) &&
+        ['filename', 'label', 'attachmentId', 'path', 'branch', 'url'].some(
+          key => typeof inputObj[key] === 'string' && inputObj[key].trim().length > 0,
+        );
+      if (!hasOutputIdentity) {
         throw new Error(
-          'output 需要从 stdin 传入 {"label":"...", "content?":"...", "attachmentId?":"...", "path?":"...", "branch?":"...", "summary?":"...", "url?":"..."} 或使用 --file <本地文件>',
+          'output 需要从 stdin 传入含 filename/label/attachmentId/path/branch/url 之一的 JSON，或使用 --file <本地文件>',
         );
       }
       return request(`/cards/${parsed.cardId}/outputs`, { method: 'POST', body: inputObj });

@@ -13,7 +13,7 @@ import {
 import { AlertTriangle, CheckSquare, Plus, SquareTerminal, Trash2, X } from 'lucide-react';
 import { type ClipboardEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AttachmentPicker, type AttachmentPickerHandle } from './AttachmentPicker';
-import { api, uploadAttachment } from './api';
+import { api, cloneAttachments } from './api';
 import { extractClipboardFiles } from './attachments-utils';
 import { Select } from './Select';
 
@@ -255,16 +255,11 @@ export function CreateCardModal({
   }
 
   async function cloneAttachmentsForProject(projectId: string, source: CardAttachment[]): Promise<string[]> {
-    const clonedIds: string[] = [];
-    for (const att of source) {
-      const res = await fetch(att.url);
-      if (!res.ok) continue;
-      const blob = await res.blob();
-      const file = new File([blob], att.filename, { type: att.mimeType || blob.type || 'application/octet-stream' });
-      const uploaded = await uploadAttachment({ projectId, file, filename: att.filename });
-      clonedIds.push(uploaded.id);
-    }
-    return clonedIds;
+    const cloned = await cloneAttachments(
+      projectId,
+      source.map(att => att.id),
+    );
+    return cloned.map(att => att.id);
   }
 
   async function commitDrafts() {

@@ -10,7 +10,7 @@
 - `apps/web`（`@slate/web`）：四列拖拽看板、AI 建卡与手动建卡弹窗、停靠式项目助手面板、单栏活文档 + Issue 评论区与待确认决策抽屉、独立只读审计弹窗与本机 Agent 管理面板。
 - `scripts/slate-cli.mjs` & `skills/slate-card/SKILL.md`：供本地 CLI 调用的统一 `slate` 工具与协作说明。
 
-## 数据模型（`001`–`006` 迁移）
+## 数据模型（`001`–`009` 迁移）
 
 | 表 | 职责 |
 | --- | --- |
@@ -23,7 +23,8 @@
 | `event_counter / card_events` | 全局单调 `server_seq` 事件流，持久化服务端解析出的 `mentions`、`targetActorIds` 与 `routingReason` |
 | `project_assistant_runs` | 项目级 AI 助手对话与 AI 建卡草稿任务（`002_project_assistant.sql`），记录 `thread_id`、`session_id` 复用、输入附件 `attachment_ids`（`005_card_attachments.sql`）、结构化草稿/提案及已应用的动作 ID |
 | `card_decisions` | Agent 执行卡片遇阻时通过 `slate ask` 发起的结构化待确认决策（`003_card_decisions.sql`），支持选项列表与人一键拍板/忽略 |
-| `card_attachments` | 统一管理落盘在 `.local/uploads/` 的文件（`005_card_attachments.sql`、`006_comment_attachments.sql`、`008_output_attachments.sql`）：按 `event_id` 与 `output_id` 严格区分卡片输入资料、评论内附图与托管产出文档/文件（Markdown 报告、截图、制品），支持预览/下载与删卡自动清理，服务启动自动清理超过 24 小时未绑定的孤儿附件 |
+| `card_attachments` | 统一管理落盘在 `.local/uploads/` 的本机托管文件（`005_card_attachments.sql`、`006_comment_attachments.sql`、`008_output_attachments.sql`）：卡片参考图与评论附图收敛为仅图片（PNG/JPG/WebP/GIF），支持服务端 `copyFile` 克隆（`POST /v1/attachments/clone`）；托管产出文档/文件支持 Markdown/任意文件；统一提供页内文本预览（`GET /v1/attachments/:id/preview`）、本机访达定位（`POST /v1/attachments/:id/reveal`）、托管产出导出与删卡自动清理，服务启动自动清理超过 24 小时未绑定的孤儿附件 |
+| `card_agent_runs` | 卡片级 Agent 执行轮次与结构化步骤轨迹（`009_card_agent_runs.sql`）：记录每轮 `runId` 的状态（`running/completed/no_write/failed/stopped`）、工作目录/分支、摘要与最近 80 条结构化步骤（`slate / command / tool / message / status`），驱动 SSE `card_run_step` 实时推送与卡片抽屉历史回放 |
 
 ## 核心协同规则
 
@@ -33,4 +34,4 @@
 4. **结构化人机拍板（`slate ask`）**：Agent 遇到需要人工拍板的分支时可创建 `card_decisions` 待确认项（响应返回自愈 `hint`，提示已自动写评论并挂起、免重复评论），看板与状态栏高亮聚合待确认数；人在卡片抽屉一键选择或回复后，自动写入评论并定向唤醒提问 Agent 继续推进。
 5. **项目助手与 AI 建卡（硬只读沙箱）**：通过 `project_assistant_runs` 复用本机 CLI 能力整理建卡草稿或提出看板整理提案（新建/更新/归档卡片）。驱动层对项目助手统一开启 `readOnly: true`（Codex 使用 `--sandbox read-only`、Claude Code 使用 `--permission-mode dontAsk` + 只读工具白名单与写工具黑名单、Antigravity 使用 `--mode plan --sandbox`），并仅注入只读模式 `slate` CLI（仅开放 `list / read / events / agents`，硬拦截所有写命令）；所有看板写入动作必须经由人确认 `proposals` 后才会应用。
 6. **真并行隔离**：接入程序在真实 Git 仓库下默认按 `(cardId, agentId)` 自动创建独立 `git worktree` 与分支（`slate/<cardShort>/<driver>-<actorShort>`，目录 `.slate-worktrees/`），普通目录按 `.slate-actors/` 隔离；运行时配置与 `slate` 启动脚本位于 `.local/`，不污染用户仓库。
-7. **输入附件与多模态感知**：上传的截图、设计稿、日志或文档落盘到 `.local/uploads/<projectId>/<yyyy-mm>/<uuid><ext>`，经 `GET /v1/attachments/:id/content` 强制 `X-Content-Type-Options: nosniff`（仅 `png/jpeg/webp/gif` 允许 `inline` 预览，`.svg/.html` 等一律强制 `attachment` 下载）。卡片执行、评论附图 `@Agent` 与 AI 建卡均在 Prompt 中注入附件元信息与本机绝对路径，Codex 额外通过 `-i <imagePath>` 直接传图（续跑会话优先传本次评论附图），AI 建卡沙箱自动做只读副本暂存而不污染用户仓库。
+7. **参考图与本机托管文件**：建卡、卡片参考图与评论附图收敛为仅接受栅格图片（`png/jpeg/webp/gif`），普通文档与代码直接引用仓库路径；历史非图文本附件与 Agent 托管产出均支持页内预览（`GET /v1/attachments/:id/preview` / `GET /v1/cards/:id/outputs/:outputId/preview`），前端以「在访达中显示」（`POST /v1/attachments/:id/reveal` 与 `POST /v1/cards/:id/outputs/:outputId/reveal`）和「复制路径」替代通用下载，仅 Agent 托管产出保留「导出」（`GET /v1/attachments/:id/content?download=1`，强制 `X-Content-Type-Options: nosniff` 与沙箱 CSP）；AI 一次拆多卡复用参考图时由 `POST /v1/attachments/clone` 在本机直接 `copyFile` 克隆。卡片执行、评论附图 `@Agent` 与 AI 建卡均在 Prompt 中注入附件元信息与本机绝对路径，Codex 额外通过 `-i <imagePath>` 直接传图（续跑会话优先传本次评论附图），AI 建卡沙箱自动做只读副本暂存而不污染用户仓库。

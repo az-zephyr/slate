@@ -1,6 +1,6 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
-import type { AuthMode, DriverType, LoginState } from '@slate/contracts';
+import type { AuthMode, CardRunStepInput, DriverType, LoginState } from '@slate/contracts';
 
 export interface AuthCheckResult {
   loginState: LoginState;
@@ -20,6 +20,7 @@ export interface DriverRunOptions {
   readOnly?: boolean;
   onSessionStarted: (sessionId: string) => Promise<void>;
   onActivity?: (text: string) => void;
+  onStep?: (step: CardRunStepInput) => void;
   onDelta?: (text: string) => void;
 }
 
@@ -99,3 +100,118 @@ export function baseEnv(binDir: string, extraKeys: string[] = []): NodeJS.Proces
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: strip ANSI escape sequences from CLI output
 export const stripAnsi = (text: string) => text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
+
+const SLATE_SUBCOMMAND_LABELS: Record<string, string> = {
+  read: '读取卡片',
+  show: '读取卡片',
+  list: '检索卡片列表',
+  events: '拉取卡片事件',
+  agents: '查看项目协作者',
+  create: '新建或拆分子卡',
+  update: '更新卡片内容',
+  status: '切换卡片状态',
+  comment: '发表卡片评论',
+  ask: '发起待确认决策',
+  output: '挂载任务产出',
+  upload: '上传托管附件',
+};
+
+function compactOneLine(text: string, max = 240): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+export function classifyCommandStep(command: string): CardRunStepInput {
+  const compact = compactOneLine(command, 260);
+  const slateMatch = compact.match(
+    /(?:^|[\s;&|(])slate\s+(read|show|list|events|agents|create|update|status|comment|ask|output|upload)\b/,
+  );
+  if (slateMatch?.[1]) {
+    const subcmd = slateMatch[1];
+    const label = SLATE_SUBCOMMAND_LABELS[subcmd] ?? subcmd;
+    return {
+      kind: 'slate',
+      title: `调用 slate ${subcmd}（${label}）`,
+      ...(compact ? { detail: compact } : {}),
+    };
+  }
+  return {
+    kind: 'command',
+    title: '执行命令',
+    ...(compact ? { detail: compact } : {}),
+  };
+}
+
+function firstStringField(input: Record<string, unknown> | undefined, keys: string[]): string | undefined {
+  if (!input) return undefined;
+  for (const key of keys) {
+    const value = input[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+export function classifyToolStep(toolName: string, input?: Record<string, unknown>): CardRunStepInput {
+  const normalized = toolName.trim().toLowerCase();
+  if (
+    normalized === 'bash' ||
+    normalized === 'run_command' ||
+    normalized === 'command_execution' ||
+    normalized === 'shell'
+  ) {
+    const cmd = firstStringField(input, ['command', 'CommandLine', 'cmd']);
+    if (cmd) return classifyCommandStep(cmd);
+    return { kind: 'command', title: '执行命令' };
+  }
+  if (normalized === 'read' || normalized === 'read_file' || normalized === 'view_file') {
+    const target = firstStringField(input, ['file_path', 'path', 'Path', 'AbsolutePath']);
+    return {
+      kind: 'tool',
+      title: '读取文件',
+      ...(target ? { detail: compactOneLine(target, 240) } : {}),
+    };
+  }
+  if (
+    normalized === 'edit' ||
+    normalized === 'multiedit' ||
+    normalized === 'write' ||
+    normalized === 'edit_file' ||
+    normalized === 'write_file' ||
+    normalized === 'replace_file_content' ||
+    normalized === 'multi_replace_file_content' ||
+    normalized === 'write_to_file'
+  ) {
+    const target = firstStringField(input, ['file_path', 'path', 'Path', 'TargetFile']);
+    return {
+      kind: 'tool',
+      title: normalized.includes('write') ? '写入文件' : '编辑文件',
+      ...(target ? { detail: compactOneLine(target, 240) } : {}),
+    };
+  }
+  if (normalized === 'grep' || normalized === 'glob' || normalized === 'grep_search' || normalized === 'find_by_name') {
+    const query = firstStringField(input, ['pattern', 'Query', 'Pattern', 'path', 'SearchPath']);
+    return {
+      kind: 'tool',
+      title: '检索工作区',
+      ...(query ? { detail: compactOneLine(query, 240) } : {}),
+    };
+  }
+  if (
+    normalized === 'websearch' ||
+    normalized === 'search_web' ||
+    normalized === 'webfetch' ||
+    normalized === 'read_url_content'
+  ) {
+    const query = firstStringField(input, ['query', 'url', 'Url']);
+    return {
+      kind: 'tool',
+      title: '查阅外部资料',
+      ...(query ? { detail: compactOneLine(query, 240) } : {}),
+    };
+  }
+  const detail = firstStringField(input, ['command', 'CommandLine', 'file_path', 'path', 'Path', 'query', 'url']);
+  return {
+    kind: 'tool',
+    title: `调用工具：${toolName.slice(0, 120)}`,
+    ...(detail ? { detail: compactOneLine(detail, 240) } : {}),
+  };
+}

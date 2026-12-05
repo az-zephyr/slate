@@ -4,6 +4,7 @@ import {
   type CardDetail,
   type CardEvent,
   type CardOutput,
+  type CardRunStepStreamEvent,
   type CardStatus,
   type ChecklistItem,
   cardStatusLabels,
@@ -17,9 +18,11 @@ import {
   Archive,
   Check,
   CheckSquare,
+  Copy,
   Download,
   ExternalLink,
   FileText,
+  FolderOpen,
   GitBranch,
   History,
   MessageSquare,
@@ -35,14 +38,15 @@ import {
 } from 'lucide-react';
 import { type ClipboardEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api } from './api';
-import { extractClipboardFiles, formatFileSize } from './attachments-utils';
+import { api, revealAttachment, revealCardOutput } from './api';
+import { extractClipboardFiles, formatFileSize, isTextPreviewableAttachment } from './attachments-utils';
 import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
 import { ConfirmDialog } from './ConfirmDialog';
 import { type CardAttachmentsHandle, CardAttachmentsSection } from './card-drawer/CardAttachmentsSection';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
+import { CardRunHistorySection } from './card-drawer/CardRunHistorySection';
 import { OutputPreviewModal } from './card-drawer/OutputPreviewModal';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { MarkdownContent } from './MarkdownContent';
@@ -61,28 +65,12 @@ const PRIORITY_DOTS: Record<Priority, string> = {
   low: '#06d6a0',
 };
 
-const TEXT_PREVIEW_EXT_RE =
-  /\.(md|markdown|txt|log|json|csv|ya?ml|xml|html?|svg|tsx?|jsx?|mjs|cjs|css|sql|sh|py|go|rs|toml)$/i;
-
-function isTextPreviewableAttachment(att: CardAttachment): boolean {
-  if (att.kind === 'image') return false;
-  if (
-    att.mimeType.startsWith('text/') ||
-    att.mimeType === 'application/json' ||
-    att.mimeType === 'application/xml' ||
-    att.mimeType === 'application/yaml' ||
-    att.mimeType === 'image/svg+xml'
-  ) {
-    return true;
-  }
-  return TEXT_PREVIEW_EXT_RE.test(att.filename);
-}
-
 interface CardDrawerProps {
   cardId: string | null;
   project: Project | null;
   agents: AgentInfo[];
   refreshTick: number;
+  subscribeRunSteps: (listener: (event: CardRunStepStreamEvent) => void) => () => void;
   onClose: () => void;
   onChanged: () => Promise<void>;
   onSelectCard: (cardId: string) => void;
@@ -93,6 +81,7 @@ export function CardDrawer({
   project,
   agents,
   refreshTick,
+  subscribeRunSteps,
   onClose,
   onChanged,
   onSelectCard,
@@ -123,7 +112,10 @@ export function CardDrawer({
   const [submittingChild, setSubmittingChild] = useState(false);
   const [preview, setPreview] = useState<OutputPreview | null>(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [revealingOutputId, setRevealingOutputId] = useState<string | null>(null);
   const [outputLightbox, setOutputLightbox] = useState<CardAttachment | null>(null);
+  const [outputLightboxError, setOutputLightboxError] = useState('');
+  const [copiedLightboxPath, setCopiedLightboxPath] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
@@ -131,6 +123,7 @@ export function CardDrawer({
   const commentsRef = useRef<CardCommentsHandle>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const checklistInputRef = useRef<HTMLInputElement>(null);
+  const lightboxCopyTimerRef = useRef<number | undefined>(undefined);
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
   const previewSeqRef = useRef(0);
@@ -191,6 +184,7 @@ export function CardDrawer({
       mountedRef.current = false;
       loadSeqRef.current += 1;
       previewSeqRef.current += 1;
+      window.clearTimeout(lightboxCopyTimerRef.current);
     };
   }, [cardId, load]);
 
@@ -208,6 +202,7 @@ export function CardDrawer({
       e.preventDefault();
       if (outputLightbox) {
         setOutputLightbox(null);
+        setOutputLightboxError('');
         return;
       }
       if (attachmentsRef.current?.dismissLightbox() || commentsRef.current?.dismissLightbox()) {
@@ -534,6 +529,62 @@ export function CardDrawer({
       if (mountedRef.current && seq === previewSeqRef.current) {
         setPreviewLoadingId(null);
       }
+    }
+  }
+
+  async function revealOutputStrict(output: CardOutput) {
+    if (!card) return;
+    if (output.attachment) {
+      await revealAttachment(output.attachment.id);
+      return;
+    }
+    if (output.path) {
+      await revealCardOutput(card.id, output.id);
+    }
+  }
+
+  async function handleRevealOutput(output: CardOutput) {
+    if (!card || revealingOutputId === output.id) return;
+    setRevealingOutputId(output.id);
+    setError('');
+    try {
+      await revealOutputStrict(output);
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : '无法在访达中显示该文件');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setRevealingOutputId(prev => (prev === output.id ? null : prev));
+      }
+    }
+  }
+
+  async function handleRevealOutputLightbox(att: CardAttachment) {
+    if (revealingOutputId === att.id) return;
+    setRevealingOutputId(att.id);
+    setOutputLightboxError('');
+    try {
+      await revealAttachment(att.id);
+    } catch (err) {
+      if (mountedRef.current) {
+        setOutputLightboxError(err instanceof Error ? err.message : '无法在访达中显示该文件');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setRevealingOutputId(prev => (prev === att.id ? null : prev));
+      }
+    }
+  }
+
+  async function copyOutputLightboxPath(att: CardAttachment) {
+    try {
+      await navigator.clipboard.writeText(att.localPath);
+      setCopiedLightboxPath(true);
+      window.clearTimeout(lightboxCopyTimerRef.current);
+      lightboxCopyTimerRef.current = window.setTimeout(() => setCopiedLightboxPath(false), 1800);
+    } catch {
+      /* ignore clipboard failure */
     }
   }
 
@@ -985,6 +1036,14 @@ export function CardDrawer({
                   </section>
                 )}
 
+                {/* Collapsible Live Execution Steps & Historical Run Replay */}
+                <CardRunHistorySection
+                  cardId={card.id}
+                  hasRunningParticipant={card.participants.some(p => p.processing)}
+                  participantCount={card.participants.length}
+                  subscribeRunSteps={subscribeRunSteps}
+                />
+
                 {/* Markdown Document Body */}
                 <section className="clean-section">
                   <div className="section-row">
@@ -1305,77 +1364,185 @@ export function CardDrawer({
                     <div className="outputs-list">
                       {card.outputs.map(out => {
                         const att = out.attachment;
+                        const isImage = att?.kind === 'image';
                         const canPreviewAtt = Boolean(att && isTextPreviewableAttachment(att));
+                        const canOpenPreview = Boolean(canPreviewAtt || (!att && out.path));
+                        const canReveal = Boolean(att || out.path);
+                        const displayName = att?.filename ?? out.path ?? out.label;
+                        const showBranchChip = Boolean(out.branch && out.branch !== displayName);
+                        const isLoading = previewLoadingId === out.id;
+                        const isRevealing = revealingOutputId === out.id;
+                        const hasActions = Boolean(canOpenPreview || isImage || out.url || att || canReveal);
                         return (
                           <div key={out.id} className="output-card">
-                            <div className="output-head">
-                              <strong>{out.label}</strong>
-                              <span className="driver-badge xs">
-                                <DriverGlyph variant={out.driver ?? 'human'} size={11} />
-                                {out.actorName}
-                              </span>
-                            </div>
-                            {out.summary && <p className="output-summary">{out.summary}</p>}
-                            {att?.kind === 'image' && (
+                            {isImage && att ? (
                               <button
                                 type="button"
                                 className="output-image-thumb"
-                                onClick={() => setOutputLightbox(att)}
+                                onClick={() => {
+                                  setOutputLightboxError('');
+                                  setCopiedLightboxPath(false);
+                                  setOutputLightbox(att);
+                                }}
                                 title={`点击放大查看 ${att.filename}`}
                               >
                                 <img src={att.url} alt={att.filename} loading="lazy" />
                                 <span className="output-image-zoom" aria-hidden="true">
-                                  <ZoomIn size={14} />
+                                  <ZoomIn size={13} />
                                 </span>
                               </button>
+                            ) : (
+                              <span className="output-icon-box" aria-hidden="true">
+                                {!att && !out.path && out.url ? (
+                                  <ExternalLink size={15} />
+                                ) : !att && !out.path && out.branch ? (
+                                  <GitBranch size={15} />
+                                ) : (
+                                  <FileText size={16} />
+                                )}
+                              </span>
                             )}
-                            <div className="output-links">
-                              {out.branch && (
-                                <span className="branch-chip">
-                                  <GitBranch size={11} /> {out.branch}
+                            <div className="output-main">
+                              <div className="output-top">
+                                {canOpenPreview ? (
+                                  <button
+                                    type="button"
+                                    className="output-title-btn"
+                                    disabled={isLoading}
+                                    onClick={() => void openPreview(out)}
+                                    title={displayName}
+                                  >
+                                    {displayName}
+                                  </button>
+                                ) : isImage && att ? (
+                                  <button
+                                    type="button"
+                                    className="output-title-btn"
+                                    onClick={() => {
+                                      setOutputLightboxError('');
+                                      setCopiedLightboxPath(false);
+                                      setOutputLightbox(att);
+                                    }}
+                                    title={displayName}
+                                  >
+                                    {displayName}
+                                  </button>
+                                ) : att ? (
+                                  <button
+                                    type="button"
+                                    className="output-title-btn"
+                                    disabled={isRevealing}
+                                    onClick={() => void handleRevealOutput(out)}
+                                    title={`在访达中显示 ${att.filename}`}
+                                  >
+                                    {displayName}
+                                  </button>
+                                ) : out.url ? (
+                                  <a
+                                    href={out.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="output-title-btn"
+                                    title={out.url}
+                                  >
+                                    {displayName}
+                                  </a>
+                                ) : (
+                                  <strong className="output-title" title={displayName}>
+                                    {displayName}
+                                  </strong>
+                                )}
+                                {hasActions && (
+                                  <div className="output-actions">
+                                    {canOpenPreview && (
+                                      <button
+                                        type="button"
+                                        className="output-preview-btn"
+                                        disabled={isLoading}
+                                        onClick={() => void openPreview(out)}
+                                      >
+                                        {isLoading ? '加载中…' : '预览'}
+                                      </button>
+                                    )}
+                                    {isImage && att && (
+                                      <button
+                                        type="button"
+                                        className="output-preview-btn"
+                                        onClick={() => {
+                                          setOutputLightboxError('');
+                                          setCopiedLightboxPath(false);
+                                          setOutputLightbox(att);
+                                        }}
+                                      >
+                                        查看
+                                      </button>
+                                    )}
+                                    {att && !canPreviewAtt && !isImage && (
+                                      <button
+                                        type="button"
+                                        className="output-preview-btn"
+                                        disabled={isRevealing}
+                                        onClick={() => void handleRevealOutput(out)}
+                                        title={`在访达中显示：${att.localPath}`}
+                                      >
+                                        <FolderOpen size={12} /> {isRevealing ? '打开中…' : '访达显示'}
+                                      </button>
+                                    )}
+                                    {out.url && (
+                                      <a href={out.url} target="_blank" rel="noreferrer" className="output-preview-btn">
+                                        <ExternalLink size={12} /> 打开
+                                      </a>
+                                    )}
+                                    {canReveal && (canOpenPreview || isImage) && (
+                                      <button
+                                        type="button"
+                                        className="output-icon-action"
+                                        disabled={isRevealing}
+                                        onClick={() => void handleRevealOutput(out)}
+                                        title={att ? `在访达中显示：${att.localPath}` : `在访达中显示 ${displayName}`}
+                                        aria-label={`在访达中显示 ${displayName}`}
+                                      >
+                                        <FolderOpen size={14} />
+                                      </button>
+                                    )}
+                                    {att && (
+                                      <a
+                                        href={`${att.url}?download=1`}
+                                        download={att.filename}
+                                        className="output-icon-action"
+                                        title={`导出 ${att.filename}`}
+                                        aria-label={`导出 ${att.filename}`}
+                                      >
+                                        <Download size={14} />
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                              {out.summary && (
+                                <p className="output-summary" title={out.summary}>
+                                  {out.summary}
+                                </p>
+                              )}
+                              <div className="output-meta">
+                                {att && (
+                                  <>
+                                    <span>{formatFileSize(att.sizeBytes)}</span>
+                                    <span className="output-meta-sep" aria-hidden="true">
+                                      ·
+                                    </span>
+                                  </>
+                                )}
+                                <span className="output-meta-actor">
+                                  <DriverGlyph variant={out.driver ?? 'human'} size={11} />
+                                  {out.actorName}
                                 </span>
-                              )}
-                              {att && canPreviewAtt && (
-                                <button
-                                  type="button"
-                                  className="text-link xs"
-                                  disabled={previewLoadingId === out.id}
-                                  onClick={() => void openPreview(out)}
-                                >
-                                  <FileText size={12} />{' '}
-                                  {previewLoadingId === out.id
-                                    ? '加载中…'
-                                    : `预览：${att.filename} (${formatFileSize(att.sizeBytes)})`}
-                                </button>
-                              )}
-                              {att && (
-                                <a
-                                  href={`${att.url}?download=1`}
-                                  download={att.filename}
-                                  className="text-link xs"
-                                  title={`下载 ${att.filename}`}
-                                >
-                                  <Download size={12} /> 下载
-                                  {att.kind === 'image' || !canPreviewAtt
-                                    ? `：${att.filename} (${formatFileSize(att.sizeBytes)})`
-                                    : ''}
-                                </a>
-                              )}
-                              {!att && out.path && (
-                                <button
-                                  type="button"
-                                  className="text-link xs"
-                                  disabled={previewLoadingId === out.id}
-                                  onClick={() => void openPreview(out)}
-                                >
-                                  <FileText size={12} /> {previewLoadingId === out.id ? '加载中…' : `预览：${out.path}`}
-                                </button>
-                              )}
-                              {out.url && (
-                                <a href={out.url} target="_blank" rel="noreferrer" className="text-link xs">
-                                  <ExternalLink size={12} /> 打开链接
-                                </a>
-                              )}
+                                {showBranchChip && (
+                                  <span className="branch-chip">
+                                    <GitBranch size={11} /> {out.branch}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         );
@@ -1385,13 +1552,16 @@ export function CardDrawer({
 
                   {preview &&
                     (() => {
-                      const matchedAtt = card.outputs.find(o => o.id === preview.outputId)?.attachment;
+                      const matchedOut = card.outputs.find(o => o.id === preview.outputId);
+                      const matchedAtt = matchedOut?.attachment;
                       return (
                         <OutputPreviewModal
                           key={preview.outputId}
                           preview={preview}
-                          downloadUrl={matchedAtt ? `${matchedAtt.url}?download=1` : undefined}
-                          downloadName={matchedAtt?.filename}
+                          localPath={preview.localPath ?? matchedAtt?.localPath}
+                          onReveal={matchedOut ? () => revealOutputStrict(matchedOut) : undefined}
+                          exportUrl={matchedAtt ? `${matchedAtt.url}?download=1` : undefined}
+                          exportName={matchedAtt?.filename}
                           onClose={() => setPreview(null)}
                         />
                       );
@@ -1404,7 +1574,10 @@ export function CardDrawer({
                         role="dialog"
                         aria-modal="true"
                         aria-label={`查看图片 ${outputLightbox.filename}`}
-                        onClick={() => setOutputLightbox(null)}
+                        onClick={() => {
+                          setOutputLightbox(null);
+                          setOutputLightboxError('');
+                        }}
                       >
                         <div className="lightbox-shell" onClick={e => e.stopPropagation()}>
                           <div className="lightbox-bar">
@@ -1413,23 +1586,55 @@ export function CardDrawer({
                               <span className="lightbox-size">{formatFileSize(outputLightbox.sizeBytes)}</span>
                             </div>
                             <div className="lightbox-actions">
+                              <button
+                                type="button"
+                                className="lightbox-btn"
+                                disabled={revealingOutputId === outputLightbox.id}
+                                onClick={() => void handleRevealOutputLightbox(outputLightbox)}
+                              >
+                                <FolderOpen size={13} />{' '}
+                                {revealingOutputId === outputLightbox.id ? '打开中…' : '在访达中显示'}
+                              </button>
+                              <button
+                                type="button"
+                                className="lightbox-btn"
+                                onClick={() => void copyOutputLightboxPath(outputLightbox)}
+                              >
+                                {copiedLightboxPath ? (
+                                  <>
+                                    <Check size={13} /> 已复制路径
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={13} /> 复制路径
+                                  </>
+                                )}
+                              </button>
                               <a
                                 href={`${outputLightbox.url}?download=1`}
                                 download={outputLightbox.filename}
                                 className="lightbox-btn"
                               >
-                                <Download size={13} /> 下载
+                                <Download size={13} /> 导出
                               </a>
                               <button
                                 type="button"
                                 className="lightbox-btn icon"
                                 aria-label="关闭大图预览"
-                                onClick={() => setOutputLightbox(null)}
+                                onClick={() => {
+                                  setOutputLightbox(null);
+                                  setOutputLightboxError('');
+                                }}
                               >
                                 <X size={15} />
                               </button>
                             </div>
                           </div>
+                          {outputLightboxError && (
+                            <div className="lightbox-error" role="alert">
+                              {outputLightboxError}
+                            </div>
+                          )}
                           <div className="lightbox-stage">
                             <img src={outputLightbox.url} alt={outputLightbox.filename} className="lightbox-img" />
                           </div>

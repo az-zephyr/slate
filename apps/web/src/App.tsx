@@ -1,6 +1,7 @@
 import type {
   AgentInfo,
   AssistantStreamDelta,
+  CardRunStepStreamEvent,
   CardStatus,
   CardSummary,
   Project,
@@ -274,6 +275,14 @@ export function App() {
     [],
   );
 
+  const runStepListenersRef = useRef(new Set<(event: CardRunStepStreamEvent) => void>());
+  const subscribeRunSteps = useCallback((listener: (event: CardRunStepStreamEvent) => void) => {
+    runStepListenersRef.current.add(listener);
+    return () => {
+      runStepListenersRef.current.delete(listener);
+    };
+  }, []);
+
   useEffect(() => {
     const unsub = subscribeBoardStream(
       () => {
@@ -296,6 +305,11 @@ export function App() {
               .slice(-5);
             return Object.fromEntries([...recent, [delta.runId, delta]]);
           });
+        },
+        onCardRunStep: event => {
+          for (const listener of runStepListenersRef.current) {
+            listener(event);
+          }
         },
       },
     );
@@ -783,6 +797,7 @@ export function App() {
           project={currentProject}
           agents={agents}
           refreshTick={refreshTick}
+          subscribeRunSteps={subscribeRunSteps}
           onClose={() => openCard(null)}
           onChanged={loadAll}
           onSelectCard={id => openCard(id)}

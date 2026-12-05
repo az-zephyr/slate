@@ -1,4 +1,4 @@
-import type { AssistantRunKind, CardEventType } from '@slate/contracts';
+import type { AssistantRunKind, CardEventType, CardRunStepStreamEvent } from '@slate/contracts';
 import type { Client } from '../db/pool.js';
 
 export type BoardNotification =
@@ -27,6 +27,7 @@ export type BoardNotification =
       stage: 'streaming' | 'structuring';
       activityText?: string;
     }
+  | CardRunStepStreamEvent
   | {
       type: 'command';
       command: 'login-requested' | 'stop-agent' | 'assistant-run' | 'stop-assistant-run';

@@ -27,6 +27,10 @@ export class BoardEventStreams {
         if (scope.agentId) continue;
         if (scope.projectId && scope.projectId !== notification.projectId) continue;
         this.write(response, 'assistant_delta', notification);
+      } else if (notification.type === 'card_run_step') {
+        if (scope.agentId) continue;
+        if (scope.projectId && scope.projectId !== notification.projectId) continue;
+        this.write(response, 'card_run_step', notification);
       } else if (notification.type === 'command') {
         if (scope.agentId && scope.agentId !== notification.agentId) continue;
         this.write(response, 'command', notification);

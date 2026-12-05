@@ -1,4 +1,36 @@
-import { ATTACHMENT_MAX_BYTES, CARD_MAX_ATTACHMENTS } from '@slate/contracts';
+import {
+  ATTACHMENT_MAX_BYTES,
+  CARD_MAX_ATTACHMENTS,
+  type CardAttachment,
+  IMAGE_ATTACHMENT_MIME_TYPES,
+} from '@slate/contracts';
+
+const SUPPORTED_IMAGE_MIMES = new Set<string>(IMAGE_ATTACHMENT_MIME_TYPES);
+const SUPPORTED_IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
+const TEXT_PREVIEW_EXT_RE =
+  /\.(md|markdown|txt|log|json|csv|ya?ml|xml|html?|svg|tsx?|jsx?|mjs|cjs|css|sql|sh|py|go|rs|toml)$/i;
+
+export function isSupportedImageFile(file: Pick<File, 'name' | 'type'>): boolean {
+  const mime = file.type?.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (mime && mime !== 'application/octet-stream') {
+    return SUPPORTED_IMAGE_MIMES.has(mime);
+  }
+  return SUPPORTED_IMAGE_EXT_RE.test((file.name ?? '').trim());
+}
+
+export function isTextPreviewableAttachment(att: Pick<CardAttachment, 'kind' | 'mimeType' | 'filename'>): boolean {
+  if (att.kind === 'image') return false;
+  if (
+    att.mimeType.startsWith('text/') ||
+    att.mimeType === 'application/json' ||
+    att.mimeType === 'application/xml' ||
+    att.mimeType === 'application/yaml' ||
+    att.mimeType === 'image/svg+xml'
+  ) {
+    return true;
+  }
+  return TEXT_PREVIEW_EXT_RE.test(att.filename);
+}
 
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
@@ -33,7 +65,9 @@ export function validateAttachmentFiles(
   existingCount: number,
   maxCount = CARD_MAX_ATTACHMENTS,
   maxBytes = ATTACHMENT_MAX_BYTES,
+  options: { imagesOnly?: boolean } = {},
 ): { valid: File[]; error?: string } {
+  const imagesOnly = options.imagesOnly ?? true;
   const valid: File[] = [];
   const errors: string[] = [];
   let remaining = Math.max(0, maxCount - existingCount);
@@ -43,12 +77,16 @@ export function validateAttachmentFiles(
       errors.push(`「${file.name || '文件'}」内容为空，已跳过`);
       continue;
     }
+    if (imagesOnly && !isSupportedImageFile(file)) {
+      errors.push(`「${file.name || '文件'}」不是图片（仅支持 PNG / JPG / WebP / GIF；文档或代码请直接引用路径）`);
+      continue;
+    }
     if (file.size > maxBytes) {
       errors.push(`「${file.name || '文件'}」超过 ${Math.round(maxBytes / (1024 * 1024))}MB 限制`);
       continue;
     }
     if (remaining <= 0) {
-      errors.push(`最多支持 ${maxCount} 个附件`);
+      errors.push(`最多支持 ${maxCount} 张图片`);
       break;
     }
     valid.push(file);

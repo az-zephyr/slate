@@ -10,10 +10,12 @@ import {
   assistantRunProgressSchema,
   assistantRunResultSchema,
   assistantRunStreamSchema,
+  attachmentCloneSchema,
   cardCreateSchema,
   cardDecisionCreateSchema,
   cardDecisionResolveSchema,
   cardOutputInputSchema,
+  cardRunStepsAppendSchema,
   cardStatusChangeSchema,
   cardUpdateSchema,
   checklistSchema,
@@ -170,6 +172,27 @@ test('httpUrlSchema enforces http/https links for device login and card outputs'
     url: 'http://127.0.0.1:5173/preview',
   });
   assert.equal(goodOutput.success, true);
+
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      filename: '项目全景架构盘点.md',
+      content: '# 概览',
+      summary: '只读盘点',
+    }).success,
+    true,
+  );
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      attachmentId: VALID_UUID_1,
+    }).success,
+    true,
+  );
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      summary: '缺少文件名与标题',
+    }).success,
+    false,
+  );
 });
 
 test('agentPresenceReportSchema and assistant schemas enforce strict boundaries', () => {
@@ -455,6 +478,17 @@ test('cardCreateSchema and assistantRunCreateSchema validate attachmentIds UUIDs
     commentCreateSchema.safeParse({ text: '贴图', attachmentIds: tooManyAttachments.slice(0, 11) }).success,
     false,
   );
+
+  // Attachment clone schema validates projectId + 1..20 UUIDs
+  assert.equal(
+    attachmentCloneSchema.safeParse({ projectId: VALID_UUID_1, attachmentIds: [VALID_UUID_2] }).success,
+    true,
+  );
+  assert.equal(attachmentCloneSchema.safeParse({ projectId: VALID_UUID_1, attachmentIds: [] }).success, false);
+  assert.equal(
+    attachmentCloneSchema.safeParse({ projectId: VALID_UUID_1, attachmentIds: tooManyAttachments }).success,
+    false,
+  );
 });
 
 test('cardUpdateSchema validates expectedVersion and checklistOps incremental operations', () => {
@@ -485,4 +519,37 @@ test('cardUpdateSchema validates expectedVersion and checklistOps incremental op
   // Reject non-positive expectedVersion
   assert.equal(cardUpdateSchema.safeParse({ expectedVersion: 0, title: 'x' }).success, false);
   assert.equal(cardUpdateSchema.safeParse({ expectedVersion: -2, title: 'x' }).success, false);
+});
+
+test('cardRunStepsAppendSchema and processing schemas validate runId and structured step bounds', () => {
+  const validAppend = cardRunStepsAppendSchema.safeParse({
+    runId: VALID_UUID_1,
+    eventId: VALID_UUID_2,
+    steps: [
+      { kind: 'slate', title: '调用 slate read（读取卡片）', detail: 'slate read' },
+      { kind: 'command', title: '执行命令', detail: 'pnpm test', at: '2026-12-05T12:00:00.000Z' },
+    ],
+  });
+  assert.equal(validAppend.success, true);
+
+  assert.equal(cardRunStepsAppendSchema.safeParse({ runId: VALID_UUID_1, steps: [] }).success, false);
+  assert.equal(
+    cardRunStepsAppendSchema.safeParse({
+      runId: 'not-a-uuid',
+      steps: [{ kind: 'tool', title: '读取文件' }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    cardRunStepsAppendSchema.safeParse({
+      runId: VALID_UUID_1,
+      steps: [{ kind: 'unknown', title: '读取文件' }],
+    }).success,
+    false,
+  );
+
+  assert.equal(processingReportSchema.safeParse({ runId: VALID_UUID_1, activityText: '执行中' }).success, true);
+  assert.equal(processingReportSchema.safeParse({ runId: 'bad-id', activityText: '执行中' }).success, false);
+  assert.equal(processingClearSchema.safeParse({ runId: VALID_UUID_1, outcome: 'completed' }).success, true);
+  assert.equal(processingClearSchema.safeParse({ runId: 'bad-id', outcome: 'completed' }).success, false);
 });

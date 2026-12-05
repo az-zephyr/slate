@@ -19,8 +19,8 @@ description: Collaborate with the human and sibling CLI agents on Slate cards us
 | `slate update [cardId]` | 编辑卡片 `title`、`body`、`priority`、`tags`、`checklist` / `checklistOps`、`expectedVersion`（乐观锁防并发踩踏）、`summary`（自动留痕只读审计） | `slate update <<'JSON' ... JSON` |
 | `slate status <todo\|doing\|review> [cardId]` | 直接切换工作状态（`done` 由人验收）；可从 stdin 附 `{"note":"..."}` | `slate status doing` / `slate status review` |
 | `slate comment [cardId]` | 在卡片评论区发表精炼进展、审查意见、附图说明或普通回复（`text` 与 `attachmentIds` 至少传其一） | `slate comment <<'JSON' {"text":"..."} JSON` |
-| `slate output [cardId]` | 交付任务产出：支持 `content` 直接托管长篇 Markdown 报告（不改业务仓库）、`--file <路径>` 一键上传图片/文档/制品，或挂接仓库 `path` / `branch` / `url` | `slate output --file ./report.md --label "调研报告"` |
-| `slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mime>]` | 上传本机图片或文件（上限 20MB）；默认返回未绑定 `id` 供 `slate comment` / `slate create` 的 `attachmentIds` 引用，加 `--bind-card` 直接挂到卡片资料区 | `slate upload ./result.png` |
+| `slate output [cardId]` | 交付任务产出：支持 `filename` + `content` 直接托管长篇 Markdown 报告（文件名即展示名，不改原目录）、`--file <路径>` 一键上传图片/文档/制品，或挂接 `path` / `branch` / `url` | `slate output --file ./report.md --filename "调研报告.md"` |
+| `slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mime>]` | 托管本机图片（PNG/JPG/WebP/GIF，上限 20MB）；默认返回未绑定 `id` 供 `slate comment` / `slate create` 的 `attachmentIds` 引用，加 `--bind-card` 直接挂到卡片参考图区（交付文档/非图文件请使用 `slate output --file`） | `slate upload ./result.png` |
 | `slate ask [cardId]` | 遇到需要人拍板的取舍/阻塞时发起结构化待确认决策（`options` 可省略作开放式提问；提供时须为 **2～6 项且 `id` 唯一**，支持对象或字符串数组简写） | `slate ask <<'JSON' {"question":"...","options":[...]} JSON` |
 
 ### 常用示例
@@ -49,20 +49,19 @@ slate update <<'JSON'
 }
 JSON
 
-# 3. 交付任务产出（报告/方案文档直接托管交付，不污染业务仓库；文件/图用 --file 上传；代码改动挂 path + branch）
+# 3. 交付任务产出（文件名直接作为展示名，无需再另起标题；报告用 filename+content 托管交付，文件/图用 --file 上传，代码改动挂 path + branch）
 slate output <<'JSON'
 {
-  "label": "架构盘点与风险报告",
-  "filename": "architecture-overview.md",
+  "filename": "架构盘点与风险报告.md",
   "summary": "完成只读盘点并标出 1 项 P0 风险",
   "content": "# 架构盘点结论\n\n## 核心模块\n..."
 }
 JSON
 # 或一键上传本机生成的报告/架构图/截图作为产出：
-slate output --file ./architecture.png --label "系统架构图" --summary "模块依赖与数据流"
-# 或挂载代码分支与关键变更文件：
+slate output --file ./architecture.png --filename "系统架构图.png" --summary "模块依赖与数据流"
+# 或挂载分支与关键变更文件：
 slate output <<'JSON'
-{"label":"登录接口实现","path":"src/auth.ts","branch":"slate/a1b2/codex","summary":"已完成接口与测试"}
+{"path":"src/auth.ts","branch":"slate/a1b2/codex","summary":"已完成接口与测试"}
 JSON
 
 # 4. 上传截图并在评论中附图汇报

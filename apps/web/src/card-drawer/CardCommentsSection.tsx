@@ -5,15 +5,18 @@ import {
   type CardEvent,
   COMMENT_MAX_ATTACHMENTS,
   driverLabels,
+  IMAGE_ATTACHMENT_ACCEPT,
 } from '@slate/contracts';
 import {
   AtSign,
+  Check,
   ChevronLeft,
   ChevronRight,
-  Download,
+  Copy,
   FileText,
+  FolderOpen,
+  ImagePlus,
   Loader2,
-  Paperclip,
   Reply,
   X,
   ZoomIn,
@@ -31,15 +34,17 @@ import {
   useRef,
   useState,
 } from 'react';
-import { deleteAttachment, uploadAttachment } from '../api';
+import { deleteAttachment, previewAttachment, revealAttachment, uploadAttachment } from '../api';
 import {
   extractClipboardFiles,
   formatFileSize,
+  isTextPreviewableAttachment,
   normalizeUploadFilename,
   validateAttachmentFiles,
 } from '../attachments-utils';
 import { ActorMark, DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { MarkdownContent } from '../MarkdownContent';
+import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
 import { filterMentionCandidates, formatEventTime, getCommentRoutingHint, isAgentEligibleForProject } from './utils';
 
 const RESPONSE_LABELS: Record<ActorResponseStatus, string> = {
@@ -112,22 +117,34 @@ export function CardCommentsSection({
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
 
-  // Comment attachment composer & lightbox states
+  // Comment attachment composer, preview & lightbox states
   const [draftAttachments, setDraftAttachments] = useState<CardAttachment[]>([]);
   const [uploading, setUploading] = useState<Array<{ tempId: string; filename: string }>>([]);
   const [removingIds, setRemovingIds] = useState<Set<string>>(() => new Set());
   const [attachError, setAttachError] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<{ images: CardAttachment[]; index: number } | null>(null);
+  const [lightboxError, setLightboxError] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [revealingId, setRevealingId] = useState<string | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [filePreview, setFilePreview] = useState<{ attachmentId: string; doc: PreviewDocument } | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const commentBoxRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const jumpTimerRef = useRef<number | undefined>(undefined);
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const countRef = useRef(draftAttachments.length + uploading.length);
   countRef.current = draftAttachments.length + uploading.length;
 
-  useEffect(() => () => window.clearTimeout(jumpTimerRef.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(jumpTimerRef.current);
+      window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!lightbox || lightbox.images.length <= 1) return;
@@ -137,9 +154,11 @@ export function CardCommentsSection({
         setLightbox(prev =>
           prev ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length } : null,
         );
+        setLightboxError('');
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         setLightbox(prev => (prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null));
+        setLightboxError('');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -189,11 +208,70 @@ export function CardCommentsSection({
       return true;
     },
     dismissLightbox: () => {
-      if (!lightbox) return false;
-      setLightbox(null);
-      return true;
+      if (filePreview) {
+        setFilePreview(null);
+        return true;
+      }
+      if (lightbox) {
+        setLightbox(null);
+        setLightboxError('');
+        return true;
+      }
+      return false;
     },
   }));
+
+  async function copyLocalPath(att: CardAttachment) {
+    try {
+      await navigator.clipboard.writeText(att.localPath);
+      setCopiedId(att.id);
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      /* ignore clipboard failure */
+    }
+  }
+
+  async function handleReveal(att: CardAttachment, inLightbox = false) {
+    if (revealingId === att.id) return;
+    setRevealingId(att.id);
+    if (inLightbox) setLightboxError('');
+    else setAttachError('');
+    try {
+      await revealAttachment(att.id);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '无法在访达中显示该文件';
+      if (inLightbox) setLightboxError(message);
+      else setAttachError(message);
+    } finally {
+      setRevealingId(prev => (prev === att.id ? null : prev));
+    }
+  }
+
+  async function openCommentFilePreview(file: CardAttachment) {
+    if (previewLoadingId === file.id) return;
+    setPreviewLoadingId(file.id);
+    setAttachError('');
+    try {
+      const data = await previewAttachment(file.id);
+      setFilePreview({
+        attachmentId: file.id,
+        doc: {
+          label: data.filename,
+          path: data.filename,
+          filename: data.filename,
+          mimeType: data.mimeType,
+          localPath: data.localPath,
+          content: data.content,
+          truncated: data.truncated,
+        },
+      });
+    } catch (err) {
+      setAttachError(err instanceof Error ? err.message : '无法预览文件内容');
+    } finally {
+      setPreviewLoadingId(prev => (prev === file.id ? null : prev));
+    }
+  }
 
   const uploadCommentFiles = useCallback(
     async (files: readonly File[]) => {
@@ -224,7 +302,7 @@ export function CardCommentsSection({
           });
           setDraftAttachments(prev => [...prev, uploaded]);
         } catch (err) {
-          uploadErrors.push(`${item.filename}：${err instanceof Error ? err.message : '上传失败'}`);
+          uploadErrors.push(`${item.filename}：${err instanceof Error ? err.message : '添加失败'}`);
         } finally {
           setUploading(prev => prev.filter(u => u.tempId !== item.tempId));
         }
@@ -450,7 +528,10 @@ export function CardCommentsSection({
                           key={img.id}
                           type="button"
                           className="comment-image-btn"
-                          onClick={() => setLightbox({ images: evImages, index: idx })}
+                          onClick={() => {
+                            setLightboxError('');
+                            setLightbox({ images: evImages, index: idx });
+                          }}
                           aria-label={`预览图片 ${img.filename}`}
                           title={`${img.filename} (${formatFileSize(img.sizeBytes)})`}
                         >
@@ -464,20 +545,51 @@ export function CardCommentsSection({
                   )}
                   {evFiles.length > 0 && (
                     <div className="comment-file-list">
-                      {evFiles.map(file => (
-                        <a
-                          key={file.id}
-                          href={`${file.url}?download=1`}
-                          download={file.filename}
-                          className="comment-file-chip"
-                          title={`下载 ${file.filename}`}
-                        >
-                          <FileText size={13} aria-hidden="true" />
-                          <span className="comment-file-name">{file.filename}</span>
-                          <small className="muted xs">{formatFileSize(file.sizeBytes)}</small>
-                          <Download size={12} aria-hidden="true" />
-                        </a>
-                      ))}
+                      {evFiles.map(file => {
+                        const canPreview = isTextPreviewableAttachment(file);
+                        const isCopied = copiedId === file.id;
+                        return (
+                          <div key={file.id} className="comment-file-chip">
+                            <button
+                              type="button"
+                              className="comment-file-main"
+                              disabled={previewLoadingId === file.id || revealingId === file.id}
+                              title={canPreview ? `预览 ${file.filename}` : `在访达中显示 ${file.filename}`}
+                              onClick={() => {
+                                if (canPreview) void openCommentFilePreview(file);
+                                else void handleReveal(file);
+                              }}
+                            >
+                              <FileText size={13} aria-hidden="true" />
+                              <span className="comment-file-name">
+                                {previewLoadingId === file.id ? '加载中…' : file.filename}
+                              </span>
+                              <small className="muted xs">{formatFileSize(file.sizeBytes)}</small>
+                            </button>
+                            <div className="comment-file-tools">
+                              <button
+                                type="button"
+                                className="comment-file-tool"
+                                disabled={revealingId === file.id}
+                                title={`在访达中显示：${file.localPath}`}
+                                aria-label={`在访达中显示 ${file.filename}`}
+                                onClick={() => void handleReveal(file)}
+                              >
+                                <FolderOpen size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                className="comment-file-tool"
+                                title={isCopied ? '已复制路径' : `复制路径：${file.localPath}`}
+                                aria-label={`复制路径 ${file.filename}`}
+                                onClick={() => void copyLocalPath(file)}
+                              >
+                                {isCopied ? <Check size={12} /> : <Copy size={12} />}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -574,6 +686,7 @@ export function CardCommentsSection({
         <input
           ref={fileInputRef}
           type="file"
+          accept={IMAGE_ATTACHMENT_ACCEPT}
           multiple
           hidden
           onChange={e => {
@@ -623,7 +736,7 @@ export function CardCommentsSection({
                 </span>
                 <div className="attachment-chip-meta">
                   <span className="attachment-chip-name">{item.filename}</span>
-                  <small className="muted xs">上传中…</small>
+                  <small className="muted xs">添加中…</small>
                 </div>
               </div>
             ))}
@@ -655,18 +768,18 @@ export function CardCommentsSection({
               className="btn ghost xs has-tooltip"
               data-tooltip={
                 totalDraftCount >= COMMENT_MAX_ATTACHMENTS
-                  ? `单条评论最多 ${COMMENT_MAX_ATTACHMENTS} 个附件`
-                  : '添加截图或文件（也支持 ⌘V 粘贴或拖拽）'
+                  ? `单条评论最多 ${COMMENT_MAX_ATTACHMENTS} 张图片`
+                  : '添加截图或图片（支持 ⌘V 粘贴或拖拽）'
               }
               disabled={pending || totalDraftCount >= COMMENT_MAX_ATTACHMENTS}
               onClick={() => fileInputRef.current?.click()}
             >
-              <Paperclip size={12} /> {totalDraftCount > 0 ? `附件 (${totalDraftCount})` : '图片/文件'}
+              <ImagePlus size={12} /> {totalDraftCount > 0 ? `图片 (${totalDraftCount})` : '贴图'}
             </button>
             {routing.blockedByDisabledMention && <span className="composer-route-hint is-warning">{routing.text}</span>}
           </div>
           <button type="submit" className="btn primary small" disabled={!canSubmit}>
-            {uploading.length > 0 ? '上传中…' : '发表评论'}
+            {uploading.length > 0 ? '添加中…' : '发表评论'}
           </button>
         </div>
       </form>
@@ -678,7 +791,10 @@ export function CardCommentsSection({
           role="dialog"
           aria-modal="true"
           aria-label={`预览图片 ${activeLightboxImage.filename}`}
-          onClick={() => setLightbox(null)}
+          onClick={() => {
+            setLightbox(null);
+            setLightboxError('');
+          }}
         >
           <div className="lightbox-shell" onClick={e => e.stopPropagation()}>
             <div className="lightbox-bar">
@@ -690,34 +806,55 @@ export function CardCommentsSection({
                 </span>
               </div>
               <div className="lightbox-actions">
-                <a
-                  href={`${activeLightboxImage.url}?download=1`}
-                  download={activeLightboxImage.filename}
+                <button
+                  type="button"
                   className="lightbox-btn"
+                  disabled={revealingId === activeLightboxImage.id}
+                  onClick={() => void handleReveal(activeLightboxImage, true)}
                 >
-                  <Download size={14} /> 下载原图
-                </a>
+                  <FolderOpen size={14} /> {revealingId === activeLightboxImage.id ? '打开中…' : '在访达中显示'}
+                </button>
+                <button type="button" className="lightbox-btn" onClick={() => void copyLocalPath(activeLightboxImage)}>
+                  {copiedId === activeLightboxImage.id ? (
+                    <>
+                      <Check size={14} /> 已复制路径
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={14} /> 复制路径
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   className="lightbox-btn icon"
                   aria-label="关闭大图预览"
-                  onClick={() => setLightbox(null)}
+                  onClick={() => {
+                    setLightbox(null);
+                    setLightboxError('');
+                  }}
                 >
                   <X size={16} />
                 </button>
               </div>
             </div>
+            {lightboxError && (
+              <div className="lightbox-error" role="alert">
+                {lightboxError}
+              </div>
+            )}
             <div className="lightbox-stage">
               {lightbox.images.length > 1 && (
                 <button
                   type="button"
                   className="lightbox-nav prev"
                   aria-label="上一张"
-                  onClick={() =>
+                  onClick={() => {
                     setLightbox(prev =>
                       prev ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length } : null,
-                    )
-                  }
+                    );
+                    setLightboxError('');
+                  }}
                 >
                   <ChevronLeft size={20} />
                 </button>
@@ -728,9 +865,10 @@ export function CardCommentsSection({
                   type="button"
                   className="lightbox-nav next"
                   aria-label="下一张"
-                  onClick={() =>
-                    setLightbox(prev => (prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null))
-                  }
+                  onClick={() => {
+                    setLightbox(prev => (prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null));
+                    setLightboxError('');
+                  }}
                 >
                   <ChevronRight size={20} />
                 </button>
@@ -738,6 +876,18 @@ export function CardCommentsSection({
             </div>
           </div>
         </div>
+      )}
+
+      {filePreview && (
+        <OutputPreviewModal
+          key={filePreview.attachmentId}
+          preview={filePreview.doc}
+          localPath={filePreview.doc.localPath}
+          onReveal={async () => {
+            await revealAttachment(filePreview.attachmentId);
+          }}
+          onClose={() => setFilePreview(null)}
+        />
       )}
     </section>
   );

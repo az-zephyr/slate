@@ -1,14 +1,19 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, open, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
+import { promisify } from 'node:util';
 import {
   ATTACHMENT_MAX_BYTES,
+  type AttachmentCloneInput,
   type AttachmentKind,
+  type AttachmentPreview,
   CARD_MAX_ATTACHMENTS,
   type CardAttachment,
   COMMENT_MAX_ATTACHMENTS,
+  IMAGE_ATTACHMENT_MIME_TYPES,
 } from '@slate/contracts';
 import type { RequestActor } from '../auth/context.js';
 import { type Client, type Pool, transaction } from '../db/pool.js';
@@ -16,7 +21,92 @@ import { HttpError } from '../http/errors.js';
 import { assertAgentProjectAccess, iso, type Queryable } from './cards/shared.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
-export const INLINE_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const execFileAsync = promisify(execFile);
+
+export const INLINE_IMAGE_MIMES = new Set<string>(IMAGE_ATTACHMENT_MIME_TYPES);
+export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
+
+const IMAGE_ONLY_ERROR_MESSAGE =
+  '卡片与评论附件仅支持 PNG / JPG / WebP / GIF 图片；代码或文档请直接引用路径，交付报告请使用产出功能';
+
+const PREVIEWABLE_TEXT_EXTS = new Set([
+  '.md',
+  '.markdown',
+  '.txt',
+  '.log',
+  '.json',
+  '.csv',
+  '.yaml',
+  '.yml',
+  '.xml',
+  '.html',
+  '.htm',
+  '.svg',
+  '.ts',
+  '.tsx',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.jsx',
+  '.css',
+  '.sql',
+  '.sh',
+  '.py',
+  '.go',
+  '.rs',
+  '.toml',
+]);
+
+export function isTextPreviewable(mimeType: string, filename: string): boolean {
+  if (mimeType.startsWith('text/')) return true;
+  if (
+    mimeType === 'application/json' ||
+    mimeType === 'application/xml' ||
+    mimeType === 'application/yaml' ||
+    mimeType === 'image/svg+xml'
+  ) {
+    return true;
+  }
+  return PREVIEWABLE_TEXT_EXTS.has(path.extname(filename).toLowerCase());
+}
+
+export async function readBoundedUtf8File(
+  filePath: string,
+  maxBytes: number,
+): Promise<{ content: string; truncated: boolean }> {
+  const handle = await open(filePath, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(maxBytes + 1);
+    let offset = 0;
+    while (offset < buf.length) {
+      const { bytesRead } = await handle.read(buf, offset, buf.length - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    const truncated = offset > maxBytes;
+    const slice = buf.subarray(0, truncated ? maxBytes : offset);
+    const content = truncated
+      ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(slice, { stream: true })
+      : slice.toString('utf8');
+    return { content, truncated };
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function revealLocalFile(filePath: string): Promise<void> {
+  try {
+    if (process.platform === 'darwin') {
+      await execFileAsync('open', ['-R', filePath]);
+    } else if (process.platform === 'win32') {
+      await execFileAsync('explorer.exe', [`/select,${filePath}`]);
+    } else {
+      await execFileAsync('xdg-open', [path.dirname(filePath)]);
+    }
+  } catch {
+    throw new HttpError(500, '无法在本地文件管理器中显示该文件');
+  }
+}
 
 const EXT_TO_MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -176,6 +266,7 @@ export async function uploadAttachment(
   input: {
     projectId: string;
     cardId?: string;
+    imagesOnly?: boolean;
     filename: string;
     mimeType?: string;
     contentLength?: number;
@@ -189,6 +280,15 @@ export async function uploadAttachment(
   if (input.contentLength !== undefined && input.contentLength > ATTACHMENT_MAX_BYTES) {
     input.stream.resume();
     throw new HttpError(413, `单个附件不能超过 ${Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024))}MB`);
+  }
+
+  const filename = sanitizeFilename(input.filename);
+  const mimeType = normalizeMimeType(input.mimeType, filename);
+  const kind: AttachmentKind = INLINE_IMAGE_MIMES.has(mimeType) ? 'image' : 'file';
+
+  if ((input.cardId || input.imagesOnly) && kind !== 'image') {
+    input.stream.resume();
+    throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
   }
 
   // Validate project and optional card before writing any bytes to disk.
@@ -225,9 +325,6 @@ export async function uploadAttachment(
   }
 
   const id = randomUUID();
-  const filename = sanitizeFilename(input.filename);
-  const mimeType = normalizeMimeType(input.mimeType, filename);
-  const kind: AttachmentKind = INLINE_IMAGE_MIMES.has(mimeType) ? 'image' : 'file';
   const ext = safeExtension(filename, mimeType);
   const now = new Date();
   const ym = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -338,6 +435,159 @@ export async function getAttachmentContent(
   };
 }
 
+export async function getAttachmentLocalPath(
+  pool: Pool,
+  actor: RequestActor,
+  attachmentId: string,
+  uploadsRoot: string,
+): Promise<string> {
+  const row = (
+    await pool.query<AttachmentRow>(`SELECT ${ATTACHMENT_COLS} FROM card_attachments WHERE id = $1`, [attachmentId])
+  ).rows[0];
+  if (!row) throw new HttpError(404, '附件不存在');
+  assertAgentProjectAccess(actor, row.project_id);
+
+  const filePath = resolveSafeStoragePath(uploadsRoot, row.storage_path);
+  let info: Awaited<ReturnType<typeof stat>>;
+  try {
+    info = await stat(filePath);
+  } catch {
+    throw new HttpError(404, '附件文件不存在或已被移除');
+  }
+  if (!info.isFile()) throw new HttpError(404, '附件文件不可读取');
+  return filePath;
+}
+
+export async function previewAttachmentText(
+  pool: Pool,
+  actor: RequestActor,
+  attachmentId: string,
+  uploadsRoot: string,
+): Promise<AttachmentPreview> {
+  const row = (
+    await pool.query<AttachmentRow>(`SELECT ${ATTACHMENT_COLS} FROM card_attachments WHERE id = $1`, [attachmentId])
+  ).rows[0];
+  if (!row) throw new HttpError(404, '附件不存在');
+  assertAgentProjectAccess(actor, row.project_id);
+
+  if (!isTextPreviewable(row.mime_type, row.filename)) {
+    throw new HttpError(400, '该附件不支持文本预览，请在访达中查看或查看原图');
+  }
+
+  const filePath = resolveSafeStoragePath(uploadsRoot, row.storage_path);
+  let info: Awaited<ReturnType<typeof stat>>;
+  try {
+    info = await stat(filePath);
+  } catch {
+    throw new HttpError(404, '附件文件不存在或已被移除');
+  }
+  if (!info.isFile()) throw new HttpError(404, '附件文件不可读取');
+
+  const { content, truncated } = await readBoundedUtf8File(filePath, MAX_TEXT_PREVIEW_BYTES);
+  return {
+    attachmentId: row.id,
+    filename: row.filename,
+    mimeType: row.mime_type,
+    localPath: filePath,
+    content,
+    truncated,
+  };
+}
+
+export async function cloneAttachments(
+  pool: Pool,
+  actor: RequestActor,
+  input: AttachmentCloneInput,
+  uploadsRoot: string,
+): Promise<CardAttachment[]> {
+  assertAgentProjectAccess(actor, input.projectId);
+  const uniqueIds = [...new Set(input.attachmentIds)];
+  if (uniqueIds.length === 0) return [];
+  if (uniqueIds.length > CARD_MAX_ATTACHMENTS) {
+    throw new HttpError(400, `单次最多支持克隆 ${CARD_MAX_ATTACHMENTS} 个附件`);
+  }
+
+  const placeholders = uniqueIds.map((_, i) => `$${i + 1}`).join(', ');
+  const { rows } = await pool.query<AttachmentRow>(
+    `SELECT ${ATTACHMENT_COLS} FROM card_attachments WHERE id IN (${placeholders})`,
+    uniqueIds,
+  );
+  const byId = new Map(rows.map(r => [r.id, r]));
+
+  const sources: Array<{ row: AttachmentRow; srcPath: string }> = [];
+  for (const id of uniqueIds) {
+    const row = byId.get(id);
+    if (!row) throw new HttpError(404, `附件不存在或已过期：${id}`);
+    if (row.project_id !== input.projectId) throw new HttpError(400, '附件不属于当前项目');
+    if (row.output_id !== null) throw new HttpError(400, '不支持将产出文件克隆为卡片输入附件');
+    if (row.kind !== 'image') throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
+
+    const srcPath = resolveSafeStoragePath(uploadsRoot, row.storage_path);
+    let info: Awaited<ReturnType<typeof stat>>;
+    try {
+      info = await stat(srcPath);
+    } catch {
+      throw new HttpError(404, `附件文件不存在或已被移除：${row.filename}`);
+    }
+    if (!info.isFile()) throw new HttpError(404, `附件文件不可读取：${row.filename}`);
+    sources.push({ row, srcPath });
+  }
+
+  const now = new Date();
+  const ym = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const staged: Array<{
+    id: string;
+    source: AttachmentRow;
+    storagePath: string;
+    diskPath: string;
+  }> = [];
+
+  try {
+    for (const { row, srcPath } of sources) {
+      const id = randomUUID();
+      const ext = safeExtension(row.filename, row.mime_type);
+      const storagePath = `${input.projectId}/${ym}/${id}${ext}`;
+      const diskPath = resolveSafeStoragePath(uploadsRoot, storagePath);
+      await mkdir(path.dirname(diskPath), { recursive: true, mode: 0o700 });
+      await copyFile(srcPath, diskPath);
+      await chmod(diskPath, 0o600);
+      staged.push({ id, source: row, storagePath, diskPath });
+    }
+
+    const insertedRows = await transaction(pool, async client => {
+      const out: AttachmentRow[] = [];
+      for (const item of staged) {
+        const inserted = (
+          await client.query<AttachmentRow>(
+            `INSERT INTO card_attachments(
+               id, project_id, card_id, event_id, filename, mime_type, kind, size_bytes, storage_path, uploaded_by_kind, uploaded_by_name
+             ) VALUES($1, $2, NULL, NULL, $3, $4, $5, $6, $7, $8, $9)
+             RETURNING ${ATTACHMENT_COLS}`,
+            [
+              item.id,
+              input.projectId,
+              item.source.filename,
+              item.source.mime_type,
+              item.source.kind,
+              item.source.size_bytes,
+              item.storagePath,
+              actor.kind,
+              actor.name,
+            ],
+          )
+        ).rows[0]!;
+        out.push(inserted);
+      }
+      return out;
+    });
+
+    return insertedRows.map(row => mapAttachment(row, uploadsRoot));
+  } catch (err) {
+    await Promise.all(staged.map(item => unlink(item.diskPath).catch(() => {})));
+    throw err;
+  }
+}
+
 export async function deleteAttachment(
   pool: Pool,
   attachmentId: string,
@@ -394,7 +644,11 @@ export async function bindAttachmentsToCard(
     card_id: string | null;
     event_id: string | null;
     output_id: string | null;
-  }>(`SELECT id, project_id, card_id, event_id, output_id FROM card_attachments WHERE id IN (${placeholders})`, unique);
+    kind: AttachmentKind;
+  }>(
+    `SELECT id, project_id, card_id, event_id, output_id, kind FROM card_attachments WHERE id IN (${placeholders})`,
+    unique,
+  );
   const byId = new Map(rows.map(r => [r.id, r]));
 
   for (const id of unique) {
@@ -403,6 +657,9 @@ export async function bindAttachmentsToCard(
     if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
     if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
       throw new HttpError(400, '附件已绑定到其他卡片');
+    }
+    if (row.kind !== 'image') {
+      throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
     }
   }
 
@@ -427,8 +684,8 @@ export async function validateAssistantRunAttachments(
   }
 
   const placeholders = unique.map((_, i) => `$${i + 1}`).join(', ');
-  const { rows } = await client.query<{ id: string; project_id: string }>(
-    `SELECT id, project_id FROM card_attachments WHERE id IN (${placeholders})`,
+  const { rows } = await client.query<{ id: string; project_id: string; kind: AttachmentKind }>(
+    `SELECT id, project_id, kind FROM card_attachments WHERE id IN (${placeholders})`,
     unique,
   );
   const byId = new Map(rows.map(r => [r.id, r]));
@@ -436,6 +693,7 @@ export async function validateAssistantRunAttachments(
     const row = byId.get(id);
     if (!row) throw new HttpError(400, `附件不存在或已过期：${id}`);
     if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
+    if (row.kind !== 'image') throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
   }
   return unique;
 }
@@ -458,7 +716,11 @@ export async function validateCommentAttachments(
     card_id: string | null;
     event_id: string | null;
     output_id: string | null;
-  }>(`SELECT id, project_id, card_id, event_id, output_id FROM card_attachments WHERE id IN (${placeholders})`, unique);
+    kind: AttachmentKind;
+  }>(
+    `SELECT id, project_id, card_id, event_id, output_id, kind FROM card_attachments WHERE id IN (${placeholders})`,
+    unique,
+  );
   const byId = new Map(rows.map(r => [r.id, r]));
   for (const id of unique) {
     const row = byId.get(id);
@@ -466,6 +728,9 @@ export async function validateCommentAttachments(
     if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
     if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
       throw new HttpError(400, '附件已绑定到其他卡片或评论');
+    }
+    if (row.kind !== 'image') {
+      throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
     }
   }
   return unique;

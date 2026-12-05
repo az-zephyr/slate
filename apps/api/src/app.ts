@@ -12,6 +12,7 @@ export async function createApp(options: {
   webOrigin?: string;
   sandboxRoot?: string;
   uploadsRoot?: string;
+  revealFile?: (filePath: string) => Promise<void>;
   logger?: boolean;
 }) {
   const app = Fastify({
@@ -45,6 +46,7 @@ export async function createApp(options: {
   registerRoutes(app, options.pool, streams, {
     sandboxRoot: options.sandboxRoot ?? config.sandboxRoot,
     uploadsRoot: options.uploadsRoot ?? config.uploadsDir,
+    ...(options.revealFile ? { revealFile: options.revealFile } : {}),
   });
   app.get('/health', async () => {
     await options.pool.query('SELECT 1');
