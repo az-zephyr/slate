@@ -389,8 +389,14 @@ export function createAntigravityDriver(): CliDriver {
           result.signal = sig;
           stderrTail = stripAnsi(stderr).trim().slice(-2000);
           recentEvents = streamState.recentEvents ?? [];
-          const combinedErr = `${stderr}\n${stdoutTail}\n${result.errorMessage ?? ''}`;
-          const authErr = detectAuthFailure(combinedErr, 'Antigravity', '请在本机重新登录 Antigravity');
+          const runFailed = !result.aborted && (code !== 0 || !result.completed);
+          const authErr = runFailed
+            ? detectAuthFailure(
+                `${stderr}\n${stdoutTail}\n${result.errorMessage ?? ''}`,
+                'Antigravity',
+                '请在本机重新登录 Antigravity',
+              )
+            : null;
           if (authErr) {
             result.authFailure = authErr;
             result.completed = false;
@@ -398,7 +404,7 @@ export function createAntigravityDriver(): CliDriver {
             runtimeAuthFailure = { failure: authErr, detectedAtMs: Date.now() };
           } else {
             if (result.completed && code === 0) runtimeAuthFailure = null;
-            if (!result.aborted && (code !== 0 || !result.completed) && !result.errorMessage) {
+            if (runFailed && !result.errorMessage) {
               result.errorMessage =
                 extractAgyStderrSummary(stderr) ??
                 (code === 0 && !streamState.sawResultEvent

@@ -250,7 +250,8 @@ export function createClaudeCodeDriver(): CliDriver {
                 result.finalOutput = ev.result;
                 options.onDelta?.(ev.result);
               }
-              if (ev.is_error === true && typeof ev.result === 'string') {
+              if (ev.is_error === true && typeof ev.result === 'string' && ev.result.trim()) {
+                result.errorMessage = ev.result.trim().slice(0, 300);
                 const authErr = detectAuthFailure(ev.result, 'Claude Code', '请在本机终端运行 claude 后执行 /login');
                 if (authErr) result.authFailure = authErr;
               }
@@ -318,7 +319,8 @@ export function createClaudeCodeDriver(): CliDriver {
           closed = true;
           result.outerExit = spawnFailed ? -1 : code;
           result.signal = sig;
-          if (!result.authFailure) {
+          const runFailed = !result.aborted && (code !== 0 || !result.completed);
+          if (runFailed && !result.authFailure) {
             const authErr = detectAuthFailure(
               `${stderr}\n${stdoutTail}`,
               'Claude Code',

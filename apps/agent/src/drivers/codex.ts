@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import type { CardRunStepInput } from '@slate/contracts';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
 import {
@@ -11,6 +12,7 @@ import {
   classifyToolStep,
   type DriverRunOptions,
   type DriverRunResult,
+  detectAuthFailure,
   findExecutable,
   stripAnsi,
 } from './types.js';
@@ -72,6 +74,154 @@ export function parseCodexDeviceOutput(output: string): { verificationUri: strin
   });
   const userCode = text.match(/\b[A-Z0-9]{4}-[A-Z0-9]{5}\b/)?.[0];
   return verificationUri && userCode ? { verificationUri, userCode } : null;
+}
+
+export interface CodexStreamState {
+  sessionId: string | null;
+  completed: boolean;
+  sawTurn: boolean;
+  streamedText: string;
+  finalOutput?: string;
+  errorMessage?: string;
+  emittedItemIds?: Set<string>;
+}
+
+function extractCodexErrorText(ev: Record<string, unknown>): string | undefined {
+  if (typeof ev.message === 'string' && ev.message.trim()) return ev.message.trim().slice(0, 300);
+  if (typeof ev.error === 'string' && ev.error.trim()) return ev.error.trim().slice(0, 300);
+  if (ev.error && typeof ev.error === 'object') {
+    const errObj = ev.error as Record<string, unknown>;
+    if (typeof errObj.message === 'string' && errObj.message.trim()) return errObj.message.trim().slice(0, 300);
+  }
+  return undefined;
+}
+
+export function extractCodexStderrSummary(stderr: string): string | undefined {
+  const lines = stripAnsi(stderr)
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean)
+    .filter(l => !/^warning:/i.test(l));
+  if (lines.length === 0) return undefined;
+  const errorLine = lines.find(l => /^(error|failed|fatal|unauthorized|forbidden|401\b)/i.test(l)) ?? lines[0];
+  return errorLine?.slice(0, 300);
+}
+
+export function applyCodexStreamLine(
+  line: string,
+  state: CodexStreamState,
+  callbacks?: {
+    onSessionId?: (sid: string) => void;
+    onActivity?: (text: string) => void;
+    onStep?: (step: CardRunStepInput) => void;
+    onDelta?: (text: string) => void;
+  },
+) {
+  let ev: Record<string, unknown>;
+  try {
+    ev = JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    return;
+  }
+
+  const emittedItemIds = state.emittedItemIds ?? new Set<string>();
+  state.emittedItemIds = emittedItemIds;
+
+  const type = typeof ev.type === 'string' ? ev.type : '';
+  if (type.startsWith('turn.') || type.startsWith('item.')) state.sawTurn = true;
+  if (type === 'thread.started' && !state.sessionId && typeof ev.thread_id === 'string') {
+    state.sessionId = ev.thread_id;
+    callbacks?.onSessionId?.(ev.thread_id);
+  }
+  if (type === 'turn.completed') {
+    state.completed = true;
+    state.errorMessage = undefined;
+  }
+  if (type === 'turn.failed' || type === 'error') {
+    state.completed = false;
+    const errText = extractCodexErrorText(ev);
+    if (errText) state.errorMessage = errText;
+  }
+  if (type.endsWith('.delta') && typeof ev.delta === 'string') {
+    state.streamedText += ev.delta;
+    if (state.streamedText.trim()) {
+      state.finalOutput = state.streamedText;
+      callbacks?.onDelta?.(state.streamedText);
+    }
+  }
+  if (type === 'item.started' || type === 'item.updated' || type === 'item.completed') {
+    const item = ev.item as Record<string, unknown> | undefined;
+    const itemId = typeof item?.id === 'string' ? item.id : undefined;
+    if (item?.type === 'command_execution' && typeof item.command === 'string') {
+      callbacks?.onActivity?.(`执行命令：${item.command.slice(0, 80)}`);
+      const key = itemId ? `cmd:${itemId}` : `cmd:${item.command}`;
+      if (!emittedItemIds.has(key)) {
+        emittedItemIds.add(key);
+        callbacks?.onStep?.(classifyCommandStep(item.command));
+      }
+    } else if (item?.type === 'mcp_tool_call') {
+      const toolName =
+        (typeof item.tool === 'string' && item.tool) || (typeof item.name === 'string' && item.name) || 'mcp_tool';
+      callbacks?.onActivity?.(`调用工具：${toolName.slice(0, 80)}`);
+      const key = itemId ? `tool:${itemId}` : `tool:${toolName}`;
+      if (!emittedItemIds.has(key)) {
+        emittedItemIds.add(key);
+        const args =
+          item.arguments && typeof item.arguments === 'object'
+            ? (item.arguments as Record<string, unknown>)
+            : undefined;
+        callbacks?.onStep?.(classifyToolStep(toolName, args));
+      }
+    } else if (item?.type === 'file_change' && type === 'item.completed') {
+      const key = itemId ? `file:${itemId}` : undefined;
+      if (!key || !emittedItemIds.has(key)) {
+        if (key) emittedItemIds.add(key);
+        const changes = Array.isArray(item.changes) ? item.changes : [];
+        const paths = changes
+          .map(c =>
+            c && typeof c === 'object' && typeof (c as { path?: unknown }).path === 'string'
+              ? (c as { path: string }).path
+              : '',
+          )
+          .filter(Boolean)
+          .slice(0, 4);
+        callbacks?.onStep?.({
+          kind: 'tool',
+          title: '修改文件',
+          ...(paths.length > 0 ? { detail: paths.join(', ').slice(0, 240) } : {}),
+        });
+      }
+    } else if (item?.type === 'web_search') {
+      const query = typeof item.query === 'string' ? item.query : undefined;
+      const key = itemId ? `web:${itemId}` : `web:${query ?? ''}`;
+      if (!emittedItemIds.has(key)) {
+        emittedItemIds.add(key);
+        callbacks?.onStep?.({
+          kind: 'tool',
+          title: '查阅外部资料',
+          ...(query ? { detail: query.slice(0, 240) } : {}),
+        });
+      }
+    } else if (item?.type === 'agent_message' && typeof item.text === 'string') {
+      if (item.text.trim()) {
+        state.streamedText = item.text;
+        state.finalOutput = item.text;
+        callbacks?.onDelta?.(item.text);
+        if (type === 'item.completed') {
+          const key = itemId ? `msg:${itemId}` : undefined;
+          if (!key || !emittedItemIds.has(key)) {
+            if (key) emittedItemIds.add(key);
+            callbacks?.onStep?.({
+              kind: 'message',
+              title: '阶段回复',
+              detail: item.text.replace(/\s+/g, ' ').trim().slice(0, 240),
+            });
+          }
+        }
+      }
+      callbacks?.onActivity?.(item.text.replace(/\s+/g, ' ').slice(0, 120));
+    }
+  }
 }
 
 export function createCodexDriver(): CliDriver {
@@ -175,6 +325,7 @@ export function createCodexDriver(): CliDriver {
       const env = baseEnv(options.binDir, ['CODEX_HOME', 'OPENAI_API_KEY']);
       const startedAt = new Date().toISOString();
       let sessionSave: Promise<void> | undefined;
+      let stderrTail = '';
 
       await atomicJson(options.recordFile, { ...result, args, startedAt });
       if (options.signal.aborted) {
@@ -186,12 +337,10 @@ export function createCodexDriver(): CliDriver {
         const child = spawn(bin, args, { cwd: options.workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
         let buf = '';
         let stderr = '';
-        let streamedText = '';
-        let sawTurn = false;
         let closed = false;
         let spawnFailed = false;
         let killTimer: NodeJS.Timeout | undefined;
-        const emittedItemIds = new Set<string>();
+        const streamState: CodexStreamState = { sessionId: null, completed: false, sawTurn: false, streamedText: '' };
 
         const stop = () => {
           if (closed || result.aborted) return;
@@ -208,102 +357,19 @@ export function createCodexDriver(): CliDriver {
         };
 
         const handleLine = (line: string) => {
-          try {
-            const ev = JSON.parse(line) as Record<string, unknown>;
-            const type = typeof ev.type === 'string' ? ev.type : '';
-            if (type.startsWith('turn.') || type.startsWith('item.')) sawTurn = true;
-            if (type === 'thread.started' && !result.sessionId && typeof ev.thread_id === 'string') {
-              result.sessionId = ev.thread_id;
-              sessionSave = options.onSessionStarted(ev.thread_id);
+          applyCodexStreamLine(line, streamState, {
+            onSessionId: sid => {
+              result.sessionId = sid;
+              sessionSave = options.onSessionStarted(sid);
               void sessionSave.catch(stop);
-            }
-            if (type === 'turn.completed') result.completed = true;
-            if (type === 'turn.failed' || type === 'error') result.completed = false;
-            if (type.endsWith('.delta') && typeof ev.delta === 'string') {
-              streamedText += ev.delta;
-              if (streamedText.trim()) {
-                result.finalOutput = streamedText;
-                options.onDelta?.(streamedText);
-              }
-            }
-            if (type === 'item.started' || type === 'item.updated' || type === 'item.completed') {
-              const item = ev.item as Record<string, unknown> | undefined;
-              const itemId = typeof item?.id === 'string' ? item.id : undefined;
-              if (item?.type === 'command_execution' && typeof item.command === 'string') {
-                options.onActivity?.(`执行命令：${item.command.slice(0, 80)}`);
-                const key = itemId ? `cmd:${itemId}` : `cmd:${item.command}`;
-                if (!emittedItemIds.has(key)) {
-                  emittedItemIds.add(key);
-                  options.onStep?.(classifyCommandStep(item.command));
-                }
-              } else if (item?.type === 'mcp_tool_call') {
-                const toolName =
-                  (typeof item.tool === 'string' && item.tool) ||
-                  (typeof item.name === 'string' && item.name) ||
-                  'mcp_tool';
-                options.onActivity?.(`调用工具：${toolName.slice(0, 80)}`);
-                const key = itemId ? `tool:${itemId}` : `tool:${toolName}`;
-                if (!emittedItemIds.has(key)) {
-                  emittedItemIds.add(key);
-                  const args =
-                    item.arguments && typeof item.arguments === 'object'
-                      ? (item.arguments as Record<string, unknown>)
-                      : undefined;
-                  options.onStep?.(classifyToolStep(toolName, args));
-                }
-              } else if (item?.type === 'file_change' && type === 'item.completed') {
-                const key = itemId ? `file:${itemId}` : undefined;
-                if (!key || !emittedItemIds.has(key)) {
-                  if (key) emittedItemIds.add(key);
-                  const changes = Array.isArray(item.changes) ? item.changes : [];
-                  const paths = changes
-                    .map(c =>
-                      c && typeof c === 'object' && typeof (c as { path?: unknown }).path === 'string'
-                        ? (c as { path: string }).path
-                        : '',
-                    )
-                    .filter(Boolean)
-                    .slice(0, 4);
-                  options.onStep?.({
-                    kind: 'tool',
-                    title: '修改文件',
-                    ...(paths.length > 0 ? { detail: paths.join(', ').slice(0, 240) } : {}),
-                  });
-                }
-              } else if (item?.type === 'web_search') {
-                const query = typeof item.query === 'string' ? item.query : undefined;
-                const key = itemId ? `web:${itemId}` : `web:${query ?? ''}`;
-                if (!emittedItemIds.has(key)) {
-                  emittedItemIds.add(key);
-                  options.onStep?.({
-                    kind: 'tool',
-                    title: '查阅外部资料',
-                    ...(query ? { detail: query.slice(0, 240) } : {}),
-                  });
-                }
-              } else if (item?.type === 'agent_message' && typeof item.text === 'string') {
-                if (item.text.trim()) {
-                  streamedText = item.text;
-                  result.finalOutput = item.text;
-                  options.onDelta?.(item.text);
-                  if (type === 'item.completed') {
-                    const key = itemId ? `msg:${itemId}` : undefined;
-                    if (!key || !emittedItemIds.has(key)) {
-                      if (key) emittedItemIds.add(key);
-                      options.onStep?.({
-                        kind: 'message',
-                        title: '阶段回复',
-                        detail: item.text.replace(/\s+/g, ' ').trim().slice(0, 240),
-                      });
-                    }
-                  }
-                }
-                options.onActivity?.(item.text.replace(/\s+/g, ' ').slice(0, 120));
-              }
-            }
-          } catch {
-            /* ignore non-json */
-          }
+            },
+            onActivity: options.onActivity,
+            onStep: options.onStep,
+            onDelta: options.onDelta,
+          });
+          result.completed = streamState.completed;
+          if (streamState.finalOutput !== undefined) result.finalOutput = streamState.finalOutput;
+          result.errorMessage = streamState.errorMessage;
         };
 
         options.signal.addEventListener('abort', stop, { once: true });
@@ -326,10 +392,11 @@ export function createCodexDriver(): CliDriver {
           closed = true;
           result.outerExit = spawnFailed ? -1 : code;
           result.signal = sig;
+          stderrTail = stripAnsi(stderr).trim().slice(-2000);
           if (
             options.sessionId &&
             !result.sessionId &&
-            !sawTurn &&
+            !streamState.sawTurn &&
             !result.aborted &&
             !sig &&
             !spawnFailed &&
@@ -338,6 +405,21 @@ export function createCodexDriver(): CliDriver {
             /thread\/resume/i.test(stderr)
           ) {
             result.resumeUnavailable = true;
+          }
+          const runFailed = !result.aborted && (code !== 0 || !result.completed);
+          if (runFailed) {
+            const authErr = detectAuthFailure(
+              `${stderr}\n${result.errorMessage ?? ''}`,
+              'Codex',
+              '请在看板 Agent 面板点击设备登录，或在本机运行 codex login',
+            );
+            if (authErr) {
+              result.authFailure = authErr;
+              result.completed = false;
+              result.errorMessage = authErr.loginMessage;
+            } else if (!result.errorMessage) {
+              result.errorMessage = extractCodexStderrSummary(stderr);
+            }
           }
           clearTimeout(killTimer);
           options.signal.removeEventListener('abort', stop);
@@ -351,7 +433,13 @@ export function createCodexDriver(): CliDriver {
       try {
         await sessionSave;
       } finally {
-        await atomicJson(options.recordFile, { ...result, args, startedAt, finishedAt: new Date().toISOString() });
+        await atomicJson(options.recordFile, {
+          ...result,
+          args,
+          ...(stderrTail && (!result.completed || result.outerExit !== 0) ? { stderrTail } : {}),
+          startedAt,
+          finishedAt: new Date().toISOString(),
+        });
       }
       return result;
     },

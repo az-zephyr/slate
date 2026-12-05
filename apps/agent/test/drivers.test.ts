@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CardDetail, CardEvent } from '@slate/contracts';
@@ -7,10 +7,19 @@ import {
   type AgyStreamState,
   agyArgs,
   applyAgyStreamLine,
+  createAntigravityDriver,
   extractAgyStderrSummary,
 } from '../src/drivers/antigravity.js';
-import { claudeArgs, parseClaudeAuthStatus } from '../src/drivers/claude-code.js';
-import { codexArgs, parseCodexDeviceOutput, parseCodexLoginStatus } from '../src/drivers/codex.js';
+import { claudeArgs, createClaudeCodeDriver, parseClaudeAuthStatus } from '../src/drivers/claude-code.js';
+import {
+  applyCodexStreamLine,
+  type CodexStreamState,
+  codexArgs,
+  createCodexDriver,
+  extractCodexStderrSummary,
+  parseCodexDeviceOutput,
+  parseCodexLoginStatus,
+} from '../src/drivers/codex.js';
 import { classifyCommandStep, classifyToolStep, detectAuthFailure, findExecutable } from '../src/drivers/types.js';
 import { resolveUserPath } from '../src/local.js';
 import { buildPrompt } from '../src/loop.js';
@@ -389,5 +398,175 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
       { kind: 'slate', title: '调用 slate read（读取卡片）', detail: 'slate read' },
       { kind: 'message', title: '阶段回复', detail: '已完成排查并更新文档' },
     ]);
+  });
+
+  it('parses Codex stream-json errors, transient recovery, steps, and stderr summaries', () => {
+    const state: CodexStreamState = { sessionId: null, completed: false, sawTurn: false, streamedText: '' };
+    const steps: Array<{ kind: string; title: string; detail?: string }> = [];
+    const cbs = { onStep: (s: { kind: string; title: string; detail?: string }) => steps.push(s) };
+
+    applyCodexStreamLine(JSON.stringify({ type: 'thread.started', thread_id: 'thr-1' }), state, cbs);
+    applyCodexStreamLine(JSON.stringify({ type: 'error', message: 'Reconnecting... 1/5' }), state, cbs);
+    expect(state.errorMessage).toBe('Reconnecting... 1/5');
+
+    // Duplicate command_execution updates for the same item id emit once
+    applyCodexStreamLine(
+      JSON.stringify({
+        type: 'item.started',
+        item: { id: 'cmd-1', type: 'command_execution', command: 'slate read' },
+      }),
+      state,
+      cbs,
+    );
+    applyCodexStreamLine(
+      JSON.stringify({
+        type: 'item.completed',
+        item: { id: 'cmd-1', type: 'command_execution', command: 'slate read' },
+      }),
+      state,
+      cbs,
+    );
+    applyCodexStreamLine(JSON.stringify({ type: 'turn.completed' }), state, cbs);
+
+    expect(state.sessionId).toBe('thr-1');
+    expect(state.completed).toBe(true);
+    expect(state.errorMessage).toBeUndefined();
+    expect(steps).toEqual([{ kind: 'slate', title: '调用 slate read（读取卡片）', detail: 'slate read' }]);
+
+    applyCodexStreamLine(
+      JSON.stringify({ type: 'turn.failed', error: { message: 'rate limit exceeded' } }),
+      state,
+      cbs,
+    );
+    expect(state.completed).toBe(false);
+    expect(state.errorMessage).toBe('rate limit exceeded');
+
+    expect(extractCodexStderrSummary('warning: deprecated flag\nError: model not found\ndetail')).toBe(
+      'Error: model not found',
+    );
+    expect(extractCodexStderrSummary('warning: only a warning')).toBeUndefined();
+  });
+
+  it('avoids false auth failures on completed runs and extracts Codex runtime auth/stderr errors', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'slate-driver-run-'));
+    const binDir = path.join(tmp, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const writeFakeBin = (name: string, body: string) => {
+      const p = path.join(tmp, name);
+      writeFileSync(p, `#!/bin/sh\n${body}\n`);
+      chmodSync(p, 0o755);
+      return p;
+    };
+
+    const prevClaude = process.env.CLAUDE_BIN;
+    const prevAgy = process.env.AGY_BIN;
+    const prevCodex = process.env.CODEX_BIN;
+    try {
+      // 1. Claude Code successful run mentioning auth error strings must NOT trigger false authFailure
+      process.env.CLAUDE_BIN = writeFakeBin(
+        'fake-claude-ok',
+        `cat >/dev/null
+printf '%s\\n' '{"type":"assistant","session_id":"c-1","message":{"content":[{"type":"text","text":"Fixed API Error: 401 OAuth access token has expired handling"}]}}'
+printf '%s\\n' '{"type":"result","session_id":"c-1","is_error":false,"result":"Fixed API Error: 401 OAuth access token has expired handling"}'`,
+      );
+      const claudeOk = await createClaudeCodeDriver().run({
+        prompt: 'fix auth test',
+        workDir: tmp,
+        binDir,
+        signal: new AbortController().signal,
+        recordFile: path.join(tmp, 'claude-ok.json'),
+        onSessionStarted: async () => {},
+      });
+      expect(claudeOk.completed).toBe(true);
+      expect(claudeOk.authFailure).toBeUndefined();
+
+      // 2. Claude Code error result preserves errorMessage without misclassifying as auth failure
+      process.env.CLAUDE_BIN = writeFakeBin(
+        'fake-claude-err',
+        `cat >/dev/null
+printf '%s\\n' '{"type":"result","session_id":"c-2","is_error":true,"result":"Credit balance is too low"}'
+exit 1`,
+      );
+      const claudeErr = await createClaudeCodeDriver().run({
+        prompt: 'run task',
+        workDir: tmp,
+        binDir,
+        signal: new AbortController().signal,
+        recordFile: path.join(tmp, 'claude-err.json'),
+        onSessionStarted: async () => {},
+      });
+      expect(claudeErr.completed).toBe(false);
+      expect(claudeErr.authFailure).toBeUndefined();
+      expect(claudeErr.errorMessage).toBe('Credit balance is too low');
+
+      // 3. Antigravity successful run mentioning login-required text must NOT trigger false authFailure
+      process.env.AGY_BIN = writeFakeBin(
+        'fake-agy-ok',
+        `printf '%s\\n' '{"event":"init","conversation_id":"a-1"}'
+printf '%s\\n' '{"event":"result","result":{"conversation_id":"a-1","status":"SUCCESS","response":"Updated not logged in banner and login required copy"}}'`,
+      );
+      const agyOk = await createAntigravityDriver().run({
+        prompt: 'fix banner',
+        workDir: tmp,
+        binDir,
+        signal: new AbortController().signal,
+        recordFile: path.join(tmp, 'agy-ok.json'),
+        onSessionStarted: async () => {},
+      });
+      expect(agyOk.completed).toBe(true);
+      expect(agyOk.authFailure).toBeUndefined();
+
+      // 4. Codex failed run with 401/token_expired sets authFailure + friendly errorMessage
+      process.env.CODEX_BIN = writeFakeBin(
+        'fake-codex-auth',
+        `cat >/dev/null
+printf '%s\\n' '{"type":"turn.failed","error":{"message":"401 Unauthorized: token_expired"}}'
+echo 'stderr: 401 unauthorized' >&2
+exit 1`,
+      );
+      const codexAuthRecord = path.join(tmp, 'codex-auth.json');
+      const codexAuth = await createCodexDriver().run({
+        prompt: 'do work',
+        workDir: tmp,
+        binDir,
+        signal: new AbortController().signal,
+        recordFile: codexAuthRecord,
+        onSessionStarted: async () => {},
+      });
+      expect(codexAuth.completed).toBe(false);
+      expect(codexAuth.authFailure?.loginState).toBe('expired');
+      expect(codexAuth.errorMessage).toContain('Codex 令牌已过期');
+      expect(JSON.parse(readFileSync(codexAuthRecord, 'utf8')).stderrTail).toContain('401 unauthorized');
+
+      // 5. Codex non-auth failure extracts stderr summary and persists stderrTail
+      process.env.CODEX_BIN = writeFakeBin(
+        'fake-codex-stderr',
+        `cat >/dev/null
+echo 'warning: ignoring config' >&2
+echo 'Error: model not found' >&2
+exit 1`,
+      );
+      const codexErrRecord = path.join(tmp, 'codex-err.json');
+      const codexErr = await createCodexDriver().run({
+        prompt: 'do work',
+        workDir: tmp,
+        binDir,
+        signal: new AbortController().signal,
+        recordFile: codexErrRecord,
+        onSessionStarted: async () => {},
+      });
+      expect(codexErr.completed).toBe(false);
+      expect(codexErr.authFailure).toBeUndefined();
+      expect(codexErr.errorMessage).toBe('Error: model not found');
+      expect(JSON.parse(readFileSync(codexErrRecord, 'utf8')).stderrTail).toContain('Error: model not found');
+    } finally {
+      if (prevClaude === undefined) delete process.env.CLAUDE_BIN;
+      else process.env.CLAUDE_BIN = prevClaude;
+      if (prevAgy === undefined) delete process.env.AGY_BIN;
+      else process.env.AGY_BIN = prevAgy;
+      if (prevCodex === undefined) delete process.env.CODEX_BIN;
+      else process.env.CODEX_BIN = prevCodex;
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
