@@ -22,6 +22,7 @@ description: Collaborate with the human and sibling CLI agents on Slate cards us
 | `slate output [cardId]` | 交付任务产出：支持 `filename` + `content` 直接托管长篇 Markdown 报告（文件名即展示名，不改原目录）、`--file <路径>` 一键上传图片/文档/制品，或挂接 `path` / `branch` / `url` | `slate output --file ./report.md --filename "调研报告.md"` |
 | `slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mime>]` | 托管本机图片或普通文件（上限 20MB）；默认返回未绑定 `id` 供 `slate comment` / `slate create` 的 `attachmentIds` 引用，加 `--bind-card` 直接挂到卡片附件区（任务交付报告/制品请使用 `slate output --file`） | `slate upload ./result.png` |
 | `slate ask [cardId]` | 遇到需要人拍板的取舍/阻塞时发起结构化待确认决策（`options` 可省略作开放式提问；提供时须为 **2～6 项且 `id` 唯一**，支持对象或字符串数组简写） | `slate ask <<'JSON' {"question":"...","options":[...]} JSON` |
+| `slate worktree [cardId]` | 当任务确实需要修改绑定 Git 仓库的代码并跑测试时，按需申请或复用独立 Git worktree 与专属分支（`slate/<cardShort>/<driver>-<actorShort>`），并自动上报协作者状态；非改代码任务无需调用 | `slate worktree` |
 
 ### 常用示例
 
@@ -48,6 +49,10 @@ slate update <<'JSON'
   "summary": "补充关键设计取舍并勾选第一项"
 }
 JSON
+
+# 2b. 仅当确实需要修改绑定 Git 仓库的源码并跑测试时，先申请独立 Git 分支与隔离 worktree：
+# （调研、评审、写方案、整理文档、数据分析等非改代码任务不要建 worktree！）
+slate worktree
 
 # 3. 交付任务产出（文件名直接作为展示名，无需再另起标题；报告用 filename+content 托管交付，文件/图用 --file 上传，代码改动挂 path + branch）
 slate output <<'JSON'
@@ -92,9 +97,10 @@ JSON
 
 1. **并发防踩踏（`expectedVersion` + `checklistOps`）**：多 Agent 同卡并行或人机共编时，优先使用 `checklistOps`（`add` / `update` / `remove`）局部更新清单，并传入上次 `slate read` 拿到的 `expectedVersion`；若返回 `409` 版本冲突，先 `slate read` 获取最新状态再合并重试，避免整数组覆盖伙伴的勾选记录。
 2. **状态冲突自感知**：如果同卡并行伙伴已经先把卡片推到了 `review`，你调用 `slate status review` 时会收到 `changed: false` 以及当前状态、上次变更者和已有产出列表。**请根据返回信息，用 `slate output` 挂载你自己的产出，并用 `slate comment` 补充额外说明或整合建议**。
-3. **目录隔离与只读互访**：
-   - 请只在你当前的工作目录（独立 worktree 或专属子目录）内修改文件；
-   - 如果同卡其他 Agent 已在卡片 `participants` 中上报了 `workDir` / `branch`，你可以**只读**查看他们的文件或代码来做 Review、联调或汇总，但不要直接往对方的隔离目录里写文件。
+3. **按需创建 Worktree 与目录隔离**：
+   - **非改代码任务不要建 worktree**：调研、方案设计、代码评审、文档梳理、数据分析等无需修改仓库源码的任务，直接**只读查阅** Prompt 中提供的「项目原目录」，在当前专属工作目录完成，并通过 `slate output` 交付报告或文件（不要为非代码任务创建冗余 Git 分支）；
+   - **改代码任务按需申请 worktree**：确实需要修改仓库代码文件并运行构建/测试验证时，先调用 `slate worktree` 获取独立分支与隔离目录（若项目未绑定 Git 仓库会返回 `ok: false` 与自愈 `hint`，按提示直接在当前专属目录工作即可），随后在返回的 `workDir` 内完成代码改动与提交，最后用 `slate output` 挂载 `branch`、`path` 与变更摘要；
+   - **只读互访原则**：只在你自己的工作目录（当前专属子目录或按需申请的独立 worktree）内修改文件；如果同卡其他 Agent 已在卡片 `participants` 中上报了 `workDir` / `branch`，你可以**只读**查看他们的文件或代码来做 Review、联调或汇总，但不要直接往对方的隔离目录里写文件。
 4. **字段与命令正交分工（避免冗余刷屏与职责混淆）**：
    - **`body`（任务文档）**：只放任务目标、背景、边界约束与验收标准（如有补充需求再精简修订）；**严禁把长篇调研报告、架构盘点、设计方案或评审报告等交付成果写进 `body`**，也不要在 `body` 中复述 `checklist` 步骤。
    - **`slate output`（产出与交付）**：任务产出的调研报告、方案文档、评审结论等长文档，统一通过 `slate output` 传 `content`（自动托管为 `.md` 交付物，支持预览与下载，不污染业务仓库）或 `slate output --file <路径>` 上传文件/截图；代码类交付挂 `branch` / `path` / `summary`。

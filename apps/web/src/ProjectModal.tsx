@@ -15,9 +15,9 @@ import { Select } from './Select';
 const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string; description: string; hint: string }[] = [
   {
     value: 'auto',
-    label: '自动隔离（推荐）',
-    description: '自动按任务隔离目录（Git 目录自动建独立分支），防止互相覆盖',
-    hint: '自动隔离，防止多 Agent 互相覆盖',
+    label: '按需隔离（默认推荐）',
+    description: '先给轻量独立工作目录，Agent 需要改 Git 代码时自动按需申请独立分支',
+    hint: '先给轻量独立目录，改代码时按需申请独立分支',
   },
   {
     value: 'isolated_dir',

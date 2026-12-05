@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ensureWorktree, isGitRepoWithCommit, resolveCardWorktreeTarget, resolveUserPath } from './git-worktree.mjs';
 
 const ALLOWED_STATUSES = new Set(['todo', 'doing', 'review']);
 const LIST_STATUSES = new Set(['todo', 'doing', 'review', 'done']);
@@ -100,6 +101,11 @@ const COMMAND_HELP = {
     '示例：slate upload ./screenshot.png',
     '      slate upload ./spec.pdf --bind-card',
   ].join('\n'),
+  worktree: [
+    '用法：slate worktree [cardId]',
+    '说明：在项目绑定含提交历史的 Git 仓库时，按需为当前 Agent 创建或复用独立 Git worktree 与隔离分支（slate/<cardShort>/<driver>-<actorShort>），并自动上报给看板协作者状态；仅需调研/方案/评审/文档时无需调用。',
+    '示例：slate worktree',
+  ].join('\n'),
 };
 
 function resolveHelp(command) {
@@ -119,18 +125,19 @@ export function formatUsage(readOnly = false) {
     ].join('\n');
   }
   return [
-    '用法：slate <list|read|events|agents|create|update|status|comment|output|ask|upload> [args] < json',
-    '  list    筛选当前项目任务卡片',
-    '  read    读取卡片当前快照（默认不含 revisions，默认最近 30 条事件）',
-    '  events  按游标增量拉取事件时间线',
-    '  agents  查看项目协作者 Agent 列表与在线状态',
-    '  create  新建任务卡片或拆分子卡',
-    '  update  编辑卡片内容或通过 checklistOps 增量更新清单（支持 expectedVersion 乐观锁）',
-    '  status  切换状态（todo|doing|review）',
-    '  comment 发表评论或附图说明',
-    '  output  挂载交付产出（托管 Markdown 报告 content、--file 上传文件/截图、或仓库路径/分支）',
-    '  ask     发起结构化人工决策并挂起等待确认',
-    '  upload  托管本机图片或普通文件（供卡片附件或评论附件引用；任务交付物请用 output）',
+    '用法：slate <list|read|events|agents|create|update|status|comment|output|ask|upload|worktree> [args] < json',
+    '  list     筛选当前项目任务卡片',
+    '  read     读取卡片当前快照（默认不含 revisions，默认最近 30 条事件）',
+    '  events   按游标增量拉取事件时间线',
+    '  agents   查看项目协作者 Agent 列表与在线状态',
+    '  create   新建任务卡片或拆分子卡',
+    '  update   编辑卡片内容或通过 checklistOps 增量更新清单（支持 expectedVersion 乐观锁）',
+    '  status   切换状态（todo|doing|review）',
+    '  comment  发表评论或附图说明',
+    '  output   挂载交付产出（托管 Markdown 报告 content、--file 上传文件/截图、或仓库路径/分支）',
+    '  ask      发起结构化人工决策并挂起等待确认',
+    '  upload   托管本机图片或普通文件（供卡片附件或评论附件引用；任务交付物请用 output）',
+    '  worktree 按需为改代码任务申请或复用独立 Git worktree 与隔离分支',
     '运行 slate <子命令> --help 查看具体参数与 JSON 示例。',
   ].join('\n');
 }
@@ -621,8 +628,91 @@ export function createSlateCommand(request, defaults) {
       };
     }
 
+    if (command === 'worktree') {
+      if (argv[0]?.startsWith('-')) {
+        throw new Error(`不支持的 worktree 参数：${argv[0]}（运行 slate worktree --help 查看用法）`);
+      }
+      if (argv.length > 1) {
+        throw new Error(`多余的 worktree 参数：${argv[1]}（运行 slate worktree --help 查看用法）`);
+      }
+      const targetCardId = argv[0] ?? defaults.cardId;
+      if (!targetCardId) throw new Error('请提供 cardId（用法：slate worktree [cardId]）');
+      const currentWorkDir = defaults.workDir ?? process.cwd();
+
+      let { projectRoot: rawRootPath, parallelMode, agentId, driver } = defaults;
+      if ((rawRootPath === undefined || (rawRootPath && parallelMode === undefined)) && defaults.projectId) {
+        const project = await request(`/projects/${defaults.projectId}`);
+        rawRootPath ??= project?.rootPath ?? null;
+        parallelMode ??= project?.parallelMode;
+      }
+
+      if (!rawRootPath || !String(rawRootPath).trim()) {
+        return {
+          ok: false,
+          reason: 'no_root_path',
+          workDir: currentWorkDir,
+          hint: '当前项目未绑定本机目录，请直接在专属目录中工作并通过 slate output 交付',
+        };
+      }
+
+      const projectRoot = resolveUserPath(String(rawRootPath));
+      if (parallelMode === 'shared') {
+        return {
+          ok: false,
+          reason: 'shared_mode',
+          workDir: projectRoot,
+          projectRoot,
+          hint: '当前工作空间隔离模式为「直接改原目录」(shared)，请直接在当前项目目录中工作',
+        };
+      }
+
+      if (!isGitRepoWithCommit(projectRoot)) {
+        return {
+          ok: false,
+          reason: 'not_git_repo',
+          workDir: currentWorkDir,
+          projectRoot,
+          hint: '当前项目未绑定 Git 仓库，请直接在专属目录中工作并通过 slate output 交付',
+        };
+      }
+
+      if (!agentId || !driver) {
+        const me = await request('/agents/me');
+        agentId ??= me?.id;
+        driver ??= me?.driver;
+      }
+      if (!agentId || !driver) {
+        throw new Error('缺少 agentId 或 driver，无法生成 worktree 分支名称');
+      }
+
+      const { worktreeDir, branch } = resolveCardWorktreeTarget(projectRoot, {
+        cardId: targetCardId,
+        agentId,
+        driver,
+      });
+      const result = await ensureWorktree(projectRoot, worktreeDir, branch);
+      if (!result.ok) throw new Error(result.error);
+
+      await request(`/cards/${targetCardId}/processing`, {
+        method: 'POST',
+        body: {
+          workDir: result.workDir,
+          branch: result.branch,
+          activityText: result.created ? `已创建独立分支 ${result.branch}` : `已复用独立分支 ${result.branch}`,
+        },
+      });
+
+      return {
+        ok: true,
+        workDir: result.workDir,
+        branch: result.branch,
+        created: result.created,
+        projectRoot,
+      };
+    }
+
     throw new Error(
-      `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, status, comment, output, ask, upload（运行 slate --help 查看说明）`,
+      `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, status, comment, output, ask, upload, worktree（运行 slate --help 查看说明）`,
     );
   };
 }
@@ -679,7 +769,7 @@ export async function main(
         return 0;
       }
       throw new Error(
-        `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, status, comment, output, ask, upload（运行 slate --help 查看说明）`,
+        `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, status, comment, output, ask, upload, worktree（运行 slate --help 查看说明）`,
       );
     }
 
@@ -687,6 +777,11 @@ export async function main(
     const defaults = {
       cardId: runtime.cardId,
       projectId: runtime.projectId,
+      agentId: runtime.agentId ?? cred.agentId,
+      driver: runtime.driver ?? cred.driver,
+      projectRoot: runtime.projectRoot,
+      parallelMode: runtime.parallelMode,
+      workDir: runtime.workDir,
       readOnly: Boolean(runtime.readOnly),
     };
     assertWritable(defaults, command);

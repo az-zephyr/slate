@@ -1,0 +1,186 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { CardDetail, CardEvent, CardParticipant, Project } from '@slate/contracts';
+import { describe, expect, it } from 'vitest';
+import { execGit } from '../../../scripts/git-worktree.mjs';
+import type { CliDriver } from '../src/drivers/index.js';
+import { AgentLoop, buildPrompt } from '../src/loop.js';
+import { prepareCardWorkspace } from '../src/workspace.js';
+
+const agentId = '11111111-1111-4111-8111-111111111111';
+const cardId = '33333333-3333-4333-8333-333333333331';
+const projectId = '44444444-4444-4444-8444-444444444444';
+const [cardShort, actorShort] = [cardId.slice(0, 8), agentId.slice(0, 8)] as const;
+const branch = `slate/${cardShort}/codex-${actorShort}`;
+const now = new Date().toISOString();
+
+const pBase = { id: projectId, name: '测试', description: '', defaultAgentId: agentId, createdAt: now };
+const proj = (m: Project['parallelMode'], rootPath: string): Project => ({ ...pBase, parallelMode: m, rootPath });
+const evHead = {
+  id: '55555555-5555-4555-8555-555555555701',
+  serverSeq: '1',
+  projectId,
+  cardId,
+  type: 'comment' as const,
+};
+const evWho = { actorKind: 'human' as const, actorId: 'u', actorName: '我', createdAt: now };
+const ev: CardEvent = { ...evHead, ...evWho, data: { text: '@Codex', targetActorIds: [agentId] } };
+const empty = { tags: [], checklist: [], outputs: [], attachments: [], decisions: [], children: [], revisions: [] };
+const zeros = { checklistTotal: 0, checklistDone: 0, outputCount: 0, attachmentCount: 0, pendingDecisionCount: 0 };
+const who = { createdByKind: 'human' as const, createdById: 'u', createdByName: '我' };
+const dates = { archivedAt: null, completedAt: null, createdAt: now, updatedAt: now };
+const pInfo = { agentId, agentName: 'Codex', driver: 'codex' as const, state: 'running' as const, processing: true };
+const pNil = { activityText: '', branch, lastOutcome: null, lastOutcomeEventId: null, lastOutcomeSummary: null };
+const mkActor = (workDir: string): CardParticipant => ({ ...pInfo, ...pNil, workDir, updatedAt: now });
+const cIds = { id: cardId, projectId, projectName: 'T', parentId: null, defaultAgentId: agentId, title: 'wt' };
+const cBody = { body: '', bodyPreview: '', status: 'doing' as const, priority: 'high' as const, commentCount: 1 };
+const cPos = { position: 0, version: 1, events: [ev], ...empty, ...zeros, ...who, ...dates };
+const mkCard = (participants: CardParticipant[] = []): CardDetail => ({ ...cIds, ...cBody, ...cPos, participants });
+const wsBase = { branch: null, gitAvailable: true, skillPath: 'SKILL.md', runtimeConfigFile: 'rt.json' };
+const mkWs = (dir: string, workDir: string) => ({ ...wsBase, workDir, projectRoot: dir, binDir: dir });
+
+describe('Workspace & On-Demand Worktree', () => {
+  it('prepares actor dirs in auto mode while preserving explicit worktree mode', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-ws-'));
+    const [repoDir, plainDir, localDir, sandboxDir] = ['git', 'plain', 'local', 'sandbox'].map(n =>
+      path.join(tmp, n),
+    ) as [string, string, string, string];
+    mkdirSync(repoDir);
+    mkdirSync(plainDir);
+    const git = (...a: string[]) => execGit(a, { stdio: 'ignore' });
+    git('init', repoDir);
+    git('-C', repoDir, 'config', 'user.email', 't@e.com');
+    git('-C', repoDir, 'config', 'user.name', 'T');
+    writeFileSync(path.join(repoDir, 'README.md'), '# Repo\n');
+    git('-C', repoDir, 'add', 'README.md');
+    git('-C', repoDir, 'commit', '-m', 'init');
+    const credFile = path.join(tmp, 'cred.json');
+    writeFileSync(credFile, '{}', { mode: 0o600 });
+    const actorDir = (base: string) => path.join(base, '.slate-actors', cardShort, actorShort);
+    const wtDir = path.join(repoDir, '.slate-worktrees', cardShort, actorShort);
+    const baseOpts = { cardId, agentId, driver: 'codex' as const, credentialFile: credFile, localDir, sandboxDir };
+    const cases: Array<[Project['parallelMode'], string, string, string | null, string | null, boolean]> = [
+      ['auto', repoDir, actorDir(repoDir), null, repoDir, true],
+      ['auto', plainDir, actorDir(plainDir), null, plainDir, false],
+      ['auto', '', path.join(sandboxDir, 'cards', cardId, 'actors', agentId), null, null, false],
+      ['shared', repoDir, repoDir, null, repoDir, true],
+      ['worktree', repoDir, wtDir, branch, repoDir, true],
+    ];
+    try {
+      for (const [mode, rootPath, workDir, expBranch, projectRoot, gitAvailable] of cases) {
+        const res = await prepareCardWorkspace({ ...baseOpts, project: proj(mode, rootPath), runId: mode });
+        expect(res).toMatchObject({ workDir, branch: expBranch, projectRoot, gitAvailable });
+        expect(existsSync(res.workDir)).toBe(true);
+        if (mode === 'auto' && rootPath === repoDir) {
+          expect(existsSync(path.join(repoDir, '.slate-worktrees'))).toBe(false);
+          const rt = JSON.parse(readFileSync(res.runtimeConfigFile, 'utf8')) as Record<string, unknown>;
+          expect(rt).toMatchObject({ credentialFile: credFile, cardId, projectId, agentId, driver: 'codex' });
+          expect(rt).toMatchObject({ parallelMode: 'auto', projectRoot: repoDir, workDir, branch: null });
+        }
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('guides slate worktree in buildPrompt, suppresses in shared mode, and handles resume/missing worktree', () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-prompt-'));
+    const repoDir = path.join(tmp, 'repo');
+    const actorDir = path.join(repoDir, '.slate-actors', cardShort, actorShort);
+    const wtDir = path.join(repoDir, '.slate-worktrees', cardShort, actorShort);
+    mkdirSync(wtDir, { recursive: true });
+    const promptFor = (mode: Project['parallelMode'], participants: CardParticipant[] = [], workDir = actorDir) =>
+      buildPrompt({
+        agentName: 'Codex',
+        driver: 'codex',
+        card: mkCard(participants),
+        event: ev,
+        workspace: mkWs(repoDir, workDir),
+        project: proj(mode, repoDir),
+        agentId,
+      });
+    try {
+      expect(promptFor('auto')).toContain(`项目原目录（只读查阅/参考）：${repoDir}`);
+      expect(promptFor('auto')).toContain('可运行 slate worktree 申请独立 Git 分支与隔离目录');
+      expect(promptFor('shared', [], repoDir)).not.toContain('项目原目录（只读查阅/参考）');
+      expect(promptFor('shared', [], repoDir)).not.toContain('可运行 slate worktree');
+
+      const p = mkActor(wtDir);
+      expect(promptFor('auto', [p])).toContain(`你此前已为本卡创建过独立 Git worktree：${wtDir}（分支：${branch}）`);
+      expect(promptFor('auto', [p])).not.toContain('可运行 slate worktree 申请独立 Git 分支与隔离目录');
+
+      rmSync(wtDir, { recursive: true, force: true });
+      expect(promptFor('auto', [p])).not.toContain('你此前已为本卡创建过独立 Git worktree');
+      expect(promptFor('auto', [p])).toContain('可运行 slate worktree 申请独立 Git 分支与隔离目录');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves existing worktree on initial processing and omits workDir in activity heartbeats', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-hb-'));
+    const [actorDir, wtDir] = [path.join(tmp, 'actor'), path.join(tmp, 'wt')] as const;
+    mkdirSync(wtDir);
+    const card = mkCard([mkActor(wtDir)]);
+    const payloads: Array<{ workDir?: string; branch?: string; activityText: string }> = [];
+    let polled = false;
+    const driver: CliDriver = {
+      type: 'codex',
+      authMode: 'device_flow',
+      binaryPath: () => '/usr/local/bin/codex',
+      checkAuth: async () => ({ loginState: 'logged_in' }),
+      run: async opts => {
+        await opts.onSessionStarted('sess-1');
+        opts.onActivity?.('正在独立分支修改测试');
+        return { driver: 'codex', sessionId: 'sess-1', outerExit: 0, signal: null, completed: true, aborted: false };
+      },
+    };
+    const f = (n: string) => path.join(tmp, n);
+    const loop = new AgentLoop(
+      {
+        events: async () => {
+          if (polled) return { events: [], nextCursor: '1', hasMore: false };
+          polled = true;
+          return { events: [ev], nextCursor: '1', hasMore: false };
+        },
+        card: async () => card,
+        project: async () => proj('auto', tmp),
+        comment: async () => ev,
+        processing: async (_c, body) => {
+          payloads.push(body);
+          return { ok: true };
+        },
+        processingClear: async () => ({ ok: true }),
+      },
+      driver,
+      {
+        agentId,
+        agentName: 'Codex',
+        credentialFile: f('c'),
+        cursorFile: f('k'),
+        sessionsFile: f('s'),
+        recordsDir: f('r'),
+        cardId,
+        workspacePreparer: async () => mkWs(tmp, actorDir),
+      },
+    );
+    try {
+      const idle = new Promise<void>(resolve => {
+        loop.onIdle = resolve;
+      });
+      await loop.init();
+      await loop.tick();
+      await idle;
+      await loop.stop();
+      expect(payloads[0]).toMatchObject({ workDir: wtDir, branch });
+      expect([payloads[1]?.activityText, payloads[1]?.workDir, payloads[1]?.branch]).toEqual([
+        '正在独立分支修改测试',
+        undefined,
+        undefined,
+      ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

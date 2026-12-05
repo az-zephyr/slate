@@ -1,57 +1,25 @@
-import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { DriverType, Project } from '@slate/contracts';
+import { ensureWorktree, isGitRepoWithCommit, resolveCardWorktreeTarget } from '../../../scripts/git-worktree.mjs';
 import { atomicJson, local, resolveUserPath, root, sandboxDefault } from './local.js';
+
+export { ensureWorktree, isGitRepoWithCommit, resolveCardWorktreeTarget };
 
 export interface PreparedWorkspace {
   workDir: string;
   branch: string | null;
+  projectRoot?: string | null;
+  gitAvailable?: boolean;
   binDir: string;
   skillPath: string;
   runtimeConfigFile: string;
 }
 
-function isGitRepoWithCommit(dir: string): boolean {
-  try {
-    execFileSync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { stdio: 'ignore' });
-    execFileSync('git', ['-C', dir, 'rev-parse', '--verify', 'HEAD'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function ensureWorktree(repoDir: string, worktreeDir: string, branch: string): Promise<boolean> {
-  try {
-    const st = await stat(worktreeDir);
-    if (st.isDirectory()) return true;
-  } catch {
-    /* create below */
-  }
-
-  await mkdir(path.dirname(worktreeDir), { recursive: true });
-  try {
-    // Reuse branch if it already exists, otherwise create it from HEAD.
-    let branchExists = false;
-    try {
-      execFileSync('git', ['-C', repoDir, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], {
-        stdio: 'ignore',
-      });
-      branchExists = true;
-    } catch {
-      branchExists = false;
-    }
-    if (branchExists) {
-      execFileSync('git', ['-C', repoDir, 'worktree', 'add', worktreeDir, branch], { stdio: 'ignore' });
-    } else {
-      execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-b', branch, worktreeDir, 'HEAD'], { stdio: 'ignore' });
-    }
-    return true;
-  } catch {
-    return false;
-  }
+export interface PreparedCardWorkspace extends PreparedWorkspace {
+  projectRoot: string | null;
+  gitAvailable: boolean;
 }
 
 export async function prepareCardWorkspace(options: {
@@ -61,26 +29,33 @@ export async function prepareCardWorkspace(options: {
   driver: DriverType;
   credentialFile: string;
   runId: string;
-}): Promise<PreparedWorkspace> {
+  localDir?: string;
+  sandboxDir?: string;
+}): Promise<PreparedCardWorkspace> {
   const { project, cardId, agentId, driver, credentialFile, runId } = options;
+  const baseLocalDir = options.localDir ?? local;
+  const baseSandboxDir = options.sandboxDir ?? sandboxDefault;
   const cardShort = cardId.slice(0, 8);
   const actorShort = agentId.slice(0, 8);
   const hasRoot = Boolean(project.rootPath?.trim());
 
   let workDir: string;
   let branch: string | null = null;
+  let projectRoot: string | null = null;
+  let gitAvailable = false;
   let isSandboxOrIsolated = true;
 
   if (hasRoot) {
     const resolvedRoot = resolveUserPath(project.rootPath);
     await mkdir(resolvedRoot, { recursive: true });
+    projectRoot = resolvedRoot;
+    gitAvailable = isGitRepoWithCommit(resolvedRoot);
     const mode = project.parallelMode;
-    if ((mode === 'auto' || mode === 'worktree') && isGitRepoWithCommit(resolvedRoot)) {
-      const candidateBranch = `slate/${cardShort}/${driver}-${actorShort}`;
-      const worktreeDir = path.join(resolvedRoot, '.slate-worktrees', cardShort, actorShort);
-      if (await ensureWorktree(resolvedRoot, worktreeDir, candidateBranch)) {
-        workDir = worktreeDir;
-        branch = candidateBranch;
+    if (mode === 'worktree' && gitAvailable) {
+      const target = resolveCardWorktreeTarget(resolvedRoot, { cardId, agentId, driver });
+      if ((await ensureWorktree(resolvedRoot, target.worktreeDir, target.branch)).ok) {
+        workDir = target.worktreeDir;
+        branch = target.branch;
         isSandboxOrIsolated = false;
       } else {
         workDir = path.join(resolvedRoot, '.slate-actors', cardShort, actorShort);
@@ -94,20 +69,26 @@ export async function prepareCardWorkspace(options: {
       await mkdir(workDir, { recursive: true });
     }
   } else {
-    workDir = path.join(sandboxDefault, 'cards', cardId, 'actors', agentId);
+    workDir = path.join(baseSandboxDir, 'cards', cardId, 'actors', agentId);
     await mkdir(workDir, { recursive: true });
   }
 
   // Keep runtime config & slate CLI launcher inside .local so we never pollute real Git repos!
-  const runtimeConfigFile = path.join(local, 'runtimes', `${agentId}-${cardId}.json`);
+  const runtimeConfigFile = path.join(baseLocalDir, 'runtimes', `${agentId}-${cardId}.json`);
   await atomicJson(runtimeConfigFile, {
     credentialFile,
     cardId,
     projectId: project.id,
+    agentId,
+    driver,
+    parallelMode: project.parallelMode,
+    projectRoot,
+    workDir,
+    branch,
     runId,
   });
 
-  const binDir = path.join(local, 'bins', `${agentId}-${cardId}`);
+  const binDir = path.join(baseLocalDir, 'bins', `${agentId}-${cardId}`);
   await mkdir(binDir, { recursive: true, mode: 0o700 });
   const launcher = `#!${process.execPath}\nimport { main } from ${JSON.stringify(pathToFileURL(path.join(root, 'scripts/slate-cli.mjs')).href)};\nprocess.exitCode = await main(${JSON.stringify(runtimeConfigFile)});\n`;
   const slateBin = path.join(binDir, 'slate');
@@ -133,7 +114,7 @@ export async function prepareCardWorkspace(options: {
     );
   }
 
-  return { workDir, branch, binDir, skillPath, runtimeConfigFile };
+  return { workDir, branch, projectRoot, gitAvailable, binDir, skillPath, runtimeConfigFile };
 }
 
 export async function prepareAssistantReadOnlyCli(options: {
