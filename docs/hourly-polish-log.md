@@ -31,7 +31,7 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- [ ] **定向减法与拆分**：按 AI 草稿生成与手动表单职责扁平拆分超 970 行的 `apps/web/src/CreateCardModal.tsx`，降低建卡弹窗单文件体积与状态耦合
+- （暂无）
 
 ---
 
@@ -41,6 +41,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-05 10:08 | 定向减法与拆分 | 按独立业务职责将 `apps/web/src/CardDrawer.tsx`（1483→845 行）扁平拆出 `CardTagsSection`、`CardParticipantsSection`、`CardChecklistSection`、`CardSubcardsSection`、`CardOutputsSection` 至 `apps/web/src/card-drawer/`，就近收口各区块状态/预览/弹窗与 Escape 关闭顺序，降低抽屉耦合度 | `pnpm test:e2e` / `pnpm check` / `pnpm build` 全通过 | `refactor(web): split CardDrawer sections into domain subcomponents` |
 | 2026-12-05 14:06 | 真实故障与契约单测 | 修复 `apps/agent/src/assistant/parser.ts` 在超长标题下自动生成的提案 `summary` 超 200 字触发 Zod 400、未闭合 `slate-json` 代码块无法解析以及损坏协议块泄露进回退正文的问题，并去重/防御性清洗 `update_card` 的 `patch.tags`；在 `apps/agent/test/assistant-parser.test.ts` 补齐损坏/未闭合围栏回退、空 `drafts` 兜底与无效 `update_card` patch 过滤边界单测（确认 `applyAssistantProposals` 本身已按幂等去重语义处理重复 `actions` ID，不破坏性收紧契约） | `pnpm check` / `pnpm build` 全通过 | `fix(agent): harden assistant output parser fallbacks and add boundary tests` |
+| 2026-12-05 18:07 | 定向减法与拆分 | 按业务职责将超 975 行的 `apps/web/src/CreateCardModal.tsx`（975→402 行）扁平拆出 `AiDraftInputStage`、`SingleDraftReview`、`MultiDraftReview`、`ManualCardForm` 与共享工具 `shared.ts` 至 `apps/web/src/create-card/`，将手动表单与单卡审阅局部状态（含 `key` 重挂载自动复位）下沉到对应子组件，并统一去重标签解析 `parseTagsText` | `pnpm check` / `pnpm build` / `pnpm test:e2e` 全通过 | `refactor(web): split CreateCardModal into flat domain subcomponents` |
 
 ---
 
