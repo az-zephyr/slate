@@ -1,6 +1,142 @@
-import { CARD_RUN_MAX_STEPS, type CardAgentRun, type CardRunStepStreamEvent } from '@slate/contracts';
+import {
+  CARD_RUN_MAX_STEPS,
+  type CardAgentRun,
+  type CardParticipant,
+  type CardRunStatus,
+  type CardRunStepStreamEvent,
+} from '@slate/contracts';
 
 const MAX_DISPLAYED_RUNS = 20;
+
+export interface CollaboratorRunGroup {
+  participant: CardParticipant;
+  runs: CardAgentRun[];
+  runningRun: CardAgentRun | null;
+  primaryRun: CardAgentRun | null;
+}
+
+export interface GroupedCardRuns {
+  byParticipant: CollaboratorRunGroup[];
+  orphanRuns: CardAgentRun[];
+}
+
+export interface CollaboratorStatusInfo {
+  tone: 'running' | 'failed' | 'no_write' | 'stopped' | 'idle';
+  rowClass: string;
+  dotClass: string;
+  activityLabel: string;
+  activityTooltip: string | undefined;
+}
+
+export function groupRunsByParticipants(
+  participants: readonly CardParticipant[],
+  runs: readonly CardAgentRun[],
+): GroupedCardRuns {
+  const participantIds = new Set(participants.map(p => p.agentId));
+  const runsByAgent = new Map<string, CardAgentRun[]>();
+  const orphanRuns: CardAgentRun[] = [];
+
+  for (const run of runs) {
+    if (!participantIds.has(run.agentId)) {
+      orphanRuns.push(run);
+      continue;
+    }
+    const list = runsByAgent.get(run.agentId);
+    if (list) list.push(run);
+    else runsByAgent.set(run.agentId, [run]);
+  }
+
+  const byParticipant = participants.map(participant => {
+    const agentRuns = runsByAgent.get(participant.agentId) ?? [];
+    const runningRun = agentRuns.find(r => r.status === 'running') ?? null;
+    const primaryRun = runningRun ?? agentRuns[0] ?? null;
+    return {
+      participant,
+      runs: agentRuns,
+      runningRun,
+      primaryRun,
+    };
+  });
+
+  return { byParticipant, orphanRuns };
+}
+
+export function getCollaboratorStatusInfo(p: CardParticipant): CollaboratorStatusInfo {
+  if (p.processing) {
+    return {
+      tone: 'running',
+      rowClass: 'is-running',
+      dotClass: 'pulse-dot',
+      activityLabel: p.activityText || '正在执行…',
+      activityTooltip: undefined,
+    };
+  }
+
+  if (p.lastOutcome === 'failed') {
+    return {
+      tone: 'failed',
+      rowClass: 'is-failed',
+      dotClass: 'dot danger',
+      activityLabel: p.lastOutcomeSummary ? `上轮执行失败：${p.lastOutcomeSummary}` : '上轮执行失败',
+      activityTooltip: p.lastOutcomeSummary || undefined,
+    };
+  }
+
+  if (p.lastOutcome === 'no_write') {
+    return {
+      tone: 'no_write',
+      rowClass: 'is-no-write',
+      dotClass: 'dot warning',
+      activityLabel: '上轮未写入卡片',
+      activityTooltip: p.lastOutcomeSummary || '执行已结束但未写入更新，可重新 @ 重试',
+    };
+  }
+
+  if (p.state === 'paused' || p.lastOutcome === 'stopped') {
+    return {
+      tone: 'stopped',
+      rowClass: '',
+      dotClass: p.state === 'paused' ? 'dot warning' : 'dot muted',
+      activityLabel: p.lastOutcomeSummary || p.activityText || '已停止',
+      activityTooltip: p.lastOutcomeSummary || undefined,
+    };
+  }
+
+  return {
+    tone: 'idle',
+    rowClass: '',
+    dotClass: 'dot muted',
+    activityLabel: '空闲',
+    activityTooltip: undefined,
+  };
+}
+
+export function formatAgentRunsToggleLabel(options: {
+  runs: readonly CardAgentRun[];
+  processing: boolean;
+}): string | null {
+  const { runs, processing } = options;
+  if (runs.length > 1) {
+    return `${runs.length} 轮`;
+  }
+  if (runs.length === 1) {
+    const single = runs[0]!;
+    if (single.stepCount > 0) return `${single.stepCount} 步`;
+    if (single.status === 'running') return '执行中';
+    return '1 轮';
+  }
+  if (processing) {
+    return '准备中';
+  }
+  return null;
+}
+
+export function getRunStatusTone(status: CardRunStatus): 'is-running' | 'is-completed' | 'is-failed' | 'is-warning' {
+  if (status === 'running') return 'is-running';
+  if (status === 'completed') return 'is-completed';
+  if (status === 'failed') return 'is-failed';
+  return 'is-warning';
+}
 
 export function mergeCardRunStreamEvent(runs: CardAgentRun[], event: CardRunStepStreamEvent): CardAgentRun[] {
   const existingIdx = runs.findIndex(r => r.id === event.runId);

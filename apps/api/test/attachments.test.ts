@@ -36,7 +36,7 @@ describe('Card & Comment Attachments API', () => {
     rmSync(uploadsDir, { recursive: true, force: true });
   });
 
-  it('enforces image-only card/assistant uploads, XSS-safe serving, server-side clone, and orphan cleanup', async () => {
+  it('supports image and general file card/assistant uploads, XSS-safe serving, server-side clone, and orphan cleanup', async () => {
     const reg = (
       await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
     ).json();
@@ -133,20 +133,7 @@ describe('Card & Comment Attachments API', () => {
     });
     expect(oversizedRes.statusCode).toBe(413);
 
-    // 4. AI card_draft rejects non-image attachments, accepts images and exposes them in claimNextAssistantRun
-    const badRunRes = await app.inject({
-      method: 'POST',
-      url: '/v1/assistant/runs',
-      payload: {
-        projectId: project.id,
-        agentId: reg.agent.id,
-        kind: 'card_draft',
-        prompt: '根据文件生成任务卡',
-        attachmentIds: [svgAtt.id],
-      },
-    });
-    expect(badRunRes.statusCode).toBe(400);
-
+    // 4. AI card_draft accepts both image and non-image attachments and exposes them in claimNextAssistantRun
     const runRes = await app.inject({
       method: 'POST',
       url: '/v1/assistant/runs',
@@ -154,12 +141,12 @@ describe('Card & Comment Attachments API', () => {
         projectId: project.id,
         agentId: reg.agent.id,
         kind: 'card_draft',
-        prompt: '根据截图生成任务卡',
-        attachmentIds: [pngAtt.id, jpgAtt.id],
+        prompt: '根据截图和文件生成任务卡',
+        attachmentIds: [pngAtt.id, svgAtt.id],
       },
     });
     expect(runRes.statusCode).toBe(201);
-    expect(runRes.json().attachmentIds).toEqual([pngAtt.id, jpgAtt.id]);
+    expect(runRes.json().attachmentIds).toEqual([pngAtt.id, svgAtt.id]);
 
     const claimed = (
       await app.inject({
@@ -172,26 +159,17 @@ describe('Card & Comment Attachments API', () => {
     expect(claimed.attachments).toHaveLength(2);
     expect(claimed.attachments[0].id).toBe(pngAtt.id);
     expect(claimed.attachments[0].localPath).toBe(pngAtt.localPath);
+    expect(claimed.attachments[1].id).toBe(svgAtt.id);
+    expect(claimed.attachments[1].kind).toBe('file');
 
-    // 5. Creating card rejects non-image attachments, binds images cleanly
-    const badCardRes = await app.inject({
-      method: 'POST',
-      url: '/v1/cards',
-      payload: {
-        projectId: project.id,
-        title: '非法非图附件卡',
-        attachmentIds: [svgAtt.id],
-      },
-    });
-    expect(badCardRes.statusCode).toBe(400);
-
+    // 5. Creating card binds both image and non-image attachments cleanly
     const cardRes = await app.inject({
       method: 'POST',
       url: '/v1/cards',
       payload: {
         projectId: project.id,
-        title: '带参考图的任务卡',
-        attachmentIds: [pngAtt.id, jpgAtt.id],
+        title: '带图片和文件的任务卡',
+        attachmentIds: [pngAtt.id, svgAtt.id],
       },
     });
     expect(cardRes.statusCode).toBe(201);
@@ -212,11 +190,11 @@ describe('Card & Comment Attachments API', () => {
     });
     expect(rebindRes.statusCode).toBe(400);
 
-    // 5b. Server-side clone copies image files on disk so multi-card AI drafts don't round-trip via browser
+    // 5b. Server-side clone copies both image and file attachments on disk so multi-card AI drafts don't round-trip via browser
     const cloneRes = await app.inject({
       method: 'POST',
       url: '/v1/attachments/clone',
-      payload: { projectId: project.id, attachmentIds: [pngAtt.id, jpgAtt.id] },
+      payload: { projectId: project.id, attachmentIds: [pngAtt.id, svgAtt.id] },
     });
     expect(cloneRes.statusCode).toBe(201);
     const cloned = cloneRes.json().attachments;
@@ -225,6 +203,8 @@ describe('Card & Comment Attachments API', () => {
     expect(cloned[0].cardId).toBeNull();
     expect(cloned[0].localPath).not.toBe(pngAtt.localPath);
     expect(readFileSync(cloned[0].localPath).equals(pngBytes)).toBe(true);
+    expect(cloned[1].kind).toBe('file');
+    expect(readFileSync(cloned[1].localPath).equals(svgBytes)).toBe(true);
 
     // Agent cannot call human-only clone endpoint
     const agentCloneRes = await app.inject({
@@ -247,14 +227,17 @@ describe('Card & Comment Attachments API', () => {
     expect(card2Res.statusCode).toBe(201);
     expect(card2Res.json().attachments).toHaveLength(2);
 
-    // 6. Direct card upload rejects non-image files and accepts images
-    const directFileRejected = await app.inject({
+    // 6. Direct card upload accepts both non-image files and images
+    const directLogUpload = await app.inject({
       method: 'POST',
       url: `/v1/attachments?projectId=${project.id}&cardId=${card.id}&filename=error.log&mimeType=text/plain`,
       headers: { 'content-type': 'application/octet-stream' },
       payload: Buffer.from('TypeError: boom\n'),
     });
-    expect(directFileRejected.statusCode).toBe(400);
+    expect(directLogUpload.statusCode).toBe(201);
+    const logFile = directLogUpload.json();
+    expect(logFile.cardId).toBe(card.id);
+    expect(logFile.kind).toBe('file');
 
     const directUpload = await app.inject({
       method: 'POST',
@@ -268,7 +251,7 @@ describe('Card & Comment Attachments API', () => {
 
     const listRes = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
     const listedCard = listRes.find((c: { id: string }) => c.id === card.id);
-    expect(listedCard.attachmentCount).toBe(3);
+    expect(listedCard.attachmentCount).toBe(4);
 
     // 7. Delete one attachment removes DB row & disk file
     const delAtt = await app.inject({ method: 'DELETE', url: `/v1/attachments/${extraImg.id}` });
@@ -279,13 +262,14 @@ describe('Card & Comment Attachments API', () => {
     const delCard = await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
     expect(delCard.statusCode).toBe(200);
     expect(existsSync(pngAtt.localPath)).toBe(false);
-    expect(existsSync(jpgAtt.localPath)).toBe(false);
+    expect(existsSync(svgAtt.localPath)).toBe(false);
+    expect(existsSync(logFile.localPath)).toBe(false);
     expect(existsSync(cloned[0].localPath)).toBe(true);
 
-    // Clean up card 2 & svg orphan
+    // Clean up card 2 & unused jpg orphan
     await app.inject({ method: 'DELETE', url: `/v1/cards/${card2Res.json().id}` });
     expect(existsSync(cloned[0].localPath)).toBe(false);
-    await app.inject({ method: 'DELETE', url: `/v1/attachments/${svgAtt.id}` });
+    await app.inject({ method: 'DELETE', url: `/v1/attachments/${jpgAtt.id}` });
 
     // 9. Orphan cleanup removes >24h unbound attachments but preserves fresh unbound attachments
     const staleUpload = (
@@ -315,7 +299,7 @@ describe('Card & Comment Attachments API', () => {
     expect(existsSync(freshUpload.localPath)).toBe(true);
   });
 
-  it('supports comment image attachments, rejects non-image comment attachments, and supports legacy text preview & Finder reveal', async () => {
+  it('supports comment image and file attachments, text preview, Finder reveal, and cascade cleanup', async () => {
     const reg = (
       await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
     ).json();
@@ -345,7 +329,7 @@ describe('Card & Comment Attachments API', () => {
       })
     ).json();
 
-    // Non-image unbound file cannot be attached to a comment
+    // Non-image unbound file can also be attached to a comment
     const logUnbound = (
       await app.inject({
         method: 'POST',
@@ -354,13 +338,14 @@ describe('Card & Comment Attachments API', () => {
         payload: Buffer.from('stack trace\n'),
       })
     ).json();
-    const badCommentRes = await app.inject({
+    const logCommentRes = await app.inject({
       method: 'POST',
       url: `/v1/cards/${card.id}/comments`,
-      payload: { text: '附日志', attachmentIds: [logUnbound.id] },
+      payload: { text: '附报错日志', attachmentIds: [logUnbound.id] },
     });
-    expect(badCommentRes.statusCode).toBe(400);
-    await app.inject({ method: 'DELETE', url: `/v1/attachments/${logUnbound.id}` });
+    expect(logCommentRes.statusCode).toBe(201);
+    expect(logCommentRes.json().attachments).toHaveLength(1);
+    expect(logCommentRes.json().attachments[0].kind).toBe('file');
 
     // Upload two bug screenshots and attach to a review comment mentioning Codex
     const bugShot = (
@@ -454,7 +439,7 @@ describe('Card & Comment Attachments API', () => {
     // Card detail keeps card-level attachments separate from comment attachments, while attachmentCount includes all
     const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
     expect(detail.attachments.map((a: { id: string }) => a.id)).toEqual([cardImg.id, legacyId]);
-    expect(detail.attachmentCount).toBe(4);
+    expect(detail.attachmentCount).toBe(5);
     const hydratedComment = detail.events.find((e: { id: string }) => e.id === commentEv.id);
     expect(hydratedComment.attachments.map((a: { id: string }) => a.id)).toEqual([bugShot.id]);
 
@@ -468,6 +453,7 @@ describe('Card & Comment Attachments API', () => {
     await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
     expect(existsSync(cardImg.localPath)).toBe(false);
     expect(existsSync(legacyDiskPath)).toBe(false);
+    expect(existsSync(logUnbound.localPath)).toBe(false);
     expect(existsSync(bugShot.localPath)).toBe(false);
     expect(existsSync(onlyShot.localPath)).toBe(false);
   });

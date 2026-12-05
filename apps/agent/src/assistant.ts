@@ -124,12 +124,12 @@ export class AssistantRunner {
     const resolvedRoot = project.rootPath?.trim() ? resolveUserPath(project.rootPath) : '';
     const workDir = run.options.readWorkspace && resolvedRoot && existsSync(resolvedRoot) ? resolvedRoot : fallbackDir;
 
-    // When running inside the isolated assistant sandbox, stage read-only copies inside workDir
-    // so sandboxed CLIs can read them without directory prompts.
+    // Stage read-only copies into an isolated run-scoped directory under .local/assistant-sandbox
+    // so sandboxed CLIs can inspect attachments without polluting the real workspace (via --add-dir when needed).
     const rawAttachments = payload.attachments ?? [];
     let stagedDir: string | null = null;
     let effectiveAttachments = rawAttachments;
-    if (workDir === fallbackDir && rawAttachments.length > 0) {
+    if (rawAttachments.some(att => Boolean(att.localPath) && existsSync(att.localPath))) {
       const targetDir = path.join(fallbackDir, 'attachments', run.id);
       stagedDir = targetDir;
       await mkdir(targetDir, { recursive: true, mode: 0o700 });
@@ -151,6 +151,7 @@ export class AssistantRunner {
     const imagePaths = effectiveAttachments
       .filter(a => a.kind === 'image' && Boolean(a.localPath) && existsSync(a.localPath))
       .map(a => a.localPath);
+    const addDirs = stagedDir && workDir !== fallbackDir ? [stagedDir] : [];
 
     const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments, {
       hasReadOnlyCli,
@@ -222,6 +223,7 @@ export class AssistantRunner {
         recordFile,
         sessionId,
         ...(imagePaths.length > 0 ? { imagePaths } : {}),
+        ...(addDirs.length > 0 ? { addDirs } : {}),
         readOnly: true,
         streamPartial: true,
         onSessionStarted: async sid => {

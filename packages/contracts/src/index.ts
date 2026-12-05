@@ -721,7 +721,7 @@ export type AssistantRunStatus = z.infer<typeof assistantRunStatusSchema>;
 export const assistantRunOptionsSchema = z
   .object({
     includeExistingCards: z.boolean().default(true),
-    readWorkspace: z.boolean().default(false),
+    readWorkspace: z.boolean().default(true),
     allowMultipleCards: z.boolean().default(false),
   })
   .strict();

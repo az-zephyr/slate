@@ -161,7 +161,7 @@ const KanbanCard = memo(function KanbanCard({
               </span>
             )}
             {card.attachmentCount > 0 && (
-              <span title={`${card.attachmentCount} 张参考图`}>
+              <span title={`${card.attachmentCount} 个附件`}>
                 <Paperclip size={12} /> {card.attachmentCount}
               </span>
             )}

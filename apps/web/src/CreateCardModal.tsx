@@ -15,6 +15,8 @@ import { type ClipboardEvent, type FormEvent, useEffect, useMemo, useRef, useSta
 import { AttachmentPicker, type AttachmentPickerHandle } from './AttachmentPicker';
 import { api, cloneAttachments } from './api';
 import { extractClipboardFiles } from './attachments-utils';
+import { CREATE_CARD_MODE_STORAGE_KEY, type CreateCardMode, resolveCreateCardInitialMode } from './board-state';
+import { filterEligibleAgentsForProject } from './card-drawer/utils';
 import { Select } from './Select';
 
 const COLUMNS: { id: CardStatus; label: string; dotColor: string }[] = [
@@ -78,8 +80,29 @@ interface CreateCardModalProps {
   onCreated: (createdCards: { id: string; defaultAgentId: string | null }[]) => Promise<void>;
 }
 
-function toEditableDraft(draft: AssistantCardDraft, fallbackAgentId: string | null): EditableDraft {
-  const defaultAgentId = draft.suggestedAgentIds[0] ?? fallbackAgentId;
+function readStoredCreateCardMode(): string | null {
+  try {
+    return window.localStorage.getItem(CREATE_CARD_MODE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredCreateCardMode(mode: CreateCardMode) {
+  try {
+    window.localStorage.setItem(CREATE_CARD_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage quota or restricted browser context errors
+  }
+}
+
+function toEditableDraft(
+  draft: AssistantCardDraft,
+  fallbackAgentId: string | null,
+  eligibleAgentIds: ReadonlySet<string>,
+): EditableDraft {
+  const suggested = draft.suggestedAgentIds.find(id => eligibleAgentIds.has(id)) ?? null;
+  const defaultAgentId = suggested ?? fallbackAgentId;
   return {
     id: createDraftClientId('draft'),
     checked: true,
@@ -111,7 +134,9 @@ export function CreateCardModal({
   onOpenAgents,
   onCreated,
 }: CreateCardModalProps) {
-  const onlineAgents = useMemo(() => agents.filter(a => a.enabled && a.online), [agents]);
+  const eligibleAgents = useMemo(() => filterEligibleAgentsForProject(agents, project?.id), [agents, project?.id]);
+  const eligibleAgentIds = useMemo(() => new Set(eligibleAgents.map(a => a.id)), [eligibleAgents]);
+  const onlineAgents = useMemo(() => eligibleAgents.filter(a => a.online), [eligibleAgents]);
   const defaultDraftAgentId = useMemo(() => {
     if (project?.defaultAgentId && onlineAgents.some(a => a.id === project.defaultAgentId)) {
       return project.defaultAgentId;
@@ -119,11 +144,11 @@ export function CreateCardModal({
     return onlineAgents[0]?.id ?? '';
   }, [project?.defaultAgentId, onlineAgents]);
 
-  const [mode, setMode] = useState<'ai' | 'manual'>('ai');
+  const [mode, setMode] = useState<CreateCardMode>('ai');
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiAgentId, setAiAgentId] = useState('');
   const [includeExistingCards, setIncludeExistingCards] = useState(true);
-  const [readWorkspace, setReadWorkspace] = useState(false);
+  const [readWorkspace, setReadWorkspace] = useState(true);
   const [clarifyAnswer, setClarifyAnswer] = useState('');
   const [drafts, setDrafts] = useState<EditableDraft[]>([]);
   const [hydratedRunId, setHydratedRunId] = useState<string | null>(null);
@@ -142,11 +167,11 @@ export function CreateCardModal({
   const attachmentPickerRef = useRef<AttachmentPickerHandle>(null);
 
   const defaultCardAgentId = useMemo(() => {
-    if (project?.defaultAgentId && agents.some(a => a.id === project.defaultAgentId)) {
+    if (project?.defaultAgentId && eligibleAgents.some(a => a.id === project.defaultAgentId)) {
       return project.defaultAgentId;
     }
-    return (onlineAgents[0] ?? agents.find(a => a.enabled) ?? agents[0])?.id ?? null;
-  }, [project?.defaultAgentId, agents, onlineAgents]);
+    return (onlineAgents[0] ?? eligibleAgents[0])?.id ?? null;
+  }, [project?.defaultAgentId, eligibleAgents, onlineAgents]);
   const wasOpenRef = useRef(false);
   const cardsById = useMemo(() => new Map(cards.map(c => [c.id, c])), [cards]);
   const isRunning = draftRun?.status === 'queued' || draftRun?.status === 'running';
@@ -160,7 +185,16 @@ export function CreateCardModal({
     setManualDefaultAgentId(defaultCardAgentId);
     setLocalError('');
     if (!draftRun) setAttachments([]);
-    setMode(draftRun || onlineAgents.length > 0 ? 'ai' : 'manual');
+    const hasActiveDraftRun = Boolean(
+      draftRun && (draftRun.status === 'queued' || draftRun.status === 'running' || draftRun.status === 'succeeded'),
+    );
+    setMode(
+      resolveCreateCardInitialMode({
+        storedMode: readStoredCreateCardMode(),
+        hasActiveDraftRun,
+        hasOnlineAgent: onlineAgents.length > 0,
+      }),
+    );
   }, [open, initialStatus, defaultCardAgentId, onlineAgents.length, draftRun]);
 
   useEffect(() => {
@@ -171,12 +205,12 @@ export function CreateCardModal({
 
   useEffect(() => {
     if (draftRun?.status === 'succeeded' && draftRun.result && hydratedRunId !== draftRun.id) {
-      setDrafts(draftRun.result.drafts.map(d => toEditableDraft(d, defaultCardAgentId)));
+      setDrafts(draftRun.result.drafts.map(d => toEditableDraft(d, defaultCardAgentId, eligibleAgentIds)));
       setHydratedRunId(draftRun.id);
       setClarifyAnswer('');
       setNewCheckItem('');
     }
-  }, [draftRun, hydratedRunId, defaultCardAgentId]);
+  }, [draftRun, hydratedRunId, defaultCardAgentId, eligibleAgentIds]);
 
   useEffect(() => {
     if (!open) return;
@@ -250,6 +284,11 @@ export function CreateCardModal({
     setLocalError('');
   }
 
+  function selectMode(nextMode: CreateCardMode) {
+    setMode(nextMode);
+    writeStoredCreateCardMode(nextMode);
+  }
+
   function updateDraft(index: number, patch: Partial<EditableDraft>) {
     setDrafts(prev => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
   }
@@ -282,7 +321,9 @@ export function CreateCardModal({
             : i === 0
               ? attachments.map(a => a.id)
               : await cloneAttachmentsForProject(project.id, attachments);
-        const resolvedDefaultAgentId = draft.defaultAgentId ?? defaultCardAgentId;
+        const resolvedDefaultAgentId =
+          (draft.defaultAgentId && eligibleAgentIds.has(draft.defaultAgentId) ? draft.defaultAgentId : null) ??
+          defaultCardAgentId;
         const created = await api<{ id: string }>('/cards', {
           method: 'POST',
           body: JSON.stringify({
@@ -326,7 +367,9 @@ export function CreateCardModal({
     setSubmitting(true);
     setLocalError('');
     try {
-      const resolvedDefaultAgentId = manualDefaultAgentId ?? defaultCardAgentId;
+      const resolvedDefaultAgentId =
+        (manualDefaultAgentId && eligibleAgentIds.has(manualDefaultAgentId) ? manualDefaultAgentId : null) ??
+        defaultCardAgentId;
       const created = await api<{ id: string }>('/cards', {
         method: 'POST',
         body: JSON.stringify({
@@ -380,7 +423,7 @@ export function CreateCardModal({
               role="tab"
               aria-selected={mode === 'ai'}
               className={`mode-tab ${mode === 'ai' ? 'active' : ''}`}
-              onClick={() => setMode('ai')}
+              onClick={() => selectMode('ai')}
             >
               <SquareTerminal size={13} /> AI 建卡
             </button>
@@ -389,7 +432,7 @@ export function CreateCardModal({
               role="tab"
               aria-selected={mode === 'manual'}
               className={`mode-tab ${mode === 'manual' ? 'active' : ''}`}
-              onClick={() => setMode('manual')}
+              onClick={() => selectMode('manual')}
             >
               手动表单
             </button>
@@ -731,12 +774,16 @@ export function CreateCardModal({
               />
             </label>
 
-            {agents.length > 0 && (
+            {eligibleAgents.length > 0 && (
               <div className="field">
                 <span>卡片默认 Agent</span>
                 <div className="mention-picker">
-                  {agents.map(a => {
-                    const active = (singleDraft.defaultAgentId ?? defaultCardAgentId) === a.id;
+                  {eligibleAgents.map(a => {
+                    const selectedId =
+                      singleDraft.defaultAgentId && eligibleAgentIds.has(singleDraft.defaultAgentId)
+                        ? singleDraft.defaultAgentId
+                        : defaultCardAgentId;
+                    const active = selectedId === a.id;
                     return (
                       <button
                         key={a.id}
@@ -832,14 +879,18 @@ export function CreateCardModal({
                             </span>
                           ))}
                       </div>
-                      {agents.length > 0 && (
+                      {eligibleAgents.length > 0 && (
                         <Select
                           aria-label="卡片默认 Agent"
-                          value={d.defaultAgentId ?? defaultCardAgentId ?? ''}
+                          value={
+                            (d.defaultAgentId && eligibleAgentIds.has(d.defaultAgentId)
+                              ? d.defaultAgentId
+                              : defaultCardAgentId) ?? ''
+                          }
                           onChange={v => updateDraft(idx, { defaultAgentId: v || null })}
                           className="meta-select"
                           placeholder="选择默认 Agent"
-                          options={agents.map(a => ({
+                          options={eligibleAgents.map(a => ({
                             value: a.id,
                             label: formatAgentChipLabel(a),
                             dotColor: a.online ? '#06d6a0' : '#eab308',
@@ -932,12 +983,16 @@ export function CreateCardModal({
               <span>标签</span>
               <input value={manualTags} onChange={e => setManualTags(e.target.value)} placeholder="例如：前端 架构" />
             </label>
-            {agents.length > 0 && (
+            {eligibleAgents.length > 0 && (
               <div className="field">
                 <span>卡片默认 Agent</span>
                 <div className="mention-picker">
-                  {agents.map(a => {
-                    const active = (manualDefaultAgentId ?? defaultCardAgentId) === a.id;
+                  {eligibleAgents.map(a => {
+                    const selectedId =
+                      manualDefaultAgentId && eligibleAgentIds.has(manualDefaultAgentId)
+                        ? manualDefaultAgentId
+                        : defaultCardAgentId;
+                    const active = selectedId === a.id;
                     return (
                       <button
                         key={a.id}

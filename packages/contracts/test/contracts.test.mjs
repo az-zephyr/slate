@@ -227,6 +227,34 @@ test('agentPresenceReportSchema and assistant schemas enforce strict boundaries'
   });
   assert.equal(runCreate.success, true);
 
+  const runCreateWithEmptyOptions = assistantRunCreateSchema.safeParse({
+    projectId: VALID_UUID_1,
+    agentId: VALID_UUID_2,
+    kind: 'card_draft',
+    prompt: '整理卡片',
+    options: {},
+  });
+  assert.equal(runCreateWithEmptyOptions.success, true);
+  if (runCreateWithEmptyOptions.success) {
+    assert.deepEqual(runCreateWithEmptyOptions.data.options, {
+      includeExistingCards: true,
+      readWorkspace: true,
+      allowMultipleCards: false,
+    });
+  }
+
+  const runCreateReadWorkspaceFalse = assistantRunCreateSchema.safeParse({
+    projectId: VALID_UUID_1,
+    agentId: VALID_UUID_2,
+    kind: 'card_draft',
+    prompt: '仅看板整理',
+    options: { readWorkspace: false },
+  });
+  assert.equal(runCreateReadWorkspaceFalse.success, true);
+  if (runCreateReadWorkspaceFalse.success) {
+    assert.equal(runCreateReadWorkspaceFalse.data.options?.readWorkspace, false);
+  }
+
   const streamDefault = assistantRunStreamSchema.safeParse({ text: '正在分析...' });
   assert.equal(streamDefault.success, true);
   if (streamDefault.success) {

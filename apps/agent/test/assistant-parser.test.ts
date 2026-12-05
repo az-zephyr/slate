@@ -315,4 +315,60 @@ describe('Assistant Prompt & Output Sanitization', () => {
     expect(result.proposals.every(p => p.id.length <= 64)).toBe(true);
     expect(assistantRunResultSchema.safeParse(result).success).toBe(true);
   });
+
+  it('includes on-demand workspace inspection guidance only when readWorkspace is enabled with rootPath', () => {
+    const now = new Date().toISOString();
+    const agentId = '11111111-1111-4111-8111-111111111111';
+    const projectId = '44444444-4444-4444-8444-444444444444';
+    const basePayload: ClaimedAssistantRunPayload = {
+      run: {
+        id: '66666666-6666-4666-8666-666666666677',
+        projectId,
+        threadId: '77777777-7777-4777-8777-777777777777',
+        agentId,
+        agentName: 'Claude',
+        driver: 'claude-code',
+        kind: 'assistant_chat',
+        preset: 'risk',
+        prompt: '排查风险',
+        options: { includeExistingCards: true, readWorkspace: true, allowMultipleCards: true },
+        attachmentIds: [],
+        status: 'running',
+        activityText: '',
+        sessionId: null,
+        result: null,
+        appliedActionIds: [],
+        errorMessage: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      project: {
+        id: projectId,
+        name: 'Slate',
+        description: '',
+        rootPath: '/tmp/slate-repo',
+        defaultAgentId: agentId,
+        parallelMode: 'auto',
+        createdAt: now,
+      },
+      cards: [],
+      agents: [{ id: agentId, name: 'Claude', driver: 'claude-code', online: true, enabled: true }],
+      attachments: [],
+    };
+
+    const withWorkspace = buildAssistantPrompt(basePayload, 'Claude', 'claude-code');
+    expect(withWorkspace).toContain('已开启只读工作区（/tmp/slate-repo）');
+    expect(withWorkspace).toContain('按需只读抽查');
+    expect(withWorkspace).toContain('避免无意义全仓盲扫拖慢响应');
+
+    const withoutWorkspace = buildAssistantPrompt(
+      {
+        ...basePayload,
+        run: { ...basePayload.run, options: { ...basePayload.run.options, readWorkspace: false } },
+      },
+      'Claude',
+      'claude-code',
+    );
+    expect(withoutWorkspace).toContain('本轮不需要扫描代码仓库');
+  });
 });

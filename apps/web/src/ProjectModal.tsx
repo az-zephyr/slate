@@ -204,10 +204,10 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
                 setDefaultAgent(v);
                 if (error) setError('');
               }}
-              placeholder={eligibleAgents.length > 0 ? '不自动指派（手动 @ 指定）' : '暂无可用 Agent'}
+              placeholder={eligibleAgents.length > 0 ? '不设默认（手动 @ 指定）' : '暂无可用 Agent'}
               disabled={saving || (eligibleAgents.length === 0 && !defaultAgent)}
               options={[
-                { value: '', label: '不自动指派（手动 @ 指定）' },
+                { value: '', label: '不设默认（手动 @ 指定）' },
                 ...eligibleAgents.map(a => {
                   const driverLabel = driverLabels[a.driver];
                   const label =
@@ -216,7 +216,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
                 }),
               ]}
             />
-            <small className="field-hint">未指定 @ 时默认负责执行</small>
+            <small className="field-hint">点执行或移入进行中时默认接手</small>
           </div>
           <div className="field">
             <span>目录隔离</span>

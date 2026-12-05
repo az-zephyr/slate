@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { ClaimedAssistantRunPayload, ProjectAssistantRun } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
 import { AssistantRunner } from '../src/assistant.js';
 import type { CliDriver } from '../src/drivers/index.js';
+import { local } from '../src/local.js';
 
 const AGENT_ID = '11111111-1111-4111-8111-111111111111';
 const PROJECT_ID = '44444444-4444-4444-8444-444444444444';
@@ -353,6 +354,101 @@ describe('AssistantRunner', () => {
       expect(captured[0]?.prompt).toContain('绝对不要修改任何本地文件');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('stages attachments outside real project root, passes addDirs, and cleans up temp staging dir', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-attach-'));
+    const uniqueProjectId = '44444444-4444-4444-8444-444444449999';
+    const sandboxProjectDir = path.join(local, 'assistant-sandbox', uniqueProjectId);
+    try {
+      const repoDir = path.join(tmp, 'repo');
+      const uploadDir = path.join(tmp, 'uploads');
+      mkdirSync(repoDir, { recursive: true });
+      mkdirSync(uploadDir, { recursive: true });
+      const imagePath = path.join(uploadDir, 'bug-screen.png');
+      writeFileSync(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+      const runPayload = makePayload('66666666-6666-4666-8666-666666666610', '根据截图定位报错');
+      runPayload.run.projectId = uniqueProjectId;
+      runPayload.run.options.readWorkspace = true;
+      runPayload.project.id = uniqueProjectId;
+      runPayload.project.rootPath = repoDir;
+      runPayload.attachments = [
+        {
+          id: '99999999-9999-4999-8999-999999999999',
+          projectId: uniqueProjectId,
+          cardId: null,
+          filename: 'bug-screen.png',
+          mimeType: 'image/png',
+          kind: 'image',
+          sizeBytes: 4,
+          url: '/v1/attachments/99999999-9999-4999-8999-999999999999/raw',
+          localPath: imagePath,
+          uploadedByKind: 'human',
+          uploadedByName: '我',
+          createdAt: new Date().toISOString(),
+        },
+      ];
+
+      const queue = [runPayload];
+      const drained = deferred<void>();
+      let seenWorkDir = '';
+      let seenImagePaths: string[] | undefined;
+      let seenAddDirs: string[] | undefined;
+      let stagedExistedDuringRun = false;
+
+      const driver: CliDriver = {
+        type: 'claude-code',
+        authMode: 'local_session',
+        binaryPath: () => '/usr/local/bin/claude',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async opts => {
+          seenWorkDir = opts.workDir;
+          seenImagePaths = opts.imagePaths;
+          seenAddDirs = opts.addDirs;
+          stagedExistedDuringRun = Boolean(opts.imagePaths?.[0] && existsSync(opts.imagePaths[0]));
+          return {
+            driver: 'claude-code',
+            sessionId: 'sess-att',
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+            finalOutput: '完成。\n```slate-json\n{"cardRefs":[],"proposals":[]}\n```',
+          };
+        },
+      };
+
+      const runner = new AssistantRunner(
+        {
+          claimAssistantRun: async () => {
+            const next = queue.shift() ?? null;
+            if (!next) drained.resolve();
+            return { claimed: next };
+          },
+          reportAssistantRunProgress: async () => runPayload.run as ProjectAssistantRun,
+        },
+        driver,
+        { agentId: AGENT_ID, agentName: 'Claude', recordsDir: tmp },
+      );
+
+      runner.trigger();
+      await drained.promise;
+      await runner.stop();
+
+      const expectedStagedDir = path.join(sandboxProjectDir, 'attachments', runPayload.run.id);
+      expect(seenWorkDir).toBe(repoDir);
+      expect(seenAddDirs).toEqual([expectedStagedDir]);
+      expect(seenImagePaths).toHaveLength(1);
+      expect(seenImagePaths?.[0]?.startsWith(expectedStagedDir)).toBe(true);
+      expect(stagedExistedDuringRun).toBe(true);
+      // Staged directory is cleaned up after run and repo stays untouched
+      expect(existsSync(expectedStagedDir)).toBe(false);
+      expect(readdirSync(repoDir)).toEqual([]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+      rmSync(sandboxProjectDir, { recursive: true, force: true });
     }
   });
 });

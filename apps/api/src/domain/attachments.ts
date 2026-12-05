@@ -26,8 +26,7 @@ const execFileAsync = promisify(execFile);
 export const INLINE_IMAGE_MIMES = new Set<string>(IMAGE_ATTACHMENT_MIME_TYPES);
 export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
 
-const IMAGE_ONLY_ERROR_MESSAGE =
-  '卡片与评论附件仅支持 PNG / JPG / WebP / GIF 图片；代码或文档请直接引用路径，交付报告请使用产出功能';
+const IMAGE_ONLY_ERROR_MESSAGE = '仅支持 PNG / JPG / WebP / GIF 格式图片';
 
 const PREVIEWABLE_TEXT_EXTS = new Set([
   '.md',
@@ -286,7 +285,7 @@ export async function uploadAttachment(
   const mimeType = normalizeMimeType(input.mimeType, filename);
   const kind: AttachmentKind = INLINE_IMAGE_MIMES.has(mimeType) ? 'image' : 'file';
 
-  if ((input.cardId || input.imagesOnly) && kind !== 'image') {
+  if (input.imagesOnly && kind !== 'image') {
     input.stream.resume();
     throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
   }
@@ -520,7 +519,6 @@ export async function cloneAttachments(
     if (!row) throw new HttpError(404, `附件不存在或已过期：${id}`);
     if (row.project_id !== input.projectId) throw new HttpError(400, '附件不属于当前项目');
     if (row.output_id !== null) throw new HttpError(400, '不支持将产出文件克隆为卡片输入附件');
-    if (row.kind !== 'image') throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
 
     const srcPath = resolveSafeStoragePath(uploadsRoot, row.storage_path);
     let info: Awaited<ReturnType<typeof stat>>;
@@ -658,9 +656,6 @@ export async function bindAttachmentsToCard(
     if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
       throw new HttpError(400, '附件已绑定到其他卡片');
     }
-    if (row.kind !== 'image') {
-      throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
-    }
   }
 
   const updatePlaceholders = unique.map((_, i) => `$${i + 3}`).join(', ');
@@ -693,7 +688,6 @@ export async function validateAssistantRunAttachments(
     const row = byId.get(id);
     if (!row) throw new HttpError(400, `附件不存在或已过期：${id}`);
     if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
-    if (row.kind !== 'image') throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
   }
   return unique;
 }
@@ -728,9 +722,6 @@ export async function validateCommentAttachments(
     if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
     if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
       throw new HttpError(400, '附件已绑定到其他卡片或评论');
-    }
-    if (row.kind !== 'image') {
-      throw new HttpError(400, IMAGE_ONLY_ERROR_MESSAGE);
     }
   }
   return unique;

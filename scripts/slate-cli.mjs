@@ -96,9 +96,9 @@ const COMMAND_HELP = {
   ].join('\n'),
   upload: [
     '用法：slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mimeType>]',
-    '说明：托管本机图片或文件（上限 20MB）。卡片参考图与评论附图仅支持 PNG/JPG/WebP/GIF 图片（加 --bind-card 直接挂到卡片参考图区，默认返回未绑定 id 供 slate comment / slate create 的 attachmentIds 使用）；交付 Markdown 报告或非图文件请优先使用 slate output --file <路径>。',
+    '说明：托管本机图片或普通文件（上限 20MB）。默认返回未绑定 id 供 slate comment / slate create 的 attachmentIds 使用，加 --bind-card 直接挂到卡片附件区；交付任务报告或制品请优先使用 slate output --file <路径>。',
     '示例：slate upload ./screenshot.png',
-    '      slate upload ./design.png --bind-card',
+    '      slate upload ./spec.pdf --bind-card',
   ].join('\n'),
 };
 
@@ -130,7 +130,7 @@ export function formatUsage(readOnly = false) {
     '  comment 发表评论或附图说明',
     '  output  挂载交付产出（托管 Markdown 报告 content、--file 上传文件/截图、或仓库路径/分支）',
     '  ask     发起结构化人工决策并挂起等待确认',
-    '  upload  托管本机图片/文件（评论附图或卡片参考图仅支持图片；文档交付请用 output）',
+    '  upload  托管本机图片或普通文件（供卡片附件或评论附件引用；任务交付物请用 output）',
     '运行 slate <子命令> --help 查看具体参数与 JSON 示例。',
   ].join('\n');
 }

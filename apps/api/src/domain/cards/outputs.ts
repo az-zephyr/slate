@@ -250,7 +250,7 @@ export async function previewOutputFile(
 ): Promise<OutputPreview> {
   const target = await resolveOutputTarget(pool, actor, cardId, outputId, sandboxRoot, uploadsRoot);
   if (target.managed && !isTextPreviewable(target.mimeType, target.filename)) {
-    throw new HttpError(400, '该产出为二进制文件，请在访达中查看或直接导出');
+    throw new HttpError(400, '该产出为二进制文件，请在访达中查看');
   }
   const maxBytes = target.managed ? MAX_TEXT_PREVIEW_BYTES : MAX_PREVIEW_BYTES;
   const { content, truncated } = await readBoundedUtf8File(target.filePath, maxBytes);

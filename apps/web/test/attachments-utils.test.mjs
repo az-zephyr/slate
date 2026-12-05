@@ -39,25 +39,34 @@ test('isSupportedImageFile and isTextPreviewableAttachment classify raster image
   assert.equal(isTextPreviewableAttachment({ kind: 'image', mimeType: 'image/png', filename: 'a.png' }), false);
 });
 
-test('validateAttachmentFiles enforces image-only, empty, 20MB size, and count limits', () => {
+test('validateAttachmentFiles allows general files by default and enforces empty, optional imagesOnly, 20MB size, and count limits', () => {
   const mkFile = (name, size, type = 'image/png') => ({ name, size, type });
 
   const emptyRes = validateAttachmentFiles([mkFile('empty.png', 0)], 0);
   assert.equal(emptyRes.valid.length, 0);
   assert.match(emptyRes.error ?? '', /内容为空/);
 
-  const nonImageRes = validateAttachmentFiles([mkFile('notes.md', 256, 'text/markdown')], 0);
-  assert.equal(nonImageRes.valid.length, 0);
-  assert.match(nonImageRes.error ?? '', /不是图片（仅支持 PNG \/ JPG \/ WebP \/ GIF/);
+  const generalFileRes = validateAttachmentFiles(
+    [mkFile('notes.md', 256, 'text/markdown'), mkFile('spec.pdf', 1024, 'application/pdf')],
+    0,
+  );
+  assert.equal(generalFileRes.valid.length, 2);
+  assert.equal(generalFileRes.error, undefined);
+
+  const imageOnlyRes = validateAttachmentFiles([mkFile('notes.md', 256, 'text/markdown')], 0, undefined, undefined, {
+    imagesOnly: true,
+  });
+  assert.equal(imageOnlyRes.valid.length, 0);
+  assert.match(imageOnlyRes.error ?? '', /不是图片（仅支持 PNG \/ JPG \/ WebP \/ GIF/);
 
   const tooBigRes = validateAttachmentFiles([mkFile('huge.png', ATTACHMENT_MAX_BYTES + 1)], 0);
   assert.equal(tooBigRes.valid.length, 0);
   assert.match(tooBigRes.error ?? '', /20MB/);
 
   const mixed = validateAttachmentFiles(
-    [mkFile('ok1.png', 1024), mkFile('ok2.png', 2048), mkFile('over.png', 1024)],
+    [mkFile('ok1.png', 1024), mkFile('ok2.pdf', 2048, 'application/pdf'), mkFile('over.txt', 1024, 'text/plain')],
     CARD_MAX_ATTACHMENTS - 2,
   );
   assert.equal(mixed.valid.length, 2);
-  assert.match(mixed.error ?? '', /最多支持 20 张图片/);
+  assert.match(mixed.error ?? '', /最多支持 20 个附件/);
 });

@@ -20,7 +20,7 @@ description: Collaborate with the human and sibling CLI agents on Slate cards us
 | `slate status <todo\|doing\|review> [cardId]` | 直接切换工作状态（`done` 由人验收）；可从 stdin 附 `{"note":"..."}` | `slate status doing` / `slate status review` |
 | `slate comment [cardId]` | 在卡片评论区发表精炼进展、审查意见、附图说明或普通回复（`text` 与 `attachmentIds` 至少传其一） | `slate comment <<'JSON' {"text":"..."} JSON` |
 | `slate output [cardId]` | 交付任务产出：支持 `filename` + `content` 直接托管长篇 Markdown 报告（文件名即展示名，不改原目录）、`--file <路径>` 一键上传图片/文档/制品，或挂接 `path` / `branch` / `url` | `slate output --file ./report.md --filename "调研报告.md"` |
-| `slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mime>]` | 托管本机图片（PNG/JPG/WebP/GIF，上限 20MB）；默认返回未绑定 `id` 供 `slate comment` / `slate create` 的 `attachmentIds` 引用，加 `--bind-card` 直接挂到卡片参考图区（交付文档/非图文件请使用 `slate output --file`） | `slate upload ./result.png` |
+| `slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mime>]` | 托管本机图片或普通文件（上限 20MB）；默认返回未绑定 `id` 供 `slate comment` / `slate create` 的 `attachmentIds` 引用，加 `--bind-card` 直接挂到卡片附件区（任务交付报告/制品请使用 `slate output --file`） | `slate upload ./result.png` |
 | `slate ask [cardId]` | 遇到需要人拍板的取舍/阻塞时发起结构化待确认决策（`options` 可省略作开放式提问；提供时须为 **2～6 项且 `id` 唯一**，支持对象或字符串数组简写） | `slate ask <<'JSON' {"question":"...","options":[...]} JSON` |
 
 ### 常用示例

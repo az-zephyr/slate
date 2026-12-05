@@ -54,7 +54,11 @@ export function buildAssistantPrompt(
       ? `当前项目看板卡片（共 ${compactCards.length} 张）：${JSON.stringify(compactCards)}`
       : '（用户选择本轮不参考现有卡片）',
     run.options.readWorkspace && project.rootPath?.trim()
-      ? `你可以只读查看当前工作目录（${resolveUserPath(project.rootPath)}）中的关键代码结构，但严禁写入或修改任何文件。`
+      ? [
+          `已开启只读工作区（${resolveUserPath(project.rootPath)}），请按需只读抽查（严禁写入或修改任何文件）：`,
+          '- 拆卡规划、定位代码问题、核对技术方案或排查风险时，主动只读查阅相关目录和文件（先定位目录与关键文件再精读），让标题、文档与清单贴合真实代码；',
+          '- 纯看板汇总、进度梳理或去重清理等卡片级整理以看板卡片信息为主，仅在需要核对真实实现时按需抽查，避免无意义全仓盲扫拖慢响应。',
+        ].join('\n')
       : '本轮不需要扫描代码仓库，直接基于项目与卡片信息完成整理。',
     ...formatAssistantAttachments(effectiveAttachments),
   ];

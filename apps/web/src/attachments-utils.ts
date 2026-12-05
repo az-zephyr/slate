@@ -67,7 +67,7 @@ export function validateAttachmentFiles(
   maxBytes = ATTACHMENT_MAX_BYTES,
   options: { imagesOnly?: boolean } = {},
 ): { valid: File[]; error?: string } {
-  const imagesOnly = options.imagesOnly ?? true;
+  const imagesOnly = options.imagesOnly ?? false;
   const valid: File[] = [];
   const errors: string[] = [];
   let remaining = Math.max(0, maxCount - existingCount);
@@ -78,7 +78,7 @@ export function validateAttachmentFiles(
       continue;
     }
     if (imagesOnly && !isSupportedImageFile(file)) {
-      errors.push(`「${file.name || '文件'}」不是图片（仅支持 PNG / JPG / WebP / GIF；文档或代码请直接引用路径）`);
+      errors.push(`「${file.name || '文件'}」不是图片（仅支持 PNG / JPG / WebP / GIF）`);
       continue;
     }
     if (file.size > maxBytes) {
@@ -86,7 +86,7 @@ export function validateAttachmentFiles(
       continue;
     }
     if (remaining <= 0) {
-      errors.push(`最多支持 ${maxCount} 张图片`);
+      errors.push(imagesOnly ? `最多支持 ${maxCount} 张图片` : `最多支持 ${maxCount} 个附件`);
       break;
     }
     valid.push(file);

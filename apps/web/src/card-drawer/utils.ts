@@ -1,4 +1,4 @@
-import type { AgentInfo, CardEvent } from '@slate/contracts';
+import type { AgentInfo, CardEvent, ChecklistOp } from '@slate/contracts';
 
 /**
  * Format an ISO timestamp for compact display in card drawer timelines,
@@ -17,6 +17,42 @@ export function formatEventTime(isoStr: string): string {
 export function isAgentEligibleForProject(agent: AgentInfo | null | undefined, projectId: string): boolean {
   if (!agent?.enabled) return false;
   return !agent.projectId || agent.projectId === projectId;
+}
+
+export function filterEligibleAgentsForProject(
+  agents: readonly AgentInfo[],
+  projectId: string | null | undefined,
+): AgentInfo[] {
+  return projectId ? agents.filter(a => isAgentEligibleForProject(a, projectId)) : agents.filter(a => a.enabled);
+}
+
+export interface ChecklistMutationNotice {
+  message: string;
+  isConflict: boolean;
+}
+
+export function buildChecklistOpPatch(
+  expectedVersion: number,
+  op: ChecklistOp,
+): { expectedVersion: number; checklistOps: [ChecklistOp] } {
+  return { expectedVersion, checklistOps: [op] };
+}
+
+export function isVersionConflictError(err: unknown): boolean {
+  return err instanceof Error && 'status' in err && (err as { status?: unknown }).status === 409;
+}
+
+export function formatChecklistMutationError(err: unknown, fallback: string): ChecklistMutationNotice {
+  if (isVersionConflictError(err)) {
+    return {
+      message: '清单已被其他协作者更新，已为你刷新最新内容，请核对后再操作',
+      isConflict: true,
+    };
+  }
+  return {
+    message: err instanceof Error && err.message ? err.message : fallback,
+    isConflict: false,
+  };
 }
 
 /**

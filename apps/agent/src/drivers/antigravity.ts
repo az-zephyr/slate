@@ -20,7 +20,7 @@ import {
 export function agyArgs(
   prompt: string,
   sessionId?: string,
-  options?: { skipPermissions?: boolean; readOnly?: boolean },
+  options?: { skipPermissions?: boolean; readOnly?: boolean; addDirs?: string[] },
 ) {
   const args = ['--output-format', 'stream-json'];
   if (options?.readOnly) {
@@ -34,6 +34,10 @@ export function agyArgs(
     } else if (process.env.AGY_MODE) {
       args.push('--mode', process.env.AGY_MODE);
     }
+  }
+  const addDirs = [...new Set((options?.addDirs ?? []).map(d => d.trim()).filter(Boolean))];
+  for (const dir of addDirs) {
+    args.push('--add-dir', dir);
   }
   if (process.env.AGY_MODEL) args.push('--model', process.env.AGY_MODEL);
   if (process.env.AGY_EFFORT) args.push('--effort', process.env.AGY_EFFORT);
@@ -307,6 +311,7 @@ export function createAntigravityDriver(): CliDriver {
       const args = agyArgs(options.prompt, options.sessionId, {
         skipPermissions: options.skipPermissions,
         readOnly: options.readOnly,
+        addDirs: options.addDirs,
       });
       const recordedArgs = args.map(a => (a.startsWith('-p=') ? `-p=<prompt:${options.prompt.length} chars>` : a));
       const env = baseEnv(options.binDir, ['AGY_ACCOUNT']);

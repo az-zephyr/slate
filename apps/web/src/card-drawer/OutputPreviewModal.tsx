@@ -1,4 +1,4 @@
-import { Check, Code2, Copy, Download, Eye, FileText, FolderOpen, X } from 'lucide-react';
+import { Check, Code2, Copy, Eye, FileText, FolderOpen, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MarkdownContent } from '../MarkdownContent';
@@ -22,19 +22,10 @@ interface OutputPreviewModalProps {
   preview: PreviewDocument;
   localPath?: string;
   onReveal?: () => Promise<void>;
-  exportUrl?: string;
-  exportName?: string;
   onClose: () => void;
 }
 
-export function OutputPreviewModal({
-  preview,
-  localPath,
-  onReveal,
-  exportUrl,
-  exportName,
-  onClose,
-}: OutputPreviewModalProps) {
+export function OutputPreviewModal({ preview, localPath, onReveal, onClose }: OutputPreviewModalProps) {
   const isMarkdown = isMarkdownPreview(preview);
   const [raw, setRaw] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -185,11 +176,6 @@ export function OutputPreviewModal({
               >
                 <FolderOpen size={12} /> {revealing ? '打开中…' : '在访达中显示'}
               </button>
-            )}
-            {exportUrl && (
-              <a href={exportUrl} download={exportName ?? displayName} className="btn ghost xs">
-                <Download size={12} /> 导出
-              </a>
             )}
             <button
               type="button"

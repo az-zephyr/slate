@@ -247,7 +247,7 @@ export function ProjectAssistantPanel({
           ...(preset ? { preset } : {}),
           options: {
             includeExistingCards: true,
-            readWorkspace: false,
+            readWorkspace: Boolean(project.rootPath),
             allowMultipleCards: true,
           },
         }),

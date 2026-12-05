@@ -1,6 +1,19 @@
 export const SEARCH_DEBOUNCE_MS = 220;
 export const SELECTED_PROJECT_STORAGE_KEY = 'slate.selectedProjectId';
+export const CREATE_CARD_MODE_STORAGE_KEY = 'slate.createCardMode';
 export const PROJECT_QUERY_PARAM = 'project';
+
+export type CreateCardMode = 'ai' | 'manual';
+
+export function resolveCreateCardInitialMode(options: {
+  storedMode: string | null | undefined;
+  hasActiveDraftRun: boolean;
+  hasOnlineAgent: boolean;
+}): CreateCardMode {
+  if (options.hasActiveDraftRun) return 'ai';
+  if (options.storedMode === 'manual') return 'manual';
+  return options.hasOnlineAgent ? 'ai' : 'manual';
+}
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

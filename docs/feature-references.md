@@ -25,7 +25,7 @@
 
 - **拖入即执行 & 两层默认 Agent**：支持「项目默认 Agent → 卡片默认 Agent」，拖入 `doing` 或点「执行」自动唤醒，移回 `todo` 自动停止（`004_card_default_agent.sql`）。
 - **单 Agent 跨卡并发**：`AgentLoop` 支持跨卡并发（默认并发 `5`，支持 `--concurrency` / `SLATE_AGENT_CONCURRENCY`），同卡严格串行、同工作目录自动互斥，同卡连续排队事件自动合并为 1 轮。
-- **活文档阅读与通用产出预览**：支持 Markdown 与 Mermaid 渲染、模态产出预览、本机托管产出附件（`008_output_attachments.sql`）、参考图/评论附图多模态注入、访达定位（`reveal`）、复制路径与托管产出导出。
+- **活文档阅读与通用产出预览**：支持 Markdown 与 Mermaid 渲染、模态产出预览、本机托管产出附件（`008_output_attachments.sql`）、卡片/评论附件多模态注入、访达定位（`reveal`）与复制路径。
 - **人机协作与安全护栏**：`slate ask` 结构化拍板、只读审计快照、乐观锁与 `checklistOps` 防并发踩踏、硬只读沙箱项目助手（提案需人确认）、上轮执行终态摘要（`007_participant_last_outcome.sql`）。
 - **可折叠实时执行步骤流 + 历史运行回放**：3 个 CLI 驱动实时解析 `stream-json` 为结构化步骤（`slate` / 命令 / 工具 / 阶段回复），通过 `card_agent_runs`（`009_card_agent_runs.sql`）与 SSE `card_run_step` 实时推送并在卡片抽屉内默认折叠展示、支持展开查看与历史轮次摘要回放。
 

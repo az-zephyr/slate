@@ -43,7 +43,7 @@ export async function uploadAttachment(options: {
     filename: options.filename ?? options.file.name ?? 'attachment',
   });
   if (options.cardId) qs.set('cardId', options.cardId);
-  if (options.imagesOnly ?? true) qs.set('imagesOnly', '1');
+  if (options.imagesOnly === true) qs.set('imagesOnly', '1');
   if (options.file.type) qs.set('mimeType', options.file.type);
 
   const response = await fetch(`/v1/attachments?${qs.toString()}`, {
@@ -55,7 +55,7 @@ export async function uploadAttachment(options: {
   });
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
-    throw new ApiError(response.status, String(payload.message ?? `添加图片失败 (${response.status})`), payload);
+    throw new ApiError(response.status, String(payload.message ?? `添加附件失败 (${response.status})`), payload);
   }
   return payload as unknown as CardAttachment;
 }

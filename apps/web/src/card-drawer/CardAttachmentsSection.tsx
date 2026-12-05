@@ -1,4 +1,4 @@
-import { CARD_MAX_ATTACHMENTS, type CardAttachment, IMAGE_ATTACHMENT_ACCEPT } from '@slate/contracts';
+import { CARD_MAX_ATTACHMENTS, type CardAttachment } from '@slate/contracts';
 import {
   Check,
   ChevronLeft,
@@ -7,8 +7,8 @@ import {
   Eye,
   FileText,
   FolderOpen,
-  ImagePlus,
   Loader2,
+  Paperclip,
   Trash2,
   X,
   ZoomIn,
@@ -256,7 +256,6 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
 
     const totalCount = attachments.length + uploadingNames.length;
     const atLimit = totalCount >= CARD_MAX_ATTACHMENTS;
-    const headingLabel = files.length > 0 ? '参考图与文件' : '参考图';
 
     return (
       <section
@@ -273,27 +272,26 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
         }}
         onDrop={handleDrop}
       >
-        <div className="section-row">
-          <h3>
-            {headingLabel} ({attachments.length})
-          </h3>
-          <button
-            type="button"
-            className="btn ghost xs has-tooltip tooltip-right"
-            data-tooltip={
-              atLimit ? `单张卡片最多 ${CARD_MAX_ATTACHMENTS} 张图片` : '添加截图或参考图（支持拖拽或 ⌘V 粘贴）'
-            }
-            disabled={pending || atLimit}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <ImagePlus size={12} /> 添加截图
-          </button>
-        </div>
+        {totalCount > 0 && (
+          <div className="section-row">
+            <h3>附件 ({attachments.length})</h3>
+            <button
+              type="button"
+              className="btn ghost xs has-tooltip tooltip-right"
+              data-tooltip={
+                atLimit ? `单张卡片最多 ${CARD_MAX_ATTACHMENTS} 个附件` : '添加截图或文件（支持拖拽或 ⌘V 粘贴）'
+              }
+              disabled={pending || atLimit}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Paperclip size={12} /> 添加附件
+            </button>
+          </div>
+        )}
 
         <input
           ref={fileInputRef}
           type="file"
-          accept={IMAGE_ATTACHMENT_ACCEPT}
           multiple
           hidden
           onChange={e => {
@@ -316,8 +314,8 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
             disabled={pending}
             onClick={() => fileInputRef.current?.click()}
           >
-            <ImagePlus size={13} />
-            <span>拖拽、⌘V 粘贴或点击添加截图（Agent 可直接看图；仓库文档直接引用路径即可）</span>
+            <Paperclip size={13} aria-hidden="true" />
+            <span>添加附件（支持拖拽或 ⌘V 粘贴图片/文件）</span>
           </button>
         ) : (
           <div className="attachments-content">
@@ -348,8 +346,8 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                     <button
                       type="button"
                       className="icon-btn xs danger attachment-image-del has-tooltip tooltip-right"
-                      data-tooltip="删除参考图"
-                      aria-label={`删除参考图 ${img.filename}`}
+                      data-tooltip="删除附件"
+                      aria-label={`删除附件 ${img.filename}`}
                       disabled={pending || deleting}
                       onClick={() => setConfirmDelete(img)}
                     >
@@ -559,9 +557,9 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
 
         <ConfirmDialog
           open={Boolean(confirmDelete)}
-          title={confirmDelete?.kind === 'image' ? '删除参考图' : '删除文件'}
+          title="删除附件"
           description={confirmDelete ? `确定删除「${confirmDelete.filename}」吗？删除后将无法恢复。` : ''}
-          confirmLabel={confirmDelete?.kind === 'image' ? '删除参考图' : '删除文件'}
+          confirmLabel="删除附件"
           tone="danger"
           pending={deleting}
           onConfirm={() => void handleConfirmDelete()}

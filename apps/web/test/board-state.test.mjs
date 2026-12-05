@@ -5,6 +5,7 @@ import {
   buildCardUrl,
   buildProjectUrl,
   parseProjectIdFromSearch,
+  resolveCreateCardInitialMode,
   resolveInitialProjectId,
 } from '../src/board-state.ts';
 
@@ -61,4 +62,38 @@ test('buildCardUrl preserves project query param when opening and closing a card
   assert.equal(buildCardUrl('/', `?project=${PROJECT_A}`, null), `/?project=${PROJECT_A}`);
   assert.equal(buildCardUrl('/', '', CARD_1), `/#card=${CARD_1}`);
   assert.equal(buildCardUrl('/', '', null), '/');
+});
+
+test('resolveCreateCardInitialMode restores remembered mode unless active draft run exists or no agent is online', () => {
+  // Active or succeeded AI draft always opens on AI tab regardless of stored mode or agent availability
+  assert.equal(
+    resolveCreateCardInitialMode({ storedMode: 'manual', hasActiveDraftRun: true, hasOnlineAgent: false }),
+    'ai',
+  );
+
+  // Restores remembered manual mode even when agents are online
+  assert.equal(
+    resolveCreateCardInitialMode({ storedMode: 'manual', hasActiveDraftRun: false, hasOnlineAgent: true }),
+    'manual',
+  );
+
+  // Restores remembered ai mode when an online agent exists, otherwise falls back to manual
+  assert.equal(
+    resolveCreateCardInitialMode({ storedMode: 'ai', hasActiveDraftRun: false, hasOnlineAgent: true }),
+    'ai',
+  );
+  assert.equal(
+    resolveCreateCardInitialMode({ storedMode: 'ai', hasActiveDraftRun: false, hasOnlineAgent: false }),
+    'manual',
+  );
+
+  // First-time / corrupted stored values follow online agent availability
+  assert.equal(
+    resolveCreateCardInitialMode({ storedMode: null, hasActiveDraftRun: false, hasOnlineAgent: true }),
+    'ai',
+  );
+  assert.equal(
+    resolveCreateCardInitialMode({ storedMode: 'bogus', hasActiveDraftRun: false, hasOnlineAgent: false }),
+    'manual',
+  );
 });

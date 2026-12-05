@@ -180,7 +180,12 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
     expect(codexRo).not.toContain('--dangerously-bypass-approvals-and-sandbox');
 
     // 2. Claude Code readOnly enforces dontAsk + read-only allowlist + write disallowlist
-    const claudeRo = claudeArgs('sess-ro', { readOnly: true, skipPermissions: true, streamPartial: true });
+    const claudeRo = claudeArgs('sess-ro', {
+      readOnly: true,
+      skipPermissions: true,
+      streamPartial: true,
+      addDirs: ['/tmp/att-a', ' /tmp/att-a ', '/tmp/att-b', ''],
+    });
     expect(claudeRo).toEqual(
       expect.arrayContaining([
         '--permission-mode',
@@ -189,9 +194,13 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
         'Read,Grep,Glob,LS,Bash(slate *)',
         '--disallowedTools',
         'Edit,Write,NotebookEdit',
+        '--add-dir',
+        '/tmp/att-a',
+        '/tmp/att-b',
         '--include-partial-messages',
       ]),
     );
+    expect(claudeRo.filter(a => a === '--add-dir')).toHaveLength(2);
     expect(claudeRo).not.toContain('acceptEdits');
     expect(claudeRo).not.toContain('--dangerously-skip-permissions');
 
@@ -199,13 +208,19 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
     const prevAgySkip = process.env.AGY_SKIP_PERMISSIONS;
     process.env.AGY_SKIP_PERMISSIONS = '1';
     try {
-      const agyRo = agyArgs('analyze board', 'conv-ro', { readOnly: true, skipPermissions: true });
+      const agyRo = agyArgs('analyze board', 'conv-ro', {
+        readOnly: true,
+        skipPermissions: true,
+        addDirs: ['/tmp/att-a', '/tmp/att-a'],
+      });
       expect(agyRo).toEqual([
         '--output-format',
         'stream-json',
         '--mode',
         'plan',
         '--sandbox',
+        '--add-dir',
+        '/tmp/att-a',
         '--resume',
         'conv-ro',
         '-p=analyze board',

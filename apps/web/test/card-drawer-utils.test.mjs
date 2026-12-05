@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildChecklistOpPatch,
+  filterEligibleAgentsForProject,
   filterMentionCandidates,
+  formatChecklistMutationError,
   getCommentRoutingHint,
   getEffectiveDefaultAgent,
   isAgentEligibleForProject,
+  isVersionConflictError,
 } from '../src/card-drawer/utils.ts';
 
 function makeAgent(overrides = {}) {
@@ -134,4 +138,60 @@ test('getCommentRoutingHint summarizes mentions, replies, and default agent clea
     }),
     { text: '暂无启用中的 Agent，评论将仅作记录', blockedByDisabledMention: false },
   );
+});
+
+test('filterEligibleAgentsForProject matches CardDrawer eligibility rules for CreateCardModal', () => {
+  const p1 = 'proj-1';
+  const p2 = 'proj-2';
+  const globalEnabled = makeAgent({ id: 'a-global', name: 'Codex', projectId: null, enabled: true });
+  const proj1Enabled = makeAgent({ id: 'a-p1', name: 'P1Bot', projectId: p1, enabled: true });
+  const disabled = makeAgent({ id: 'a-off', name: 'PausedBot', projectId: p1, enabled: false });
+  const otherProj = makeAgent({ id: 'a-p2', name: 'P2Bot', projectId: p2, enabled: true });
+  const list = [globalEnabled, proj1Enabled, disabled, otherProj];
+
+  assert.deepEqual(
+    filterEligibleAgentsForProject(list, p1).map(a => a.id),
+    ['a-global', 'a-p1'],
+  );
+  assert.deepEqual(
+    filterEligibleAgentsForProject(list, p2).map(a => a.id),
+    ['a-global', 'a-p2'],
+  );
+  assert.deepEqual(
+    filterEligibleAgentsForProject(list, null).map(a => a.id),
+    ['a-global', 'a-p1', 'a-p2'],
+  );
+});
+
+test('buildChecklistOpPatch and formatChecklistMutationError build optimistic-locked ops and friendly 409 notices', () => {
+  assert.deepEqual(buildChecklistOpPatch(7, { op: 'add', id: 'chk-1', text: '补充单测', done: false }), {
+    expectedVersion: 7,
+    checklistOps: [{ op: 'add', id: 'chk-1', text: '补充单测', done: false }],
+  });
+  assert.deepEqual(buildChecklistOpPatch(8, { op: 'update', id: 'chk-1', done: true }), {
+    expectedVersion: 8,
+    checklistOps: [{ op: 'update', id: 'chk-1', done: true }],
+  });
+  assert.deepEqual(buildChecklistOpPatch(9, { op: 'remove', id: 'chk-1' }), {
+    expectedVersion: 9,
+    checklistOps: [{ op: 'remove', id: 'chk-1' }],
+  });
+
+  const conflictErr = Object.assign(new Error('卡片版本冲突：请先运行 slate read'), { status: 409 });
+  assert.equal(isVersionConflictError(conflictErr), true);
+  assert.deepEqual(formatChecklistMutationError(conflictErr, '更新失败'), {
+    message: '清单已被其他协作者更新，已为你刷新最新内容，请核对后再操作',
+    isConflict: true,
+  });
+
+  const badReqErr = Object.assign(new Error('清单项不存在'), { status: 400 });
+  assert.equal(isVersionConflictError(badReqErr), false);
+  assert.deepEqual(formatChecklistMutationError(badReqErr, '更新失败'), {
+    message: '清单项不存在',
+    isConflict: false,
+  });
+  assert.deepEqual(formatChecklistMutationError('unknown', '更新失败'), {
+    message: '更新失败',
+    isConflict: false,
+  });
 });

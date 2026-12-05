@@ -225,7 +225,7 @@ export function StatusBarProjectControls({
                   </button>
                 )}
               </div>
-              <small className="status-popover-sub">建卡未 @ 指定时自动接手</small>
+              <small className="status-popover-sub">点执行或移入进行中时默认接手</small>
             </div>
             {popoverError && (
               <div className="status-popover-error" role="alert">

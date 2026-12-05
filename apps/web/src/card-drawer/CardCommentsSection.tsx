@@ -5,7 +5,6 @@ import {
   type CardEvent,
   COMMENT_MAX_ATTACHMENTS,
   driverLabels,
-  IMAGE_ATTACHMENT_ACCEPT,
 } from '@slate/contracts';
 import {
   AtSign,
@@ -15,8 +14,8 @@ import {
   Copy,
   FileText,
   FolderOpen,
-  ImagePlus,
   Loader2,
+  Paperclip,
   Reply,
   X,
   ZoomIn,
@@ -686,7 +685,6 @@ export function CardCommentsSection({
         <input
           ref={fileInputRef}
           type="file"
-          accept={IMAGE_ATTACHMENT_ACCEPT}
           multiple
           hidden
           onChange={e => {
@@ -768,17 +766,25 @@ export function CardCommentsSection({
               className="btn ghost xs has-tooltip"
               data-tooltip={
                 totalDraftCount >= COMMENT_MAX_ATTACHMENTS
-                  ? `单条评论最多 ${COMMENT_MAX_ATTACHMENTS} 张图片`
-                  : '添加截图或图片（支持 ⌘V 粘贴或拖拽）'
+                  ? `单条评论最多 ${COMMENT_MAX_ATTACHMENTS} 个附件`
+                  : '添加截图或文件（支持 ⌘V 粘贴或拖拽）'
               }
               disabled={pending || totalDraftCount >= COMMENT_MAX_ATTACHMENTS}
               onClick={() => fileInputRef.current?.click()}
             >
-              <ImagePlus size={12} /> {totalDraftCount > 0 ? `图片 (${totalDraftCount})` : '贴图'}
+              <Paperclip size={12} /> {totalDraftCount > 0 ? `附件 (${totalDraftCount})` : '附件'}
             </button>
-            {routing.blockedByDisabledMention && <span className="composer-route-hint is-warning">{routing.text}</span>}
+            {routing.text && (
+              <span
+                className={`composer-route-hint${routing.blockedByDisabledMention ? ' is-warning' : ''}`}
+                title={routing.text}
+                role={routing.blockedByDisabledMention ? 'alert' : undefined}
+              >
+                {routing.text}
+              </span>
+            )}
           </div>
-          <button type="submit" className="btn primary small" disabled={!canSubmit}>
+          <button type="submit" className="btn primary small composer-submit" disabled={!canSubmit}>
             {uploading.length > 0 ? '添加中…' : '发表评论'}
           </button>
         </div>
