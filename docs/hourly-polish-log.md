@@ -49,4 +49,4 @@
 
 > 风险较高、涉及破坏性变更、存在分支合并冲突或需要产品决策的问题记在这里，不在无人值守时擅自修改。
 
-- （暂无）
+- [2026-12-05 22:01] `main` 合并冲突阻塞同步：`main` 最新提交为 `590ff4c`（`feat: localize attachment UX, unify output naming, and add card run history`），尝试 `git merge --no-edit main` 在 `apps/web/src/App.tsx`、`apps/web/src/CardDrawer.tsx`、`apps/web/src/CreateCardModal.tsx` 发生内容冲突（与 `auto/hourly-polish` 近几轮对这三个文件的重构/修复存在交叉修改）；已执行 `git merge --abort` 保持工作区干净并跳过本轮优化，待人工解决合并冲突后再恢复自动优化。
