@@ -65,6 +65,7 @@ export function App() {
   const [selectedProjectId, setSelectedProjectId] = useState<string>(() =>
     resolveInitialProjectId(location.search, readStoredProjectId()),
   );
+  const selectedProjectIdRef = useRef(selectedProjectId);
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(() =>
@@ -134,38 +135,56 @@ export function App() {
     includeArchived,
   };
 
-  const activeProjectIdRef = useRef('');
-  activeProjectIdRef.current = currentProject?.id ?? selectedProjectId;
+  const applySelectedProject = useCallback((projectId: string) => {
+    selectedProjectIdRef.current = projectId;
+    setSelectedProjectId(projectId);
+    writeStoredProjectId(projectId);
+    syncProjectUrl(projectId);
+  }, []);
 
-  const loadCards = useCallback(async () => {
-    if (!hasLoadedMetaRef.current) return;
+  const fetchCardsForProject = useCallback(async (projectId: string, parentSignal?: AbortSignal): Promise<boolean> => {
     const seq = ++cardsSeqRef.current;
     cardsAbortRef.current?.abort();
     const controller = new AbortController();
     cardsAbortRef.current = controller;
-    const { signal } = controller;
+    const abortCards = () => controller.abort();
+    parentSignal?.addEventListener('abort', abortCards, { once: true });
 
     try {
       const qs = buildCardsQueryString({
-        projectId: activeProjectIdRef.current,
+        projectId,
         search: filtersRef.current.search,
         agentId: filtersRef.current.filterAgentId,
         includeArchived: filtersRef.current.includeArchived,
       });
-      const cardList = await api<CardSummary[]>(`/cards?${qs}`, { signal });
-      if (signal.aborted || seq !== cardsSeqRef.current) return;
-
+      const cardList = await api<CardSummary[]>(`/cards?${qs}`, { signal: controller.signal });
+      if (controller.signal.aborted || seq !== cardsSeqRef.current) return false;
       setCards(cardList);
-      setError('');
+      return true;
     } catch (err) {
-      if (signal.aborted || seq !== cardsSeqRef.current) return;
-      setError(err instanceof Error ? err.message : '加载看板数据失败');
+      if (controller.signal.aborted || seq !== cardsSeqRef.current) return false;
+      throw err;
     } finally {
+      parentSignal?.removeEventListener('abort', abortCards);
       if (cardsAbortRef.current === controller) {
         cardsAbortRef.current = null;
       }
     }
   }, []);
+
+  const loadCards = useCallback(
+    async (projectIdOverride?: string) => {
+      if (!hasLoadedMetaRef.current) return;
+      const targetProjectId = projectIdOverride ?? selectedProjectIdRef.current;
+      try {
+        const applied = await fetchCardsForProject(targetProjectId);
+        if (applied) setError('');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '加载看板数据失败');
+      }
+    },
+    [fetchCardsForProject],
+  );
 
   const loadAll = useCallback(async () => {
     const seq = ++loadSeqRef.current;
@@ -185,46 +204,22 @@ export function App() {
       hasLoadedMetaRef.current = true;
       setProjects(projList);
       setAgents(agentRes.agents);
-      const activeProjId = projList.find(p => p.id === selectedProjectId)?.id ?? projList[0]?.id ?? '';
-      if (activeProjId !== selectedProjectId) {
+
+      const requestedProjId = selectedProjectIdRef.current;
+      const activeProjId = projList.find(p => p.id === requestedProjId)?.id ?? projList[0]?.id ?? '';
+      if (activeProjId !== requestedProjId) {
+        selectedProjectIdRef.current = activeProjId;
         setSelectedProjectId(activeProjId);
       }
-      if (isFirstMetaLoad || activeProjId !== selectedProjectId) {
+      if (isFirstMetaLoad || activeProjId !== requestedProjId) {
         writeStoredProjectId(activeProjId);
       }
       syncProjectUrl(activeProjId);
 
-      const cardsSeq = ++cardsSeqRef.current;
-      cardsAbortRef.current?.abort();
-      const cardsController = new AbortController();
-      cardsAbortRef.current = cardsController;
-      const abortCards = () => cardsController.abort();
-      signal.addEventListener('abort', abortCards, { once: true });
-
-      try {
-        const qs = buildCardsQueryString({
-          projectId: activeProjId,
-          search: filtersRef.current.search,
-          agentId: filtersRef.current.filterAgentId,
-          includeArchived: filtersRef.current.includeArchived,
-        });
-        const cardList = await api<CardSummary[]>(`/cards?${qs}`, { signal: cardsController.signal });
-        if (!cardsController.signal.aborted && cardsSeq === cardsSeqRef.current) {
-          setCards(cardList);
-        }
-      } catch (cardErr) {
-        if (!cardsController.signal.aborted && cardsSeq === cardsSeqRef.current) {
-          throw cardErr;
-        }
-      } finally {
-        signal.removeEventListener('abort', abortCards);
-        if (cardsAbortRef.current === cardsController) {
-          cardsAbortRef.current = null;
-        }
-      }
+      const cardsApplied = await fetchCardsForProject(activeProjId, signal);
 
       if (signal.aborted || seq !== loadSeqRef.current) return;
-      setError('');
+      if (cardsApplied) setError('');
       setRefreshTick(t => t + 1);
     } catch (err) {
       if (signal.aborted || seq !== loadSeqRef.current) return;
@@ -237,10 +232,7 @@ export function App() {
         loadAbortRef.current = null;
       }
     }
-  }, [selectedProjectId]);
-
-  const loadAllRef = useRef(loadAll);
-  loadAllRef.current = loadAll;
+  }, [fetchCardsForProject]);
 
   const handleRetryLoad = useCallback(async () => {
     if (retryingRef.current) return;
@@ -256,6 +248,10 @@ export function App() {
 
   useEffect(() => {
     void loadAll();
+    return () => {
+      loadAbortRef.current?.abort();
+      cardsAbortRef.current?.abort();
+    };
   }, [loadAll]);
 
   const filterQueryKey = `${debouncedSearch}\0${filterAgentId}\0${includeArchived ? '1' : '0'}`;
@@ -267,14 +263,6 @@ export function App() {
     void loadCards();
   }, [filterQueryKey, loadCards]);
 
-  useEffect(
-    () => () => {
-      loadAbortRef.current?.abort();
-      cardsAbortRef.current?.abort();
-    },
-    [],
-  );
-
   const runStepListenersRef = useRef(new Set<(event: CardRunStepStreamEvent) => void>());
   const subscribeRunSteps = useCallback((listener: (event: CardRunStepStreamEvent) => void) => {
     runStepListenersRef.current.add(listener);
@@ -282,11 +270,10 @@ export function App() {
       runStepListenersRef.current.delete(listener);
     };
   }, []);
-
   useEffect(() => {
     const unsub = subscribeBoardStream(
       () => {
-        void loadAllRef.current();
+        void loadAll();
       },
       {
         onAssistantDelta: delta => {
@@ -314,7 +301,7 @@ export function App() {
       },
     );
     return unsub;
-  }, []);
+  }, [loadAll]);
 
   const showToast = useCallback((next: FloatingToastState) => {
     setToast(next);
@@ -391,11 +378,14 @@ export function App() {
     history.replaceState(null, '', buildCardUrl(location.pathname, location.search, id));
   }, []);
 
-  const selectProject = useCallback((projectId: string) => {
-    setSelectedProjectId(projectId);
-    writeStoredProjectId(projectId);
-    syncProjectUrl(projectId);
-  }, []);
+  const selectProject = useCallback(
+    (projectId: string) => {
+      if (projectId === selectedProjectIdRef.current) return;
+      applySelectedProject(projectId);
+      void loadCards(projectId);
+    },
+    [applySelectedProject, loadCards],
+  );
 
   function openCreateCardModal(status: CardStatus = 'todo') {
     setCreateInitialStatus(status);
@@ -447,12 +437,11 @@ export function App() {
     (createdProjectId?: string) => {
       setProjectModal(null);
       if (createdProjectId) {
-        selectProject(createdProjectId);
-        return;
+        applySelectedProject(createdProjectId);
       }
       void loadAll();
     },
-    [loadAll, selectProject],
+    [applySelectedProject, loadAll],
   );
 
   async function quickUpdateRootPath(rootPath: string) {

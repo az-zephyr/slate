@@ -247,7 +247,7 @@ function sanitizeProposals(
         type: 'archive_card',
         cardId: card.id,
         cardTitle: card.title,
-        summary: summary || `归档卡片《${card.title}》`,
+        summary: (summary || `归档卡片《${card.title}》`).slice(0, 200),
       });
     } else if (obj.type === 'update_card') {
       const card = typeof obj.cardId === 'string' ? cardsById.get(obj.cardId) : undefined;
@@ -277,7 +277,7 @@ function sanitizeProposals(
         type: 'update_card',
         cardId: card.id,
         cardTitle: card.title,
-        summary: summary || `更新卡片《${card.title}》`,
+        summary: (summary || `更新卡片《${card.title}》`).slice(0, 200),
         patch,
       });
     } else if (obj.type === 'create_card') {
@@ -288,7 +288,7 @@ function sanitizeProposals(
       proposals.push({
         id,
         type: 'create_card',
-        summary: summary || `新建卡片《${draft.title}》`,
+        summary: (summary || `新建卡片《${draft.title}》`).slice(0, 200),
         draft,
         mentions,
         skipDefaultAgent: Boolean(obj.skipDefaultAgent),
