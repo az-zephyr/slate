@@ -1,23 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type DriverType, driverLabels, driverTypeSchema } from '@slate/contracts';
 import { z } from 'zod';
 
+export { resolveUserPath } from '../../../scripts/git-worktree.mjs';
+
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const local = path.join(root, '.local');
 export const sandboxDefault = path.resolve(root, process.env.SLATE_SANDBOX ?? '../slate-agent-sandbox');
-
-export function resolveUserPath(rawPath: string): string {
-  const trimmed = rawPath.trim();
-  if (trimmed === '~') return homedir();
-  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
-    return path.resolve(homedir(), trimmed.slice(2));
-  }
-  return path.resolve(trimmed);
-}
 
 export const credentialSchema = z.object({
   apiBase: z.string().url(),

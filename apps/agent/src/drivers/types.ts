@@ -116,6 +116,7 @@ const SLATE_SUBCOMMAND_LABELS: Record<string, string> = {
   ask: '发起待确认决策',
   output: '挂载任务产出',
   upload: '上传托管附件',
+  worktree: '申请独立 Git 分支',
 };
 
 function compactOneLine(text: string, max = 240): string {
@@ -125,7 +126,7 @@ function compactOneLine(text: string, max = 240): string {
 export function classifyCommandStep(command: string): CardRunStepInput {
   const compact = compactOneLine(command, 260);
   const slateMatch = compact.match(
-    /(?:^|[\s;&|(])slate\s+(read|show|list|events|agents|create|update|status|comment|ask|output|upload)\b/,
+    /(?:^|[\s;&|(])slate\s+(read|show|list|events|agents|create|update|status|comment|ask|output|upload|worktree)\b/,
   );
   if (slateMatch?.[1]) {
     const subcmd = slateMatch[1];

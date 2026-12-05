@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -7,6 +7,7 @@ import {
   type CardAttachment,
   type CardDetail,
   type CardEvent,
+  type CardParticipant,
   type CardRunStepInput,
   type DriverType,
   type ProcessingClearInput,
@@ -14,7 +15,7 @@ import {
 } from '@slate/contracts';
 import type { BoardApi } from './api.js';
 import type { CliDriver } from './drivers/index.js';
-import { atomicJson } from './local.js';
+import { atomicJson, resolveUserPath } from './local.js';
 import { CardSessions, type SessionBinding } from './sessions.js';
 import { type PreparedWorkspace, prepareCardWorkspace } from './workspace.js';
 
@@ -86,6 +87,34 @@ function collectImagePaths(attachments: CardAttachment[]): string[] {
   return out;
 }
 
+function isExistingDir(dirPath: string | null | undefined): dirPath is string {
+  if (!dirPath) return false;
+  try {
+    return statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function findSelfParticipant(
+  participants: CardParticipant[],
+  agentId: string | undefined,
+  agentName: string,
+): CardParticipant | undefined {
+  return participants.find(p => (agentId ? p.agentId === agentId : p.agentName === agentName));
+}
+
+function findExistingParticipantWorktree(
+  participants: CardParticipant[],
+  workspace: PreparedWorkspace,
+  identity: { agentId?: string; agentName: string },
+): { workDir: string; branch: string } | null {
+  if (workspace.branch) return null;
+  const self = findSelfParticipant(participants, identity.agentId, identity.agentName);
+  if (!self?.branch || !isExistingDir(self.workDir)) return null;
+  return { workDir: self.workDir, branch: self.branch };
+}
+
 export function buildPrompt(options: {
   agentName: string;
   driver: DriverType;
@@ -94,12 +123,15 @@ export function buildPrompt(options: {
   coalescedEvents?: CardEvent[];
   workspace: PreparedWorkspace;
   binding?: SessionBinding;
+  project?: Project;
+  agentId?: string;
 }) {
-  const { agentName, driver, card, event, coalescedEvents, workspace, binding } = options;
+  const { agentName, driver, card, event, coalescedEvents, workspace, binding, project, agentId } = options;
   const triggerEvents = coalescedEvents && coalescedEvents.length > 0 ? coalescedEvents : [event];
   const triggerEventIds = new Set(triggerEvents.map(e => e.id));
+  const selfParticipant = findSelfParticipant(card.participants, agentId, agentName);
   const siblings = card.participants
-    .filter(p => p.agentName !== agentName)
+    .filter(p => p !== selfParticipant)
     .map(p => ({
       name: p.agentName,
       driver: p.driver,
@@ -108,6 +140,28 @@ export function buildPrompt(options: {
       branch: p.branch,
       activityText: p.activityText,
     }));
+
+  const projectRoot =
+    workspace.projectRoot !== undefined
+      ? workspace.projectRoot
+      : project?.rootPath?.trim()
+        ? resolveUserPath(project.rootPath)
+        : null;
+  const existingWorktree = findExistingParticipantWorktree(card.participants, workspace, { agentId, agentName });
+  const gitAvailable = Boolean(workspace.gitAvailable);
+  const worktreePromptLines: string[] = [];
+  if (projectRoot && path.resolve(workspace.workDir) !== path.resolve(projectRoot)) {
+    worktreePromptLines.push(`项目原目录（只读查阅/参考）：${projectRoot}。`);
+  }
+  if (existingWorktree) {
+    worktreePromptLines.push(
+      `你此前已为本卡创建过独立 Git worktree：${existingWorktree.workDir}（分支：${existingWorktree.branch}），如需继续改代码请直接在该目录中操作。`,
+    );
+  } else if (gitAvailable && !workspace.branch && project?.parallelMode !== 'shared') {
+    worktreePromptLines.push(
+      '如本任务仅需调研、评审、写方案或产出文档，请直接只读查阅项目目录并在专属目录完成；如确实需要修改代码仓库文件并验证测试，可运行 slate worktree 申请独立 Git 分支与隔离目录。',
+    );
+  }
 
   const eventAttachments = resolveEventsAttachments(card, triggerEvents);
   const eventAttachmentLines = formatAttachmentLines(
@@ -123,6 +177,7 @@ export function buildPrompt(options: {
     `你是 Slate 看板协作者「${agentName}」（驱动：${driver}）。`,
     `请阅读并遵循协作说明：${workspace.skillPath}，使用 PATH 上的 \`slate\` CLI 直接编辑卡片正文/清单、切换状态、挂载产出和发表评论。`,
     `你的当前专属工作目录：${workspace.workDir}${workspace.branch ? `（Git 分支：${workspace.branch}）` : ''}。`,
+    ...worktreePromptLines,
     ...(hasStartTransition ? ['用户已将此任务移入「进行中」并指派给你开始执行，请阅读卡片内容与清单并推进完成。'] : []),
     ...eventAttachmentLines,
     ...cardAttachmentLines,
@@ -229,7 +284,7 @@ export class AgentLoop {
       recordsDir: string;
       cardId?: string;
       maxConcurrency?: number;
-      workspacePreparer?: typeof prepareCardWorkspace;
+      workspacePreparer?: (options: Parameters<typeof prepareCardWorkspace>[0]) => Promise<PreparedWorkspace>;
       onAuthChanged?: () => void;
       log?: (msg: string) => void;
     },
@@ -459,6 +514,13 @@ export class AgentLoop {
     for (const j of pendingJobs) j.phase = 'running';
     await this.save();
 
+    const existingWorktree = findExistingParticipantWorktree(card.participants, workspace, {
+      agentId: this.options.agentId,
+      agentName: this.options.agentName,
+    });
+    const reportedWorkDir = existingWorktree?.workDir ?? workspace.workDir;
+    const reportedBranch = workspace.branch ?? existingWorktree?.branch ?? undefined;
+
     const runId = randomUUID();
     let latestActivity = '正在阅读卡片并准备执行…';
     let lastPush = 0;
@@ -472,8 +534,6 @@ export class AgentLoop {
           runId,
           eventId: latestJob.event.id,
           activityText: latestActivity,
-          workDir: workspace.workDir,
-          ...(workspace.branch ? { branch: workspace.branch } : {}),
         })
         .catch(() => {});
     };
@@ -535,8 +595,8 @@ export class AgentLoop {
         runId,
         eventId: latestJob.event.id,
         activityText: latestActivity,
-        workDir: workspace.workDir,
-        ...(workspace.branch ? { branch: workspace.branch } : {}),
+        workDir: reportedWorkDir,
+        ...(reportedBranch ? { branch: reportedBranch } : {}),
       });
       timer = setInterval(() => pushActivity(latestActivity, true), 30_000);
 
@@ -559,7 +619,7 @@ export class AgentLoop {
       pushStep({
         kind: 'status',
         title: reusableBinding ? '续跑卡片会话' : '开始执行本轮任务',
-        detail: workspace.branch ? `${workspace.branch} · ${workspace.workDir}` : workspace.workDir,
+        detail: reportedBranch ? `${reportedBranch} · ${reportedWorkDir}` : reportedWorkDir,
       });
 
       const eventAttachments = resolveEventsAttachments(card, coalescedEvents);
@@ -582,6 +642,8 @@ export class AgentLoop {
             coalescedEvents,
             workspace,
             binding: prev,
+            project,
+            agentId: this.options.agentId,
           }),
           workDir: workspace.workDir,
           binDir: workspace.binDir,

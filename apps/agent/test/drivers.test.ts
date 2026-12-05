@@ -335,6 +335,11 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
       title: '调用 slate update（更新卡片内容）',
       detail: 'slate update <<\'JSON\' {"body":"hi"} JSON',
     });
+    expect(classifyCommandStep('slate worktree')).toEqual({
+      kind: 'slate',
+      title: '调用 slate worktree（申请独立 Git 分支）',
+      detail: 'slate worktree',
+    });
     expect(classifyCommandStep('pnpm --filter @slate/api test')).toEqual({
       kind: 'command',
       title: '执行命令',
