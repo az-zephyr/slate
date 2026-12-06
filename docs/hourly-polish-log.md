@@ -31,7 +31,8 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- [ ] 按独立业务域扁平拆分超 1000 行的 `apps/api/src/domain/attachments.ts`（文件存储与流式校验、预览/访达定位、卡片/评论/产出绑定与孤儿清理）
+- [ ] 按业务域拆分超 1000 行的 `apps/agent/test/loop.test.ts`（对齐 `AGENTS.md` 单测文件超 ~800 行按域拆分规范）
+- [ ] 按独立职责扁平拆分 900 行的 `apps/web/src/card-drawer/CardCommentsSection.tsx`（评论流/附件展示与评论输入/@提及/上传区解耦）
 
 ---
 
@@ -41,6 +42,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-06 09:33 | 定向减法与拆分 | 按独立业务职责将合并后重回 1622 行的 `apps/web/src/CardDrawer.tsx` 扁平拆出 `CardTagsSection`、`CardBodySection`、`CardChecklistSection`、`CardSubcardsSection`、`CardOutputsSection` 至 `apps/web/src/card-drawer/`（`CardDrawer.tsx` 降至 742 行），各区块就近收口草稿/弹窗/预览状态并保留 `loadSeqRef` / `previewSeqRef` 竞态保护与原 Escape 关闭优先级 | `pnpm check` / `pnpm build` 全通过（`pnpm test:e2e` 因本机 3101 端口被占用跳过） | `refactor(web): split CardDrawer sections into domain subcomponents` |
 | 2026-12-06 09:39 | 真实故障与测试可用性 | 为 `scripts/test-e2e.mjs` 增加 `127.0.0.1` 空闲端口自动分配与 `SLATE_E2E_API_PORT` / `SLATE_E2E_WEB_PORT` 环境变量校验覆盖，并同步 `playwright.config.ts` 与 `tests/e2e/slate.spec.ts` 读取动态端口，解除本机 3101/5174 端口被占用时 `pnpm test:e2e` 无法运行的阻塞 | `pnpm check` / `pnpm build` / `pnpm test:e2e`（2/2）全通过 | `fix(e2e): auto-allocate free localhost ports for playwright runs` |
+| 2026-12-06 17:39 | 定向减法与拆分 | 按独立业务职责将 1018 行的 `apps/api/src/domain/attachments.ts` 扁平拆分为 `apps/api/src/domain/attachments/{storage,preview,bindings}.ts`（文件存储与流式写入、内容读取/文本预览/访达定位、卡片/评论/产出绑定与孤儿清理），`attachments.ts` 降至 328 行保留上传/克隆/删除主流程并统一重导出，外部调用方零破坏 | `pnpm check` / `pnpm build` 全通过 | `refactor(api): split attachments domain into storage, preview, and bindings` |
 
 ---
 
