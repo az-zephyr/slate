@@ -1,5 +1,12 @@
 {
   "name": "slate",
+  "version": "0.1.0",
+  "description": "Local-first human-agent collaborative kanban board",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/az-zephyr/slate.git"
+  },
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.0",
@@ -20,6 +27,7 @@
     "format": "biome check --write .",
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
+    "build:cli": "pnpm build && node scripts/build-cli.mjs",
     "test": "pnpm --filter @slate/contracts test && pnpm --filter @slate/api test && pnpm --filter @slate/agent test && pnpm --filter @slate/web test",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "test:e2e": "node scripts/test-e2e.mjs"

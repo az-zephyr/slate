@@ -4,7 +4,7 @@
 
 ## 执行护栏（每轮必读）
 
-1. **分支隔离与自动感知 `main`**：仅在独立 worktree（`/Users/xzhang/vscode_workspace/slate-hourly-polish`）的 `auto/hourly-polish` 分支工作，严禁触碰主开发目录与 `main` 分支，严禁 `git push`。每轮开始前先检查 `git rev-list --count HEAD..main`：若 `main` 领先，尝试 `git merge --no-edit main` 无冲突吸收最新提交（若 `pnpm-lock.yaml` 变化则跑 `pnpm install --frozen-lockfile --offline`）；一旦出现合并冲突，立即 `git merge --abort`，将冲突记录到下方「阻塞 / 待人工确认」并**安全跳过本轮**，避免在过期基线上继续修改并放大冲突。
+1. **分支隔离与自动感知 `main`**：仅在独立 worktree（如 `../slate-hourly-polish`）的 `auto/hourly-polish` 分支工作，严禁触碰主开发目录与 `main` 分支，严禁 `git push`。每轮开始前先检查 `git rev-list --count HEAD..main`：若 `main` 领先，尝试 `git merge --no-edit main` 无冲突吸收最新提交（若 `pnpm-lock.yaml` 变化则跑 `pnpm install --frozen-lockfile --offline`）；一旦出现合并冲突，立即 `git merge --abort`，将冲突记录到下方「阻塞 / 待人工确认」并**安全跳过本轮**，避免在过期基线上继续修改并放大冲突。
 2. **宁缺毋滥、收益成本比与减法配额**：每轮只聚焦 **1 个真正高价值、对日常使用有实质收益、可独立验证的小闭环项**。提交前强制自检：改动带来的长期维护成本（含新增测试）必须明显低于解决的真实痛点，**若无高价值优化点直接安全空转不提交**；每累计 3～4 轮修复/功能提交，安排 1 轮专门做**代码减法体检**（清理死代码、简化复杂状态/副作用、按域拆分超 ~800 行单文件），避免无人值守只增不减。
 3. **优先方向（严格收口，对齐 `AGENTS.md`）**：
    - **真实故障与数据一致性**（高优）：Agent 执行/并行/中断/凭据/会话/附件、API 关键边界缺陷与 `scripts/slate-cli.mjs` 可诊断性

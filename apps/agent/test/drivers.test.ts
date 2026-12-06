@@ -59,7 +59,7 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
       '-p=- bullet prompt',
     ]);
     expect(resolveUserPath('~')).toBe(homedir());
-    expect(resolveUserPath('~/vscode_workspace/lorelei')).toBe(path.resolve(homedir(), 'vscode_workspace/lorelei'));
+    expect(resolveUserPath('~/workspace/demo')).toBe(path.resolve(homedir(), 'workspace/demo'));
     expect(parseCodexLoginStatus('Logged in as user', 0).loginState).toBe('logged_in');
     expect(parseCodexDeviceOutput('Open https://auth.openai.com/codex/device and enter ABCD-12345')).toEqual({
       verificationUri: 'https://auth.openai.com/codex/device',

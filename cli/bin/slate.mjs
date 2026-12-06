@@ -1,0 +1,226 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import net from 'node:net';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// When invoked inside an Agent subprocess with SLATE_RUNTIME_FILE set,
+// delegate transparently to the card collaboration CLI to avoid name collisions.
+if (process.env.SLATE_RUNTIME_FILE) {
+  const cliModule = await import(pathToFileURL(path.join(packageRoot, 'scripts/slate-cli.mjs')).href);
+  process.exitCode = await cliModule.main(process.env.SLATE_RUNTIME_FILE);
+  process.exit(process.exitCode ?? 0);
+}
+
+const pkg = JSON.parse(readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
+const rawArgs = process.argv.slice(2);
+const firstArg = rawArgs[0];
+
+if (firstArg === '-v' || firstArg === '--version' || firstArg === 'version') {
+  console.log(pkg.version);
+  process.exit(0);
+}
+
+if (firstArg === '-h' || firstArg === '--help' || firstArg === 'help') {
+  printHelp();
+  process.exit(0);
+}
+
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major !== 22 || minor < 18) {
+  console.error(`Slate 需要 Node.js >=22.18 <23（当前版本：v${process.versions.node}）。`);
+  process.exit(1);
+}
+
+const subcommand = firstArg && !firstArg.startsWith('-') ? firstArg : 'start';
+const commandArgs = firstArg && !firstArg.startsWith('-') ? rawArgs.slice(1) : rawArgs;
+
+if (subcommand !== 'start' && subcommand !== 'agents') {
+  console.error(`未知命令：${subcommand}\n`);
+  printHelp();
+  process.exit(1);
+}
+
+function printHelp() {
+  console.log(`Slate v${pkg.version} — Local-first human-agent collaborative kanban board
+
+Usage:
+  slate [start] [options]   启动 Slate 看板（默认仅绑定 127.0.0.1:3100）并自动探测本地 CLI
+  slate agents [options]    单独启动/重连本地 CLI Agent 接入进程
+
+Options:
+  --port <port>             监听端口（默认 3100，或使用 API_PORT）
+  --home <dir>              本地数据目录（默认 ~/.slate，或使用 SLATE_HOME）
+  --no-agents               仅启动看板服务，不自动探测拉起本地 CLI Agent
+  --no-open                 启动后不自动打开浏览器
+  --drivers <list>          指定要启动的驱动（如 codex,claude-code,antigravity）
+  --concurrency <n>         单 Agent 最大跨卡并发数（默认 5）
+  -v, --version             查看版本号
+  -h, --help                查看帮助
+`);
+}
+
+function resolveHomeDir(homeFlag) {
+  const raw = homeFlag || process.env.SLATE_HOME || path.join(homedir(), '.slate');
+  if (raw === '~') return homedir();
+  if (raw.startsWith('~/')) return path.join(homedir(), raw.slice(2));
+  return path.resolve(raw);
+}
+
+function portOpen(port) {
+  return new Promise(resolve => {
+    const socket = net.connect({ host: '127.0.0.1', port }, () => {
+      socket.end();
+      resolve(true);
+    });
+    socket.on('error', () => resolve(false));
+  });
+}
+
+async function fetchOk(url) {
+  try {
+    const response = await fetch(url, { redirect: 'manual' });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForHealth(url, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await fetchOk(url)) return;
+    await sleep(250);
+  }
+  console.error(`Slate 服务在 ${Math.round(timeoutMs / 1000)} 秒内未就绪。`);
+  process.exit(1);
+}
+
+function openBrowser(url) {
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
+  const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+  child.on('error', () => {});
+  child.unref();
+}
+
+const { values } = parseArgs({
+  args: commandArgs,
+  options: {
+    port: { type: 'string' },
+    home: { type: 'string' },
+    'no-agents': { type: 'boolean', default: false },
+    'no-open': { type: 'boolean', default: false },
+    drivers: { type: 'string' },
+    concurrency: { type: 'string' },
+  },
+  strict: true,
+});
+
+const port = Number(values.port ?? process.env.API_PORT ?? 3100);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  console.error(`无效端口：${values.port}`);
+  process.exit(1);
+}
+
+const slateHome = resolveHomeDir(values.home);
+mkdirSync(slateHome, { recursive: true });
+
+const apiEntry = path.join(packageRoot, 'dist/api/server.js');
+const agentMultiEntry = path.join(packageRoot, 'dist/agent/multi.js');
+const webDistDir = path.join(packageRoot, 'dist/web');
+
+if (!existsSync(apiEntry) || !existsSync(agentMultiEntry) || !existsSync(webDistDir)) {
+  console.error('未找到 Slate 构建产物。如在源码仓库中运行，请先执行 pnpm build:cli。');
+  process.exit(1);
+}
+
+const baseUrl = `http://127.0.0.1:${port}`;
+const sharedEnv = {
+  ...process.env,
+  API_PORT: String(port),
+  WEB_ORIGIN: baseUrl,
+  SLATE_HOME: slateHome,
+  SLATE_PACKAGE_ROOT: packageRoot,
+  SLATE_WEB_DIST: webDistDir,
+};
+
+const agentArgs = [agentMultiEntry, '--api', `${baseUrl}/v1`];
+if (values.drivers) agentArgs.push('--drivers', values.drivers);
+if (values.concurrency) agentArgs.push('--concurrency', values.concurrency);
+
+if (subcommand === 'agents') {
+  const child = spawn(process.execPath, agentArgs, { stdio: 'inherit', env: sharedEnv });
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.on(sig, () => {
+      if (!child.killed) child.kill(sig);
+    });
+  }
+  child.on('exit', code => process.exit(code ?? 0));
+} else {
+  const children = [];
+  const startChild = (label, args, { critical = true } = {}) => {
+    const child = spawn(process.execPath, args, { stdio: 'inherit', env: sharedEnv });
+    children.push(child);
+    child.on('exit', (code, signal) => {
+      if (!critical) return;
+      if (signal) process.exit(0);
+      if ((code ?? 1) !== 0) {
+        console.error(`${label} 已退出，状态码 ${code}`);
+        process.exit(code ?? 1);
+      }
+    });
+    return child;
+  };
+
+  const shutdown = signal => {
+    for (const child of children) {
+      if (!child.killed) child.kill(signal);
+    }
+  };
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.on(sig, () => {
+      shutdown(sig);
+      process.exit(0);
+    });
+  }
+
+  const alreadyUp = await fetchOk(`${baseUrl}/health`);
+  if (!alreadyUp) {
+    if (await portOpen(port)) {
+      console.error(`127.0.0.1:${port} 已被其他进程占用，请使用 --port 指定其他端口。`);
+      process.exit(1);
+    }
+    startChild('Slate 服务', [apiEntry]);
+    await waitForHealth(`${baseUrl}/health`);
+  }
+
+  console.log('');
+  console.log(`Slate v${pkg.version} 已就绪（仅绑定 127.0.0.1）`);
+  console.log(`  看板地址    ${baseUrl}`);
+  console.log(`  数据目录    ${slateHome}`);
+  console.log(
+    values['no-agents']
+      ? '  CLI Agent   已通过 --no-agents 跳过自动探测'
+      : '  CLI Agent   正在自动探测并接入本机已安装的 Codex / Claude Code / Antigravity',
+  );
+  console.log('');
+
+  if (!values['no-open']) {
+    openBrowser(baseUrl);
+  }
+
+  if (!values['no-agents']) {
+    startChild('CLI Agent', [...agentArgs, '--optional'], { critical: false });
+  }
+
+  if (alreadyUp && values['no-agents']) {
+    process.exit(0);
+  }
+}

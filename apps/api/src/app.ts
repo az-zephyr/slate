@@ -6,12 +6,14 @@ import type { Pool } from './db/pool.js';
 import { HttpError } from './http/errors.js';
 import { BoardEventStreams } from './http/event-stream.js';
 import { registerRoutes } from './http/routes.js';
+import { registerStaticWeb } from './http/static-web.js';
 
 export async function createApp(options: {
   pool: Pool;
   webOrigin?: string;
   sandboxRoot?: string;
   uploadsRoot?: string;
+  webDistDir?: string | null;
   revealFile?: (filePath: string) => Promise<void>;
   logger?: boolean;
 }) {
@@ -52,5 +54,9 @@ export async function createApp(options: {
     await options.pool.query('SELECT 1');
     return { ok: true, version: 'v2' };
   });
+  const webDistDir = options.webDistDir !== undefined ? options.webDistDir : config.webDistDir;
+  if (webDistDir) {
+    registerStaticWeb(app, webDistDir);
+  }
   return app;
 }

@@ -1,0 +1,10 @@
+{
+  "entry": ["src/multi.ts", "src/cli.ts"],
+  "format": ["esm"],
+  "platform": "node",
+  "target": "node22",
+  "outDir": "dist",
+  "clean": true,
+  "sourcemap": false,
+  "noExternal": ["@slate/contracts"]
+}
