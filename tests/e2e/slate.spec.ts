@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-const API = 'http://127.0.0.1:3101/v1';
+const API_PORT = process.env.SLATE_E2E_API_PORT?.trim() || '3101';
+const API = `http://127.0.0.1:${API_PORT}/v1`;
 
 test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collaboration', async ({ page, request }) => {
   // Register Codex and Antigravity agents
