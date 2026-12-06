@@ -1,0 +1,378 @@
+import type { CardAttachment, CardOutput, OutputPreview } from '@slate/contracts';
+import { Check, Copy, ExternalLink, FileText, FolderOpen, GitBranch, X, ZoomIn } from 'lucide-react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { api, revealAttachment, revealCardOutput } from '../api';
+import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
+import { DriverGlyph } from '../BrandMarks';
+import { OutputPreviewModal } from './OutputPreviewModal';
+
+export interface CardOutputsHandle {
+  dismissLightbox: () => boolean;
+  dismissPreview: () => boolean;
+}
+
+interface CardOutputsSectionProps {
+  cardId: string;
+  outputs: CardOutput[];
+  onError: (message: string) => void;
+}
+
+export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSectionProps>(function CardOutputsSection(
+  { cardId, outputs, onError },
+  ref,
+) {
+  const [preview, setPreview] = useState<OutputPreview | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [revealingOutputId, setRevealingOutputId] = useState<string | null>(null);
+  const [outputLightbox, setOutputLightbox] = useState<CardAttachment | null>(null);
+  const [outputLightboxError, setOutputLightboxError] = useState('');
+  const [copiedLightboxPath, setCopiedLightboxPath] = useState(false);
+
+  const lightboxCopyTimerRef = useRef<number | undefined>(undefined);
+  const mountedRef = useRef(true);
+  const previewSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      previewSeqRef.current += 1;
+      window.clearTimeout(lightboxCopyTimerRef.current);
+    };
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      dismissLightbox() {
+        if (!outputLightbox) return false;
+        setOutputLightbox(null);
+        setOutputLightboxError('');
+        return true;
+      },
+      dismissPreview() {
+        if (!preview) return false;
+        setPreview(null);
+        return true;
+      },
+    }),
+    [outputLightbox, preview],
+  );
+
+  async function openPreview(output: CardOutput) {
+    if (!output.path && !output.attachmentId) return;
+    const seq = ++previewSeqRef.current;
+    setPreviewLoadingId(output.id);
+    onError('');
+    try {
+      const data = await api<OutputPreview>(`/cards/${cardId}/outputs/${output.id}/preview`);
+      if (!mountedRef.current || seq !== previewSeqRef.current) return;
+      setPreview(data);
+    } catch (err) {
+      if (!mountedRef.current || seq !== previewSeqRef.current) return;
+      onError(err instanceof Error ? err.message : '无法预览文件');
+    } finally {
+      if (mountedRef.current && seq === previewSeqRef.current) {
+        setPreviewLoadingId(null);
+      }
+    }
+  }
+
+  async function revealOutputStrict(output: CardOutput) {
+    if (output.attachment) {
+      await revealAttachment(output.attachment.id);
+      return;
+    }
+    if (output.path) {
+      await revealCardOutput(cardId, output.id);
+    }
+  }
+
+  async function handleRevealOutput(output: CardOutput) {
+    if (revealingOutputId === output.id) return;
+    setRevealingOutputId(output.id);
+    onError('');
+    try {
+      await revealOutputStrict(output);
+    } catch (err) {
+      if (mountedRef.current) {
+        onError(err instanceof Error ? err.message : '无法在访达中显示该文件');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setRevealingOutputId(prev => (prev === output.id ? null : prev));
+      }
+    }
+  }
+
+  async function handleRevealOutputLightbox(att: CardAttachment) {
+    if (revealingOutputId === att.id) return;
+    setRevealingOutputId(att.id);
+    setOutputLightboxError('');
+    try {
+      await revealAttachment(att.id);
+    } catch (err) {
+      if (mountedRef.current) {
+        setOutputLightboxError(err instanceof Error ? err.message : '无法在访达中显示该文件');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setRevealingOutputId(prev => (prev === att.id ? null : prev));
+      }
+    }
+  }
+
+  async function copyOutputLightboxPath(att: CardAttachment) {
+    try {
+      await navigator.clipboard.writeText(att.localPath);
+      setCopiedLightboxPath(true);
+      window.clearTimeout(lightboxCopyTimerRef.current);
+      lightboxCopyTimerRef.current = window.setTimeout(() => setCopiedLightboxPath(false), 1800);
+    } catch {
+      /* ignore clipboard failure */
+    }
+  }
+
+  function openLightbox(att: CardAttachment) {
+    setOutputLightboxError('');
+    setCopiedLightboxPath(false);
+    setOutputLightbox(att);
+  }
+
+  function closeLightbox() {
+    setOutputLightbox(null);
+    setOutputLightboxError('');
+  }
+
+  if (outputs.length === 0 && !preview && !outputLightbox) return null;
+
+  const matchedPreviewOut = preview ? outputs.find(o => o.id === preview.outputId) : undefined;
+  const matchedPreviewAtt = matchedPreviewOut?.attachment;
+
+  return (
+    <>
+      {outputs.length > 0 && (
+        <section className="clean-section compact-block">
+          <div className="section-row">
+            <h3>产出 ({outputs.length})</h3>
+          </div>
+          <div className="outputs-list">
+            {outputs.map(out => {
+              const att = out.attachment;
+              const isImage = att?.kind === 'image';
+              const canPreviewAtt = Boolean(att && isTextPreviewableAttachment(att));
+              const canOpenPreview = Boolean(canPreviewAtt || (!att && out.path));
+              const canReveal = Boolean(att || out.path);
+              const displayName = att?.filename ?? out.path ?? out.label;
+              const showBranchChip = Boolean(out.branch && out.branch !== displayName);
+              const isLoading = previewLoadingId === out.id;
+              const isRevealing = revealingOutputId === out.id;
+              const hasActions = Boolean(canOpenPreview || isImage || out.url || att || canReveal);
+              return (
+                <div key={out.id} className="output-card">
+                  {isImage && att ? (
+                    <button
+                      type="button"
+                      className="output-image-thumb"
+                      onClick={() => openLightbox(att)}
+                      title={`点击放大查看 ${att.filename}`}
+                    >
+                      <img src={att.url} alt={att.filename} loading="lazy" />
+                      <span className="output-image-zoom" aria-hidden="true">
+                        <ZoomIn size={13} />
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="output-icon-box" aria-hidden="true">
+                      {!att && !out.path && out.url ? (
+                        <ExternalLink size={15} />
+                      ) : !att && !out.path && out.branch ? (
+                        <GitBranch size={15} />
+                      ) : (
+                        <FileText size={16} />
+                      )}
+                    </span>
+                  )}
+                  <div className="output-main">
+                    <div className="output-title-row">
+                      {canOpenPreview ? (
+                        <button
+                          type="button"
+                          className="output-title-btn"
+                          disabled={isLoading}
+                          onClick={() => void openPreview(out)}
+                          title={displayName}
+                        >
+                          {displayName}
+                        </button>
+                      ) : isImage && att ? (
+                        <button
+                          type="button"
+                          className="output-title-btn"
+                          onClick={() => openLightbox(att)}
+                          title={displayName}
+                        >
+                          {displayName}
+                        </button>
+                      ) : att ? (
+                        <button
+                          type="button"
+                          className="output-title-btn"
+                          disabled={isRevealing}
+                          onClick={() => void handleRevealOutput(out)}
+                          title={`在访达中显示 ${att.filename}`}
+                        >
+                          {displayName}
+                        </button>
+                      ) : out.url ? (
+                        <a href={out.url} target="_blank" rel="noreferrer" className="output-title-btn" title={out.url}>
+                          {displayName}
+                        </a>
+                      ) : (
+                        <strong className="output-title" title={displayName}>
+                          {displayName}
+                        </strong>
+                      )}
+                      <div className="output-inline-meta">
+                        {att && <span className="output-size">{formatFileSize(att.sizeBytes)}</span>}
+                        <span className="output-actor-pill">
+                          <DriverGlyph variant={out.driver ?? 'human'} size={11} />
+                          {out.actorName}
+                        </span>
+                        {showBranchChip && (
+                          <span className="branch-chip">
+                            <GitBranch size={11} /> {out.branch}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {out.summary && (
+                      <p className="output-summary" title={out.summary}>
+                        {out.summary}
+                      </p>
+                    )}
+                  </div>
+                  {hasActions && (
+                    <div className="output-actions">
+                      {canOpenPreview && (
+                        <button
+                          type="button"
+                          className="output-preview-btn"
+                          disabled={isLoading}
+                          onClick={() => void openPreview(out)}
+                        >
+                          {isLoading ? '加载中…' : '预览'}
+                        </button>
+                      )}
+                      {isImage && att && (
+                        <button type="button" className="output-preview-btn" onClick={() => openLightbox(att)}>
+                          查看
+                        </button>
+                      )}
+                      {att && !canPreviewAtt && !isImage && (
+                        <button
+                          type="button"
+                          className="output-preview-btn"
+                          disabled={isRevealing}
+                          onClick={() => void handleRevealOutput(out)}
+                          title={`在访达中显示：${att.localPath}`}
+                        >
+                          <FolderOpen size={12} /> {isRevealing ? '打开中…' : '访达显示'}
+                        </button>
+                      )}
+                      {out.url && (
+                        <a href={out.url} target="_blank" rel="noreferrer" className="output-preview-btn">
+                          <ExternalLink size={12} /> 打开
+                        </a>
+                      )}
+                      {canReveal && (canOpenPreview || isImage) && (
+                        <button
+                          type="button"
+                          className="output-icon-action has-tooltip tooltip-right"
+                          data-tooltip="在访达中显示"
+                          disabled={isRevealing}
+                          onClick={() => void handleRevealOutput(out)}
+                          aria-label={`在访达中显示 ${displayName}`}
+                        >
+                          <FolderOpen size={14} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {preview && (
+        <OutputPreviewModal
+          key={preview.outputId}
+          preview={preview}
+          localPath={preview.localPath ?? matchedPreviewAtt?.localPath}
+          onReveal={matchedPreviewOut ? () => revealOutputStrict(matchedPreviewOut) : undefined}
+          onClose={() => setPreview(null)}
+        />
+      )}
+
+      {outputLightbox &&
+        createPortal(
+          <div
+            className="lightbox-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`查看图片 ${outputLightbox.filename}`}
+            onClick={closeLightbox}
+          >
+            <div className="lightbox-shell" onClick={e => e.stopPropagation()}>
+              <div className="lightbox-bar">
+                <div className="lightbox-meta">
+                  <strong>{outputLightbox.filename}</strong>
+                  <span className="lightbox-size">{formatFileSize(outputLightbox.sizeBytes)}</span>
+                </div>
+                <div className="lightbox-actions">
+                  <button
+                    type="button"
+                    className="lightbox-btn"
+                    disabled={revealingOutputId === outputLightbox.id}
+                    onClick={() => void handleRevealOutputLightbox(outputLightbox)}
+                  >
+                    <FolderOpen size={13} /> {revealingOutputId === outputLightbox.id ? '打开中…' : '在访达中显示'}
+                  </button>
+                  <button
+                    type="button"
+                    className="lightbox-btn"
+                    onClick={() => void copyOutputLightboxPath(outputLightbox)}
+                  >
+                    {copiedLightboxPath ? (
+                      <>
+                        <Check size={13} /> 已复制路径
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} /> 复制路径
+                      </>
+                    )}
+                  </button>
+                  <button type="button" className="lightbox-btn icon" aria-label="关闭大图预览" onClick={closeLightbox}>
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+              {outputLightboxError && (
+                <div className="lightbox-error" role="alert">
+                  {outputLightboxError}
+                </div>
+              )}
+              <div className="lightbox-stage">
+                <img src={outputLightbox.url} alt={outputLightbox.filename} className="lightbox-img" />
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+});

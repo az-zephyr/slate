@@ -1,5 +1,13 @@
 import type { AgentInfo, CardEvent, ChecklistOp } from '@slate/contracts';
 
+export type PatchCardFn = (
+  body: Record<string, unknown>,
+  options?: {
+    onError?: (message: string, err: unknown) => void;
+    refreshOnConflict?: boolean;
+  },
+) => Promise<boolean>;
+
 /**
  * Format an ISO timestamp for compact display in card drawer timelines,
  * decisions, and comments (HH:MM on the current day, M/D HH:MM otherwise).
