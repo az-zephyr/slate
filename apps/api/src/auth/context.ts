@@ -20,7 +20,22 @@ export const sha256 = (value: string) => createHash('sha256').update(value).dige
 const LOCAL_HUMAN: RequestActor = { kind: 'human', id: 'local-user', name: '我' };
 const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
+function buildAllowedOrigins(webOrigin: string): Set<string> {
+  const origins = new Set([webOrigin]);
+  try {
+    const parsed = new URL(webOrigin);
+    if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      const altHost = parsed.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      origins.add(`http://${altHost}${parsed.port ? `:${parsed.port}` : ''}`);
+    }
+  } catch {
+    /* keep exact string */
+  }
+  return origins;
+}
+
 export async function registerAuthContext(app: FastifyInstance, pool: Pool, webOrigin: string) {
+  const allowedOrigins = buildAllowedOrigins(webOrigin);
   app.decorateRequest('agent', undefined);
   app.decorateRequest('actor', null as never);
 
@@ -67,7 +82,7 @@ export async function registerAuthContext(app: FastifyInstance, pool: Pool, webO
     // Browser CSRF guard for mutating requests on localhost.
     if (MUTATING.has(request.method)) {
       const origin = request.headers.origin;
-      if (origin && origin !== webOrigin) {
+      if (origin && !allowedOrigins.has(origin)) {
         throw new HttpError(403, '请求来源不匹配');
       }
     }

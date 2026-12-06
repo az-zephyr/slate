@@ -100,7 +100,11 @@ export async function runAgentProcess(options: {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (
+  process.argv[1] &&
+  import.meta.url === `file://${process.argv[1]}` &&
+  path.basename(process.argv[1]).startsWith('cli.')
+) {
   const rawArgs = process.argv.slice(2);
   const cleanArgs = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
   const { values } = parseArgs({

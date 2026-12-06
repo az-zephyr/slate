@@ -1,0 +1,40 @@
+{
+  "name": "@az-zephyr/slate",
+  "version": "0.1.0",
+  "description": "Local-first human-agent collaborative kanban board",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/az-zephyr/slate.git"
+  },
+  "keywords": [
+    "kanban",
+    "ai-agent",
+    "codex",
+    "claude-code",
+    "antigravity",
+    "local-first",
+    "cli"
+  ],
+  "bin": {
+    "slate": "./bin/slate.mjs"
+  },
+  "engines": {
+    "node": ">=22.18 <23"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "scripts",
+    "skills",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "fastify": "^5.6.1",
+    "zod": "^3.25.76"
+  }
+}

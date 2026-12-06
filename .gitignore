@@ -15,3 +15,10 @@ data/
 *.sql.gz
 *.tsbuildinfo
 _previews/
+cli/dist/
+cli/scripts/
+cli/skills/
+cli/README.md
+cli/README.en.md
+cli/LICENSE
+*.tgz

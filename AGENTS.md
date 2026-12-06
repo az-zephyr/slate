@@ -61,7 +61,7 @@ Slate 是本机单人、开箱即用的人机协同看板（pnpm Monorepo：Reac
 - 放宽 `127.0.0.1` 仅本机监听或单人安全模型。
 
 ### Never
-- 修改 `.env`、`.local/`、`_previews/` 或已提交的历史 SQL 迁移文件（`001`–`003`）。
+- 修改 `.env`、`.local/`、`_previews/` 或已提交的历史 SQL 迁移文件（`001`–`009`）。
 - 未经明确要求执行 `git push` 或修改非当前任务相关文件。
 
 ## Git Commit 规范

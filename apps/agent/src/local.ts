@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,9 +8,23 @@ import { z } from 'zod';
 
 export { resolveUserPath } from '../../../scripts/git-worktree.mjs';
 
-export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-export const local = path.join(root, '.local');
-export const sandboxDefault = path.resolve(root, process.env.SLATE_SANDBOX ?? '../slate-agent-sandbox');
+function resolvePackageRoot(): string {
+  if (process.env.SLATE_PACKAGE_ROOT) return path.resolve(process.env.SLATE_PACKAGE_ROOT);
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  for (const rel of ['../../..', '../..']) {
+    const candidate = path.resolve(currentDir, rel);
+    if (existsSync(path.join(candidate, 'scripts/slate-cli.mjs'))) return candidate;
+  }
+  return path.resolve(currentDir, '../../..');
+}
+
+export const root = resolvePackageRoot();
+export const local = process.env.SLATE_HOME ? path.resolve(process.env.SLATE_HOME) : path.join(root, '.local');
+export const sandboxDefault = process.env.SLATE_SANDBOX
+  ? path.resolve(process.env.SLATE_HOME ? local : root, process.env.SLATE_SANDBOX)
+  : process.env.SLATE_HOME
+    ? path.join(local, 'sandbox')
+    : path.resolve(root, '../slate-agent-sandbox');
 
 export const credentialSchema = z.object({
   apiBase: z.string().url(),

@@ -15,6 +15,7 @@ const app = await createApp({
   webOrigin: config.webOrigin,
   sandboxRoot: config.sandboxRoot,
   uploadsRoot: config.uploadsDir,
+  webDistDir: config.webDistDir,
   logger: true,
 });
 await app.listen({ host: '127.0.0.1', port: config.port });
