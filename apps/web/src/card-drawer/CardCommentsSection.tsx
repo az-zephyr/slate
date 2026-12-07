@@ -3,48 +3,17 @@ import {
   type AgentInfo,
   type CardAttachment,
   type CardEvent,
-  COMMENT_MAX_ATTACHMENTS,
   driverLabels,
 } from '@slate/contracts';
-import {
-  AtSign,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  FileText,
-  FolderOpen,
-  Loader2,
-  Paperclip,
-  Reply,
-  X,
-  ZoomIn,
-} from 'lucide-react';
-import {
-  type ClipboardEvent,
-  type DragEvent,
-  type FormEvent,
-  type KeyboardEvent,
-  type Ref,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { deleteAttachment, previewAttachment, revealAttachment, uploadAttachment } from '../api';
-import {
-  extractClipboardFiles,
-  formatFileSize,
-  isTextPreviewableAttachment,
-  normalizeUploadFilename,
-  validateAttachmentFiles,
-} from '../attachments-utils';
-import { ActorMark, DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
+import { Check, ChevronLeft, ChevronRight, Copy, FileText, FolderOpen, Reply, X, ZoomIn } from 'lucide-react';
+import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { previewAttachment, revealAttachment } from '../api';
+import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
+import { ActorMark, shouldShowDriverBadge } from '../BrandMarks';
 import { MarkdownContent } from '../MarkdownContent';
+import { CardCommentComposer, type CardCommentComposerHandle } from './CardCommentComposer';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
-import { filterMentionCandidates, formatEventTime, getCommentRoutingHint, isAgentEligibleForProject } from './utils';
+import { formatEventTime, isAgentEligibleForProject } from './utils';
 
 const RESPONSE_LABELS: Record<ActorResponseStatus, string> = {
   pending: '等待响应',
@@ -73,7 +42,6 @@ function responseTooltip(status: ActorResponseStatus, summary?: string): string 
 
 export interface CardCommentsHandle {
   jumpToComposer: () => void;
-  insertMention: (agent: AgentInfo, scroll?: boolean) => void;
   dismissMentionPopover: () => boolean;
   dismissLightbox: () => boolean;
 }
@@ -94,11 +62,9 @@ interface CardCommentsSectionProps {
   }) => Promise<boolean>;
 }
 
-let commentUploadSeq = 0;
-
 /**
- * Pure issue comments feed and composer with isolated @-mention popover,
- * reply target, inline image/file attachments, lightbox preview, and draft state.
+ * Issue comments feed with inline image/file attachments, lightbox/file preview,
+ * and a decoupled composer for replies, @-mentions, and attachment uploads.
  */
 export function CardCommentsSection({
   ref,
@@ -110,18 +76,8 @@ export function CardCommentsSection({
   pending,
   onSubmitComment,
 }: CardCommentsSectionProps) {
-  const [commentText, setCommentText] = useState('');
-  const [mentions, setMentions] = useState<string[]>([]);
   const [replyTo, setReplyTo] = useState<CardEvent | null>(null);
-  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-  const [mentionIdx, setMentionIdx] = useState(0);
-
-  // Comment attachment composer, preview & lightbox states
-  const [draftAttachments, setDraftAttachments] = useState<CardAttachment[]>([]);
-  const [uploading, setUploading] = useState<Array<{ tempId: string; filename: string }>>([]);
-  const [removingIds, setRemovingIds] = useState<Set<string>>(() => new Set());
-  const [attachError, setAttachError] = useState('');
-  const [dragOver, setDragOver] = useState(false);
+  const [feedError, setFeedError] = useState('');
   const [lightbox, setLightbox] = useState<{ images: CardAttachment[]; index: number } | null>(null);
   const [lightboxError, setLightboxError] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -129,17 +85,11 @@ export function CardCommentsSection({
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [filePreview, setFilePreview] = useState<{ attachmentId: string; doc: PreviewDocument } | null>(null);
 
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const commentBoxRef = useRef<HTMLFormElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const jumpTimerRef = useRef<number | undefined>(undefined);
+  const composerRef = useRef<CardCommentComposerHandle>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
-  const countRef = useRef(draftAttachments.length + uploading.length);
-  countRef.current = draftAttachments.length + uploading.length;
 
   useEffect(
     () => () => {
-      window.clearTimeout(jumpTimerRef.current);
       window.clearTimeout(copyTimerRef.current);
     },
     [],
@@ -170,42 +120,11 @@ export function CardCommentsSection({
     return map;
   }, [agents]);
 
-  const enabledProjectAgents = useMemo(() => projectAgents.filter(a => a.enabled), [projectAgents]);
-
-  const mentionCandidates = useMemo(
-    () => filterMentionCandidates(projectAgents, mentionQuery),
-    [projectAgents, mentionQuery],
-  );
-  const activeMentionIdx = mentionIdx < mentionCandidates.length ? mentionIdx : 0;
-
-  function jumpToCommentBox() {
-    commentBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    window.clearTimeout(jumpTimerRef.current);
-    jumpTimerRef.current = window.setTimeout(() => textareaRef.current?.focus(), 200);
-  }
-
-  function insertMention(agent: AgentInfo, scroll = false) {
-    if (!agent.enabled) return;
-    setMentions(prev => (prev.includes(agent.id) ? prev : [...prev, agent.id]));
-    if (mentionQuery !== null) {
-      setCommentText(prev => prev.replace(/@[^\s@]*$/, `@${agent.name} `));
-    } else if (!commentText.includes(`@${agent.name}`)) {
-      setCommentText(prev => `${prev ? `${prev} ` : ''}@${agent.name} `);
-    }
-    setMentionQuery(null);
-    setMentionIdx(0);
-    if (scroll) jumpToCommentBox();
-    else textareaRef.current?.focus();
-  }
-
   useImperativeHandle(ref, () => ({
-    jumpToComposer: jumpToCommentBox,
-    insertMention,
-    dismissMentionPopover: () => {
-      if (mentionQuery === null) return false;
-      setMentionQuery(null);
-      return true;
+    jumpToComposer: () => {
+      composerRef.current?.jumpToComposer();
     },
+    dismissMentionPopover: () => composerRef.current?.dismissMentionPopover() ?? false,
     dismissLightbox: () => {
       if (filePreview) {
         setFilePreview(null);
@@ -235,13 +154,13 @@ export function CardCommentsSection({
     if (revealingId === att.id) return;
     setRevealingId(att.id);
     if (inLightbox) setLightboxError('');
-    else setAttachError('');
+    else setFeedError('');
     try {
       await revealAttachment(att.id);
     } catch (err) {
       const message = err instanceof Error ? err.message : '无法在访达中显示该文件';
       if (inLightbox) setLightboxError(message);
-      else setAttachError(message);
+      else setFeedError(message);
     } finally {
       setRevealingId(prev => (prev === att.id ? null : prev));
     }
@@ -250,7 +169,7 @@ export function CardCommentsSection({
   async function openCommentFilePreview(file: CardAttachment) {
     if (previewLoadingId === file.id) return;
     setPreviewLoadingId(file.id);
-    setAttachError('');
+    setFeedError('');
     try {
       const data = await previewAttachment(file.id);
       setFilePreview({
@@ -266,175 +185,12 @@ export function CardCommentsSection({
         },
       });
     } catch (err) {
-      setAttachError(err instanceof Error ? err.message : '无法预览文件内容');
+      setFeedError(err instanceof Error ? err.message : '无法预览文件内容');
     } finally {
       setPreviewLoadingId(prev => (prev === file.id ? null : prev));
     }
   }
 
-  const uploadCommentFiles = useCallback(
-    async (files: readonly File[]) => {
-      if (pending || files.length === 0) return;
-      const { valid, error: validationErr } = validateAttachmentFiles(files, countRef.current, COMMENT_MAX_ATTACHMENTS);
-      setAttachError(validationErr ?? '');
-      if (valid.length === 0) return;
-
-      const batch = valid.map(file => {
-        commentUploadSeq += 1;
-        return {
-          tempId: `cmt-up-${commentUploadSeq}`,
-          file,
-          filename: normalizeUploadFilename(file),
-        };
-      });
-
-      setUploading(prev => [...prev, ...batch.map(b => ({ tempId: b.tempId, filename: b.filename }))]);
-      countRef.current += batch.length;
-
-      const uploadErrors: string[] = [];
-      for (const item of batch) {
-        try {
-          const uploaded = await uploadAttachment({
-            projectId,
-            file: item.file,
-            filename: item.filename,
-          });
-          setDraftAttachments(prev => [...prev, uploaded]);
-        } catch (err) {
-          uploadErrors.push(`${item.filename}：${err instanceof Error ? err.message : '添加失败'}`);
-        } finally {
-          setUploading(prev => prev.filter(u => u.tempId !== item.tempId));
-        }
-      }
-
-      if (uploadErrors.length > 0) {
-        setAttachError(prev => [prev, ...uploadErrors].filter(Boolean).join('；'));
-      }
-    },
-    [pending, projectId],
-  );
-
-  async function handleRemoveDraftAttachment(att: CardAttachment) {
-    if (pending || removingIds.has(att.id)) return;
-    setRemovingIds(prev => new Set(prev).add(att.id));
-    setAttachError('');
-    try {
-      await deleteAttachment(att.id);
-      setDraftAttachments(prev => prev.filter(item => item.id !== att.id));
-    } catch (err) {
-      setAttachError(err instanceof Error ? err.message : '移除附件失败');
-    } finally {
-      setRemovingIds(prev => {
-        const next = new Set(prev);
-        next.delete(att.id);
-        return next;
-      });
-    }
-  }
-
-  function handleComposerPaste(e: ClipboardEvent<HTMLFormElement>) {
-    if (pending) return;
-    const pastedFiles = extractClipboardFiles(e.clipboardData);
-    if (pastedFiles.length === 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    void uploadCommentFiles(pastedFiles);
-  }
-
-  function handleComposerDrop(e: DragEvent<HTMLFormElement>) {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragOver(false);
-    if (pending) return;
-    const dropped = Array.from(e.dataTransfer.files ?? []);
-    if (dropped.length > 0) void uploadCommentFiles(dropped);
-  }
-
-  function handleComposerChange(val: string) {
-    setCommentText(val);
-    const match = /(?:^|\s)@([^\s@]*)$/.exec(val);
-    if (match) {
-      setMentionQuery(match[1]!);
-      setMentionIdx(0);
-    } else {
-      setMentionQuery(null);
-    }
-  }
-
-  function handleComposerKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.nativeEvent.isComposing) return;
-    if (mentionQuery !== null && mentionCandidates.length > 0) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setMentionIdx(i => (i + 1) % mentionCandidates.length);
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setMentionIdx(i => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
-        return;
-      }
-      if (e.key === 'Enter' || e.key === 'Tab') {
-        e.preventDefault();
-        const chosen = mentionCandidates[activeMentionIdx] ?? mentionCandidates[0];
-        if (chosen) insertMention(chosen);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setMentionQuery(null);
-        return;
-      }
-    } else if (mentionQuery !== null && e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      setMentionQuery(null);
-      return;
-    }
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault();
-      void sendComment();
-    }
-  }
-
-  const routing = getCommentRoutingHint({
-    mentions,
-    replyTo,
-    effectiveDefaultAgent,
-    hasEnabledAgent: enabledProjectAgents.length > 0,
-    projectId,
-    agentById,
-  });
-
-  const canSubmit =
-    !pending &&
-    uploading.length === 0 &&
-    !routing.blockedByDisabledMention &&
-    (Boolean(commentText.trim()) || draftAttachments.length > 0);
-
-  async function sendComment(e?: FormEvent) {
-    e?.preventDefault();
-    if (!canSubmit) return;
-    const text = commentText.trim();
-    const attachmentIds = draftAttachments.map(a => a.id);
-    const ok = await onSubmitComment({
-      text,
-      mentions,
-      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
-      ...(replyTo ? { replyTo: replyTo.id } : {}),
-    });
-    if (ok) {
-      setCommentText('');
-      setMentions([]);
-      setReplyTo(null);
-      setMentionQuery(null);
-      setDraftAttachments([]);
-      setAttachError('');
-    }
-  }
-
-  const totalDraftCount = draftAttachments.length + uploading.length;
   const activeLightboxImage = lightbox ? (lightbox.images[lightbox.index] ?? null) : null;
 
   return (
@@ -499,7 +255,7 @@ export function CardCommentsSection({
                         }
                         onClick={() => {
                           setReplyTo(ev);
-                          jumpToCommentBox();
+                          composerRef.current?.jumpToComposer();
                         }}
                       >
                         <Reply size={12} /> 回复
@@ -598,199 +354,24 @@ export function CardCommentsSection({
         </div>
       )}
 
-      {/* Unified Single-Container Comment Composer */}
-      <form
-        ref={commentBoxRef}
-        className={`issue-composer ${dragOver ? 'drag-over' : ''}`}
-        onSubmit={e => void sendComment(e)}
-        onPaste={handleComposerPaste}
-        onDragOver={e => {
-          if (pending) return;
-          e.preventDefault();
-          if (!dragOver) setDragOver(true);
-        }}
-        onDragLeave={e => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-            setDragOver(false);
-          }
-        }}
-        onDrop={handleComposerDrop}
-      >
-        {(replyTo || mentions.length > 0) && (
-          <div className="issue-composer-context">
-            {replyTo && (
-              <div className="reply-pill">
-                <Reply size={11} aria-hidden="true" />
-                <span>回复 {replyTo.actorName}</span>
-                <button type="button" className="icon-btn xs" onClick={() => setReplyTo(null)} aria-label="取消回复">
-                  <X size={11} />
-                </button>
-              </div>
-            )}
-            {mentions.map(id => {
-              const ag = agentById.get(id);
-              const unavailable = !isAgentEligibleForProject(ag, projectId);
-              return (
-                <span key={id} className={`mention-chip removable ${unavailable ? 'is-disabled' : ''}`}>
-                  @{ag?.name ?? id.slice(0, 6)}
-                  {unavailable ? '（已暂停）' : ''}
-                  <button
-                    type="button"
-                    aria-label={`取消提及 ${ag?.name ?? 'Agent'}`}
-                    onClick={() => setMentions(prev => prev.filter(x => x !== id))}
-                  >
-                    <X size={11} aria-hidden="true" />
-                  </button>
-                </span>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="composer-input-wrap">
-          {mentionQuery !== null && mentionCandidates.length > 0 && (
-            <div className="mention-popover" role="listbox" aria-label="选择要 @ 的 Agent">
-              {mentionCandidates.map((a, idx) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  className={`mention-option ${idx === activeMentionIdx ? 'active' : ''}`}
-                  onMouseDown={e => {
-                    e.preventDefault();
-                    insertMention(a);
-                  }}
-                >
-                  <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
-                  <DriverGlyph variant={a.driver} size={13} />
-                  <strong>{a.name}</strong>
-                  {shouldShowDriverBadge(a.name, a.driver) && (
-                    <span className="driver-badge xs">{driverLabels[a.driver]}</span>
-                  )}
-                  <span className="muted xs">{a.online ? (a.activeCards.length ? '忙碌中' : '空闲') : '离线'}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          <textarea
-            ref={textareaRef}
-            rows={3}
-            value={commentText}
-            onChange={e => handleComposerChange(e.target.value)}
-            onKeyDown={handleComposerKeyDown}
-            placeholder="写下评论（⌘↵ 发送）"
-            disabled={pending}
-          />
+      {feedError && (
+        <div className="inline-add-error" role="alert">
+          {feedError}
         </div>
+      )}
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          hidden
-          onChange={e => {
-            const selected = Array.from(e.target.files ?? []);
-            e.target.value = '';
-            if (selected.length > 0) void uploadCommentFiles(selected);
-          }}
-        />
+      <CardCommentComposer
+        ref={composerRef}
+        projectId={projectId}
+        projectAgents={projectAgents}
+        agentById={agentById}
+        effectiveDefaultAgent={effectiveDefaultAgent}
+        pending={pending}
+        replyTo={replyTo}
+        onClearReply={() => setReplyTo(null)}
+        onSubmitComment={onSubmitComment}
+      />
 
-        {totalDraftCount > 0 && (
-          <div className="attachment-chips composer-attachments">
-            {draftAttachments.map(att => {
-              const removing = removingIds.has(att.id);
-              return (
-                <div
-                  key={att.id}
-                  className="attachment-chip"
-                  title={`${att.filename} (${formatFileSize(att.sizeBytes)})`}
-                >
-                  {att.kind === 'image' ? (
-                    <img src={att.url} alt={att.filename} className="attachment-chip-thumb" />
-                  ) : (
-                    <span className="attachment-chip-icon" aria-hidden="true">
-                      <FileText size={15} />
-                    </span>
-                  )}
-                  <div className="attachment-chip-meta">
-                    <span className="attachment-chip-name">{att.filename}</span>
-                    <small className="muted xs">{formatFileSize(att.sizeBytes)}</small>
-                  </div>
-                  <button
-                    type="button"
-                    className="icon-btn xs attachment-chip-remove"
-                    aria-label={`移除附件 ${att.filename}`}
-                    disabled={pending || removing}
-                    onClick={() => void handleRemoveDraftAttachment(att)}
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              );
-            })}
-            {uploading.map(item => (
-              <div key={item.tempId} className="attachment-chip uploading" aria-busy="true">
-                <span className="attachment-chip-icon" aria-hidden="true">
-                  <Loader2 size={14} className="spin" />
-                </span>
-                <div className="attachment-chip-meta">
-                  <span className="attachment-chip-name">{item.filename}</span>
-                  <small className="muted xs">添加中…</small>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {attachError && (
-          <div className="inline-add-error" role="alert">
-            {attachError}
-          </div>
-        )}
-
-        <div className="composer-footer">
-          <div className="composer-hint">
-            <button
-              type="button"
-              className="btn ghost xs has-tooltip"
-              data-tooltip={enabledProjectAgents.length > 0 ? '插入 @Agent 唤起执行' : '暂无可唤起的启用中 Agent'}
-              disabled={pending || enabledProjectAgents.length === 0}
-              onClick={() => {
-                setMentionQuery('');
-                textareaRef.current?.focus();
-              }}
-            >
-              <AtSign size={12} /> 提及 Agent
-            </button>
-            <button
-              type="button"
-              className="btn ghost xs has-tooltip"
-              data-tooltip={
-                totalDraftCount >= COMMENT_MAX_ATTACHMENTS
-                  ? `单条评论最多 ${COMMENT_MAX_ATTACHMENTS} 个附件`
-                  : '添加截图或文件（支持 ⌘V 粘贴或拖拽）'
-              }
-              disabled={pending || totalDraftCount >= COMMENT_MAX_ATTACHMENTS}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Paperclip size={12} /> {totalDraftCount > 0 ? `附件 (${totalDraftCount})` : '附件'}
-            </button>
-            {routing.text && (
-              <span
-                className={`composer-route-hint${routing.blockedByDisabledMention ? ' is-warning' : ''}`}
-                title={routing.text}
-                role={routing.blockedByDisabledMention ? 'alert' : undefined}
-              >
-                {routing.text}
-              </span>
-            )}
-          </div>
-          <button type="submit" className="btn primary small composer-submit" disabled={!canSubmit}>
-            {uploading.length > 0 ? '添加中…' : '发表评论'}
-          </button>
-        </div>
-      </form>
-
-      {/* Comment Image Lightbox */}
       {activeLightboxImage && lightbox && (
         <div
           className="lightbox-overlay"
