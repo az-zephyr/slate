@@ -1,33 +1,18 @@
-import type {
-  AgentInfo,
-  AssistantStreamDelta,
-  CardRunStepStreamEvent,
-  CardStatus,
-  CardSummary,
-  Project,
-  ProjectAssistantRun,
-} from '@slate/contracts';
-import { Plus, Search, SquareTerminal, X } from 'lucide-react';
+import type { CardStatus, CardSummary, ProjectAssistantRun } from '@slate/contracts';
+import { X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentDrawer } from './AgentDrawer';
-import { api, subscribeBoardStream } from './api';
-import {
-  buildCardsQueryString,
-  buildCardUrl,
-  buildProjectUrl,
-  resolveInitialProjectId,
-  SEARCH_DEBOUNCE_MS,
-  SELECTED_PROJECT_STORAGE_KEY,
-} from './board-state';
+import { api } from './api';
+import { BoardStatusBar } from './BoardStatusBar';
+import { BoardTopbar } from './BoardTopbar';
+import { buildCardUrl, SEARCH_DEBOUNCE_MS } from './board-state';
 import { CardDrawer } from './CardDrawer';
 import { CreateCardModal } from './CreateCardModal';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
-import { FilterPopover } from './FilterPopover';
 import { BOARD_COLUMNS, KanbanBoard, type QuickCardCreatedInfo } from './KanbanBoard';
 import { ProjectAssistantPanel } from './ProjectAssistantPanel';
-import { ProjectMenu } from './ProjectMenu';
 import { ProjectModal } from './ProjectModal';
-import { StatusBarProjectControls } from './StatusBarProjectControls';
+import { useBoardData } from './useBoardData';
 
 interface FloatingToastState {
   message: string;
@@ -35,39 +20,7 @@ interface FloatingToastState {
   onAction?: () => void;
 }
 
-function readStoredProjectId(): string | null {
-  try {
-    return window.localStorage.getItem(SELECTED_PROJECT_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredProjectId(projectId: string) {
-  try {
-    if (projectId) window.localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, projectId);
-    else window.localStorage.removeItem(SELECTED_PROJECT_STORAGE_KEY);
-  } catch {
-    // Ignore storage quota or restricted browser context errors
-  }
-}
-
-function syncProjectUrl(projectId: string) {
-  const nextUrl = buildProjectUrl(location.pathname, location.search, location.hash, projectId);
-  const currentUrl = `${location.pathname}${location.search}${location.hash}`;
-  if (nextUrl !== currentUrl) {
-    history.replaceState(null, '', nextUrl);
-  }
-}
-
 export function App() {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>(() =>
-    resolveInitialProjectId(location.search, readStoredProjectId()),
-  );
-  const selectedProjectIdRef = useRef(selectedProjectId);
-  const [cards, setCards] = useState<CardSummary[]>([]);
-  const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(() =>
     /^#card=[0-9a-f-]{36}$/.test(location.hash) ? location.hash.slice(6) : null,
   );
@@ -77,33 +30,41 @@ export function App() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterAgentId, setFilterAgentId] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [retrying, setRetrying] = useState(false);
-  const [error, setError] = useState('');
-  const [refreshTick, setRefreshTick] = useState(0);
   const [toast, setToast] = useState<FloatingToastState | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
-  const retryingRef = useRef(false);
-  const loadSeqRef = useRef(0);
-  const loadAbortRef = useRef<AbortController | null>(null);
-  const cardsSeqRef = useRef(0);
-  const cardsAbortRef = useRef<AbortController | null>(null);
-  const hasLoadedMetaRef = useRef(false);
 
   // Full modals & background AI draft run
   const [createCardOpen, setCreateCardOpen] = useState(false);
   const [createInitialStatus, setCreateInitialStatus] = useState<CardStatus>('todo');
   const [draftRun, setDraftRun] = useState<ProjectAssistantRun | null>(null);
-  const [streamByRunId, setStreamByRunId] = useState<Record<string, AssistantStreamDelta>>({});
   const [projectModal, setProjectModal] = useState<'create' | 'edit' | null>(null);
 
-  const currentProject = useMemo(
-    () => projects.find(p => p.id === selectedProjectId) ?? projects[0] ?? null,
-    [projects, selectedProjectId],
-  );
+  const {
+    projects,
+    currentProject,
+    cards,
+    setCards,
+    agents,
+    initialLoading,
+    retrying,
+    error,
+    setError,
+    refreshTick,
+    streamByRunId,
+    subscribeRunSteps,
+    applySelectedProject,
+    selectProject,
+    loadAll,
+    handleRetryLoad,
+  } = useBoardData({ debouncedSearch, filterAgentId, includeArchived });
 
   const closeProjectModal = useCallback(() => {
     setProjectModal(null);
+  }, []);
+
+  const clearSearch = useCallback(() => {
+    setSearch('');
+    setDebouncedSearch('');
   }, []);
 
   const clearFilters = useCallback(() => {
@@ -123,185 +84,6 @@ export function App() {
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [search]);
-
-  const filtersRef = useRef({
-    search: debouncedSearch,
-    filterAgentId,
-    includeArchived,
-  });
-  filtersRef.current = {
-    search: debouncedSearch,
-    filterAgentId,
-    includeArchived,
-  };
-
-  const applySelectedProject = useCallback((projectId: string) => {
-    selectedProjectIdRef.current = projectId;
-    setSelectedProjectId(projectId);
-    writeStoredProjectId(projectId);
-    syncProjectUrl(projectId);
-  }, []);
-
-  const fetchCardsForProject = useCallback(async (projectId: string, parentSignal?: AbortSignal): Promise<boolean> => {
-    const seq = ++cardsSeqRef.current;
-    cardsAbortRef.current?.abort();
-    const controller = new AbortController();
-    cardsAbortRef.current = controller;
-    const abortCards = () => controller.abort();
-    parentSignal?.addEventListener('abort', abortCards, { once: true });
-
-    try {
-      const qs = buildCardsQueryString({
-        projectId,
-        search: filtersRef.current.search,
-        agentId: filtersRef.current.filterAgentId,
-        includeArchived: filtersRef.current.includeArchived,
-      });
-      const cardList = await api<CardSummary[]>(`/cards?${qs}`, { signal: controller.signal });
-      if (controller.signal.aborted || seq !== cardsSeqRef.current) return false;
-      setCards(cardList);
-      return true;
-    } catch (err) {
-      if (controller.signal.aborted || seq !== cardsSeqRef.current) return false;
-      throw err;
-    } finally {
-      parentSignal?.removeEventListener('abort', abortCards);
-      if (cardsAbortRef.current === controller) {
-        cardsAbortRef.current = null;
-      }
-    }
-  }, []);
-
-  const loadCards = useCallback(
-    async (projectIdOverride?: string) => {
-      if (!hasLoadedMetaRef.current) return;
-      const targetProjectId = projectIdOverride ?? selectedProjectIdRef.current;
-      try {
-        const applied = await fetchCardsForProject(targetProjectId);
-        if (applied) setError('');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : '加载看板数据失败');
-      }
-    },
-    [fetchCardsForProject],
-  );
-
-  const loadAll = useCallback(async () => {
-    const seq = ++loadSeqRef.current;
-    loadAbortRef.current?.abort();
-    const controller = new AbortController();
-    loadAbortRef.current = controller;
-    const { signal } = controller;
-
-    try {
-      const [projList, agentRes] = await Promise.all([
-        api<Project[]>('/projects', { signal }),
-        api<{ agents: AgentInfo[] }>('/agents', { signal }),
-      ]);
-      if (signal.aborted || seq !== loadSeqRef.current) return;
-
-      const isFirstMetaLoad = !hasLoadedMetaRef.current;
-      hasLoadedMetaRef.current = true;
-      setProjects(projList);
-      setAgents(agentRes.agents);
-
-      const requestedProjId = selectedProjectIdRef.current;
-      const activeProjId = projList.find(p => p.id === requestedProjId)?.id ?? projList[0]?.id ?? '';
-      if (activeProjId !== requestedProjId) {
-        selectedProjectIdRef.current = activeProjId;
-        setSelectedProjectId(activeProjId);
-      }
-      if (isFirstMetaLoad || activeProjId !== requestedProjId) {
-        writeStoredProjectId(activeProjId);
-      }
-      syncProjectUrl(activeProjId);
-
-      const cardsApplied = await fetchCardsForProject(activeProjId, signal);
-
-      if (signal.aborted || seq !== loadSeqRef.current) return;
-      if (cardsApplied) setError('');
-      setRefreshTick(t => t + 1);
-    } catch (err) {
-      if (signal.aborted || seq !== loadSeqRef.current) return;
-      setError(err instanceof Error ? err.message : '加载看板数据失败');
-    } finally {
-      if (!signal.aborted && seq === loadSeqRef.current) {
-        setInitialLoading(false);
-      }
-      if (loadAbortRef.current === controller) {
-        loadAbortRef.current = null;
-      }
-    }
-  }, [fetchCardsForProject]);
-
-  const handleRetryLoad = useCallback(async () => {
-    if (retryingRef.current) return;
-    retryingRef.current = true;
-    setRetrying(true);
-    try {
-      await loadAll();
-    } finally {
-      retryingRef.current = false;
-      setRetrying(false);
-    }
-  }, [loadAll]);
-
-  useEffect(() => {
-    void loadAll();
-    return () => {
-      loadAbortRef.current?.abort();
-      cardsAbortRef.current?.abort();
-    };
-  }, [loadAll]);
-
-  const filterQueryKey = `${debouncedSearch}\0${filterAgentId}\0${includeArchived ? '1' : '0'}`;
-  const lastFilterQueryKeyRef = useRef(filterQueryKey);
-
-  useEffect(() => {
-    if (lastFilterQueryKeyRef.current === filterQueryKey) return;
-    lastFilterQueryKeyRef.current = filterQueryKey;
-    void loadCards();
-  }, [filterQueryKey, loadCards]);
-
-  const runStepListenersRef = useRef(new Set<(event: CardRunStepStreamEvent) => void>());
-  const subscribeRunSteps = useCallback((listener: (event: CardRunStepStreamEvent) => void) => {
-    runStepListenersRef.current.add(listener);
-    return () => {
-      runStepListenersRef.current.delete(listener);
-    };
-  }, []);
-  useEffect(() => {
-    const unsub = subscribeBoardStream(
-      () => {
-        void loadAll();
-      },
-      {
-        onAssistantDelta: delta => {
-          setStreamByRunId(prev => {
-            const cur = prev[delta.runId];
-            if (
-              cur &&
-              cur.text === delta.text &&
-              cur.stage === delta.stage &&
-              cur.activityText === delta.activityText
-            ) {
-              return prev;
-            }
-            const recent = Object.entries(prev)
-              .filter(([id]) => id !== delta.runId)
-              .slice(-5);
-            return Object.fromEntries([...recent, [delta.runId, delta]]);
-          });
-        },
-        onCardRunStep: event => {
-          for (const listener of runStepListenersRef.current) {
-            listener(event);
-          }
-        },
-      },
-    );
-    return unsub;
-  }, [loadAll]);
 
   const showToast = useCallback((next: FloatingToastState) => {
     setToast(next);
@@ -377,15 +159,6 @@ export function App() {
     setSelectedCardId(id);
     history.replaceState(null, '', buildCardUrl(location.pathname, location.search, id));
   }, []);
-
-  const selectProject = useCallback(
-    (projectId: string) => {
-      if (projectId === selectedProjectIdRef.current) return;
-      applySelectedProject(projectId);
-      void loadCards(projectId);
-    },
-    [applySelectedProject, loadCards],
-  );
 
   function openCreateCardModal(status: CardStatus = 'todo') {
     setCreateInitialStatus(status);
@@ -511,7 +284,7 @@ export function App() {
         await loadAll();
       }
     },
-    [cards, currentProject, agents, loadAll, showToast],
+    [cards, currentProject, agents, setCards, setError, loadAll, showToast],
   );
 
   const cardsByColumn = useMemo(() => {
@@ -523,15 +296,7 @@ export function App() {
     return grouped;
   }, [cards]);
 
-  const pendingDecisionCards = useMemo(() => cards.filter(c => c.pendingDecisionCount > 0), [cards]);
-  const totalPendingDecisions = useMemo(
-    () => pendingDecisionCards.reduce((sum, c) => sum + c.pendingDecisionCount, 0),
-    [pendingDecisionCards],
-  );
-
-  const onlineAgents = agents.filter(a => a.online);
-  const authIssueAgents = agents.filter(a => a.online && ['expired', 'logged_out', 'error'].includes(a.loginState));
-  const runningAgents = agents.filter(a => a.activeCards.length > 0);
+  const hasActiveFilter = Boolean(debouncedSearch || filterAgentId);
   const defaultAgent = currentProject?.defaultAgentId
     ? (agents.find(a => a.id === currentProject.defaultAgentId) ?? null)
     : null;
@@ -539,115 +304,30 @@ export function App() {
   return (
     <div className="app-shell">
       <div className="main-area">
-        {/* Single-Row Minimal Topbar */}
-        <header className="topbar">
-          <div className="topbar-left">
-            <span className="brand-mark">
-              <svg className="brand-slabs" width="11" height="22" viewBox="0 0 11 22" fill="none" aria-hidden="true">
-                <rect x="0" y="4" width="6.5" height="14" rx="2" transform="skewX(-14)" fill="var(--citrus-cta)" />
-                <rect x="7.5" y="7" width="4" height="11" rx="1.5" transform="skewX(-14)" fill="var(--accent)" />
-              </svg>
-              <span className="brand-word">slate</span>
-            </span>
-            <span className="topbar-slash" aria-hidden="true">
-              /
-            </span>
-            <ProjectMenu
-              projects={projects}
-              currentProject={currentProject}
-              onSelectProject={selectProject}
-              onCreateProject={() => setProjectModal('create')}
-              onEditProject={() => setProjectModal('edit')}
-            />
-          </div>
-
-          <div className="topbar-right">
-            <div className="topbar-filters">
-              <div className="search-box compact">
-                <Search size={13} />
-                <input
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
-                    if (search || debouncedSearch) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setSearch('');
-                      setDebouncedSearch('');
-                    } else {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                  placeholder="搜索任务…"
-                  aria-label="搜索标题、正文或标签"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    className="search-clear"
-                    aria-label="清空搜索"
-                    onClick={() => {
-                      setSearch('');
-                      setDebouncedSearch('');
-                    }}
-                  >
-                    <X size={12} />
-                  </button>
-                )}
-              </div>
-
-              <FilterPopover
-                agents={agents}
-                filterAgentId={filterAgentId}
-                includeArchived={includeArchived}
-                onChangeAgentId={setFilterAgentId}
-                onToggleArchived={() => setIncludeArchived(v => !v)}
-                onReset={() => {
-                  setFilterAgentId('');
-                  setIncludeArchived(false);
-                }}
-              />
-            </div>
-
-            <span className="topbar-divider" aria-hidden="true" />
-
-            <div className="topbar-actions">
-              <button
-                type="button"
-                className={`agent-pill has-tooltip ${authIssueAgents.length ? 'danger' : runningAgents.length ? 'accent' : onlineAgents.length ? 'success' : 'neutral'}`}
-                data-tooltip="管理本机 Agent"
-                onClick={() => setAgentDrawerOpen(true)}
-              >
-                <span
-                  className={
-                    runningAgents.length
-                      ? 'pulse-dot'
-                      : `dot tiny ${authIssueAgents.length ? 'danger' : onlineAgents.length ? 'success' : 'warning'}`
-                  }
-                />
-                {authIssueAgents.length > 0
-                  ? `${authIssueAgents.length} 个 Agent 登录失效`
-                  : runningAgents.length > 0
-                    ? `${runningAgents.length} 个 Agent 执行中`
-                    : `${onlineAgents.length} 个 Agent 在线`}
-              </button>
-              <button
-                type="button"
-                className={`assistant-trigger has-tooltip ${assistantOpen ? 'active' : ''}`}
-                data-tooltip="空间助手 (⌘K)"
-                aria-pressed={assistantOpen}
-                onClick={() => setAssistantOpen(v => !v)}
-              >
-                <SquareTerminal size={14} />
-                <span className="assistant-trigger-label">助手</span>
-              </button>
-              <button type="button" className="btn primary small" onClick={() => openCreateCardModal('todo')}>
-                <Plus size={15} /> 新建任务
-              </button>
-            </div>
-          </div>
-        </header>
+        <BoardTopbar
+          projects={projects}
+          currentProject={currentProject}
+          agents={agents}
+          search={search}
+          debouncedSearch={debouncedSearch}
+          filterAgentId={filterAgentId}
+          includeArchived={includeArchived}
+          assistantOpen={assistantOpen}
+          onSelectProject={selectProject}
+          onCreateProject={() => setProjectModal('create')}
+          onEditProject={() => setProjectModal('edit')}
+          onSearchChange={setSearch}
+          onClearSearch={clearSearch}
+          onChangeFilterAgentId={setFilterAgentId}
+          onToggleArchived={() => setIncludeArchived(v => !v)}
+          onResetFilters={() => {
+            setFilterAgentId('');
+            setIncludeArchived(false);
+          }}
+          onOpenAgents={() => setAgentDrawerOpen(true)}
+          onToggleAssistant={() => setAssistantOpen(v => !v)}
+          onCreateCard={() => openCreateCardModal('todo')}
+        />
 
         {error && (
           <div className="banner danger mx banner-with-action" role="alert">
@@ -669,7 +349,7 @@ export function App() {
           </div>
         )}
 
-        {!initialLoading && !error && cards.length === 0 && (debouncedSearch || filterAgentId) && (
+        {!initialLoading && !error && cards.length === 0 && hasActiveFilter && (
           <div className="board-filter-empty mx" role="status">
             <span>没有匹配的任务</span>
             <button type="button" className="btn ghost xs" onClick={clearFilters}>
@@ -683,7 +363,7 @@ export function App() {
           <KanbanBoard
             cardsByColumn={cardsByColumn}
             initialLoading={initialLoading}
-            hasActiveFilter={Boolean(debouncedSearch || filterAgentId)}
+            hasActiveFilter={hasActiveFilter}
             selectedCardId={selectedCardId}
             currentProject={currentProject}
             agents={agents}
@@ -702,7 +382,7 @@ export function App() {
             refreshTick={refreshTick}
             streamByRunId={streamByRunId}
             onClose={() => setAssistantOpen(false)}
-            onOpenCard={id => openCard(id)}
+            onOpenCard={openCard}
             onOpenAgents={() => setAgentDrawerOpen(true)}
             onBoardChanged={loadAll}
             onToast={message => showToast({ message })}
@@ -710,73 +390,22 @@ export function App() {
         </div>
       </div>
 
-      {/* Bottom 32px Status Bar */}
-      <footer className="status-bar" role="contentinfo" aria-label="工作空间与看板状态栏">
-        <div className="status-bar-left">
-          {currentProject && (
-            <StatusBarProjectControls
-              key={currentProject.id}
-              project={currentProject}
-              agents={agents}
-              defaultAgent={defaultAgent}
-              onUpdateRootPath={quickUpdateRootPath}
-              onUpdateDefaultAgent={quickUpdateDefaultAgent}
-              onOpenAgents={() => setAgentDrawerOpen(true)}
-            />
-          )}
-        </div>
-
-        {((!createCardOpen &&
-          draftRun &&
-          (draftRun.status === 'queued' || draftRun.status === 'running' || draftRun.status === 'succeeded')) ||
-          pendingDecisionCards.length > 0) && (
-          <div className="status-bar-center">
-            {pendingDecisionCards.length > 0 && (
-              <button
-                type="button"
-                className="status-decision-pill"
-                onClick={() => openCard(pendingDecisionCards[0]!.id)}
-              >
-                <span className="dot tiny warning" />
-                <span>{totalPendingDecisions} 项待确认 · 点击处理</span>
-              </button>
-            )}
-            {!createCardOpen &&
-              draftRun &&
-              (draftRun.status === 'queued' || draftRun.status === 'running' || draftRun.status === 'succeeded') && (
-                <button type="button" className="status-ai-pill" onClick={() => setCreateCardOpen(true)}>
-                  <span className={draftRun.status === 'succeeded' ? 'dot tiny accent' : 'pulse-dot'} />
-                  <span>
-                    {draftRun.status === 'succeeded'
-                      ? `AI 建卡草稿已就绪（${draftRun.result?.drafts.length ?? 1} 张）· 点击核对`
-                      : `${draftRun.agentName} 正在整理建卡草稿…`}
-                  </span>
-                </button>
-              )}
-          </div>
-        )}
-
-        <div className="status-bar-right">
-          <div className="status-counts">
-            {BOARD_COLUMNS.map(col => (
-              <span key={col.id} className="status-stat-item">
-                <span className={`status-dot tiny ${col.id}`} />
-                <span>
-                  {col.label} {cardsByColumn[col.id].length}
-                </span>
-              </span>
-            ))}
-          </div>
-          <span className="status-bar-sep" aria-hidden="true" />
-          <span className="status-stat-total">
-            {debouncedSearch || filterAgentId
-              ? `筛选 ${cards.length} 项`
-              : includeArchived
-                ? `共 ${cards.length} 项（含归档）`
-                : `共 ${cards.length} 项任务`}
-          </span>
-        </div>
-      </footer>
+      <BoardStatusBar
+        currentProject={currentProject}
+        agents={agents}
+        defaultAgent={defaultAgent}
+        cards={cards}
+        cardsByColumn={cardsByColumn}
+        hasActiveFilter={hasActiveFilter}
+        includeArchived={includeArchived}
+        createCardOpen={createCardOpen}
+        draftRun={draftRun}
+        onUpdateRootPath={quickUpdateRootPath}
+        onUpdateDefaultAgent={quickUpdateDefaultAgent}
+        onOpenAgents={() => setAgentDrawerOpen(true)}
+        onOpenCard={openCard}
+        onOpenCreateCard={() => setCreateCardOpen(true)}
+      />
 
       {/* Card Detail Drawer (keyed by cardId so switching cards resets all local state cleanly) */}
       {selectedCardId && (
@@ -789,7 +418,7 @@ export function App() {
           subscribeRunSteps={subscribeRunSteps}
           onClose={() => openCard(null)}
           onChanged={loadAll}
-          onSelectCard={id => openCard(id)}
+          onSelectCard={openCard}
         />
       )}
 
@@ -801,7 +430,7 @@ export function App() {
           agents={agents}
           currentProject={currentProject}
           onRefresh={loadAll}
-          onOpenCard={id => openCard(id)}
+          onOpenCard={openCard}
         />
       )}
 
@@ -842,7 +471,7 @@ export function App() {
           if (draftRun?.status === 'failed' || draftRun?.status === 'cancelled') setDraftRun(null);
         }}
         onMinimize={() => setCreateCardOpen(false)}
-        onOpenCard={id => openCard(id)}
+        onOpenCard={openCard}
         onOpenAgents={() => setAgentDrawerOpen(true)}
         onCreated={handleCardsCreated}
       />

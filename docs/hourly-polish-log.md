@@ -31,7 +31,7 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- [ ] 体检并按独立职责扁平拆分 860 行的 `apps/web/src/App.tsx`（将看板列区/拖拽渲染与顶层数据加载/SSE/弹窗编排解耦）
+- （暂无）
 
 ---
 
@@ -41,6 +41,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-07 01:39 | 定向减法与拆分 | 按业务域拆分 1003 行的 `apps/agent/test/loop.test.ts` 为路由/会话/步骤（`loop.test.ts` 349 行）与附件注入/沙箱隔离（`loop-attachments.test.ts` 308 行），并提取 `apps/agent/test/loop-fixtures.ts`（142 行）复用 `Project`/`CardDetail`/`CliDriver`/事件构造工厂，净减 204 行重复样板且断言全覆盖 | `pnpm check` / `pnpm build` 全通过 | `test(agent): split loop tests by domain and extract shared fixtures` |
 | 2026-12-07 09:39 | 定向减法与拆分 | 按独立职责拆分 900 行的 `apps/web/src/card-drawer/CardCommentsSection.tsx` 为评论流/附件预览与灯箱（`CardCommentsSection.tsx` 481 行）和评论输入/@提及/草稿上传（`CardCommentComposer.tsx` 488 行），移除 `CardCommentsHandle` 未使用的 `insertMention` 死接口并隔离评论区预览报错与输入区上传报错 | `pnpm check` / `pnpm build` 全通过 | `refactor(web): split CardCommentsSection into feed and composer` |
+| 2026-12-07 17:39 | 定向减法与拆分 | 按独立职责扁平拆分 860 行的 `apps/web/src/App.tsx` 为顶层编排（`App.tsx` 489 行）、数据加载与 SSE 同步（`useBoardData.ts` 281 行）、顶部导航栏（`BoardTopbar.tsx` 151 行）与底部状态栏（`BoardStatusBar.tsx` 113 行），收口项目持久化/流式订阅与状态计数派生逻辑 | `pnpm check` / `pnpm build` 全通过 | `refactor(web): split App into board data hook, topbar, and status bar` |
 
 ---
 
