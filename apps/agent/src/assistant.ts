@@ -84,7 +84,20 @@ export class AssistantRunner {
       try {
         await this.execute(claimed, controller.signal);
       } catch (err) {
-        this.log(`助手任务执行异常：${err instanceof Error ? err.message : String(err)}`);
+        const message = err instanceof Error ? err.message : String(err);
+        this.log(`助手任务执行异常：${message}`);
+        await this.api
+          .reportAssistantRunProgress(
+            claimed.run.id,
+            controller.signal.aborted
+              ? { status: 'cancelled', activityText: '已取消' }
+              : {
+                  status: 'failed',
+                  activityText: '执行异常',
+                  errorMessage: message.trim().slice(0, 1000) || '助手任务执行发生未预期异常',
+                },
+          )
+          .catch(() => {});
       } finally {
         if (this.active?.runId === claimed.run.id) {
           this.active = undefined;
@@ -128,113 +141,121 @@ export class AssistantRunner {
     // so sandboxed CLIs can inspect attachments without polluting the real workspace (via --add-dir when needed).
     const rawAttachments = payload.attachments ?? [];
     let stagedDir: string | null = null;
-    let effectiveAttachments = rawAttachments;
-    if (rawAttachments.some(att => Boolean(att.localPath) && existsSync(att.localPath))) {
-      const targetDir = path.join(fallbackDir, 'attachments', run.id);
-      stagedDir = targetDir;
-      await mkdir(targetDir, { recursive: true, mode: 0o700 });
-      effectiveAttachments = await Promise.all(
-        rawAttachments.map(async (att, idx) => {
-          if (!att.localPath || !existsSync(att.localPath)) return att;
-          const safeName = `${idx + 1}-${att.filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-          const stagedPath = path.join(targetDir, safeName);
-          try {
-            await copyFile(att.localPath, stagedPath);
-            return { ...att, localPath: stagedPath };
-          } catch {
-            return att;
-          }
-        }),
-      );
-    }
-
-    const imagePaths = effectiveAttachments
-      .filter(a => a.kind === 'image' && Boolean(a.localPath) && existsSync(a.localPath))
-      .map(a => a.localPath);
-    const addDirs = stagedDir && workDir !== fallbackDir ? [stagedDir] : [];
-
-    const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments, {
-      hasReadOnlyCli,
-    });
-    const recordFile = path.join(this.options.recordsDir, `assistant-${run.id}.json`);
-
-    let lastPush = 0;
-    const pushActivity = (text: string) => {
-      const now = Date.now();
-      if (now - lastPush < 2000) return;
-      lastPush = now;
-      void this.api
-        .reportAssistantRunProgress(run.id, {
-          status: 'running',
-          activityText: text.slice(0, 280),
-        })
-        .catch(() => {});
-    };
-
-    let lastStreamPush = 0;
-    let lastStreamPayload = '';
-    let lastStreamStage: 'streaming' | 'structuring' | null = null;
     let streamTimer: ReturnType<typeof setTimeout> | undefined;
-    let pendingStream: { text: string; stage: 'streaming' | 'structuring'; activityText?: string } | null = null;
+    let res: Awaited<ReturnType<CliDriver['run']>>;
 
-    const flushStream = () => {
-      streamTimer = undefined;
-      if (!pendingStream || !this.api.streamAssistantRun || signal.aborted) return;
-      const next = pendingStream;
-      pendingStream = null;
-      const key = `${next.stage}:${next.text}`;
-      if (key === lastStreamPayload) return;
-      lastStreamPayload = key;
-      lastStreamPush = Date.now();
-      void this.api.streamAssistantRun(run.id, next).catch(() => {});
-    };
-
-    const pushDelta = (rawAccumulated: string) => {
-      if (!this.api.streamAssistantRun || signal.aborted) return;
-      const visible = extractVisibleStreamState(rawAccumulated);
-      const activityText =
-        visible.stage === 'structuring'
-          ? run.kind === 'card_draft'
-            ? '正在组装可编辑草稿与任务清单…'
-            : '正在整理卡片引用与待确认提案…'
-          : undefined;
-      pendingStream = {
-        text: visible.text,
-        stage: visible.stage,
-        ...(activityText ? { activityText } : {}),
-      };
-      const stageChanged = visible.stage !== lastStreamStage;
-      lastStreamStage = visible.stage;
-      const elapsed = Date.now() - lastStreamPush;
-      if (stageChanged || elapsed >= 120) {
-        if (streamTimer) clearTimeout(streamTimer);
-        flushStream();
-      } else if (!streamTimer) {
-        streamTimer = setTimeout(flushStream, 120 - elapsed);
-      }
-    };
-
-    const runOnce = (sessionId?: string) =>
-      this.driver.run({
-        prompt,
-        workDir,
-        binDir,
-        signal,
-        recordFile,
-        sessionId,
-        ...(imagePaths.length > 0 ? { imagePaths } : {}),
-        ...(addDirs.length > 0 ? { addDirs } : {}),
-        readOnly: true,
-        streamPartial: true,
-        onSessionStarted: async sid => {
-          await this.api.reportAssistantRunProgress(run.id, { status: 'running', sessionId: sid }).catch(() => {});
-        },
-        onActivity: pushActivity,
-        onDelta: pushDelta,
-      });
-
-    let res: Awaited<ReturnType<typeof runOnce>>;
     try {
+      let effectiveAttachments = rawAttachments;
+      if (rawAttachments.some(att => Boolean(att.localPath) && existsSync(att.localPath))) {
+        const targetDir = path.join(fallbackDir, 'attachments', run.id);
+        stagedDir = targetDir;
+        await mkdir(targetDir, { recursive: true, mode: 0o700 });
+        effectiveAttachments = await Promise.all(
+          rawAttachments.map(async (att, idx) => {
+            if (!att.localPath || !existsSync(att.localPath)) return att;
+            const safeName = `${idx + 1}-${att.filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+            const stagedPath = path.join(targetDir, safeName);
+            try {
+              await copyFile(att.localPath, stagedPath);
+              return { ...att, localPath: stagedPath };
+            } catch {
+              return att;
+            }
+          }),
+        );
+      }
+
+      if (signal.aborted) {
+        await this.api
+          .reportAssistantRunProgress(run.id, { status: 'cancelled', activityText: '已取消' })
+          .catch(() => {});
+        return;
+      }
+
+      const imagePaths = effectiveAttachments
+        .filter(a => a.kind === 'image' && Boolean(a.localPath) && existsSync(a.localPath))
+        .map(a => a.localPath);
+      const addDirs = stagedDir && workDir !== fallbackDir ? [stagedDir] : [];
+
+      const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments, {
+        hasReadOnlyCli,
+      });
+      const recordFile = path.join(this.options.recordsDir, `assistant-${run.id}.json`);
+
+      let lastPush = 0;
+      const pushActivity = (text: string) => {
+        const now = Date.now();
+        if (now - lastPush < 2000) return;
+        lastPush = now;
+        void this.api
+          .reportAssistantRunProgress(run.id, {
+            status: 'running',
+            activityText: text.slice(0, 280),
+          })
+          .catch(() => {});
+      };
+
+      let lastStreamPush = 0;
+      let lastStreamPayload = '';
+      let lastStreamStage: 'streaming' | 'structuring' | null = null;
+      let pendingStream: { text: string; stage: 'streaming' | 'structuring'; activityText?: string } | null = null;
+
+      const flushStream = () => {
+        streamTimer = undefined;
+        if (!pendingStream || !this.api.streamAssistantRun || signal.aborted) return;
+        const next = pendingStream;
+        pendingStream = null;
+        const key = `${next.stage}:${next.text}`;
+        if (key === lastStreamPayload) return;
+        lastStreamPayload = key;
+        lastStreamPush = Date.now();
+        void this.api.streamAssistantRun(run.id, next).catch(() => {});
+      };
+
+      const pushDelta = (rawAccumulated: string) => {
+        if (!this.api.streamAssistantRun || signal.aborted) return;
+        const visible = extractVisibleStreamState(rawAccumulated);
+        const activityText =
+          visible.stage === 'structuring'
+            ? run.kind === 'card_draft'
+              ? '正在组装可编辑草稿与任务清单…'
+              : '正在整理卡片引用与待确认提案…'
+            : undefined;
+        pendingStream = {
+          text: visible.text,
+          stage: visible.stage,
+          ...(activityText ? { activityText } : {}),
+        };
+        const stageChanged = visible.stage !== lastStreamStage;
+        lastStreamStage = visible.stage;
+        const elapsed = Date.now() - lastStreamPush;
+        if (stageChanged || elapsed >= 120) {
+          if (streamTimer) clearTimeout(streamTimer);
+          flushStream();
+        } else if (!streamTimer) {
+          streamTimer = setTimeout(flushStream, 120 - elapsed);
+        }
+      };
+
+      const runOnce = (sessionId?: string) =>
+        this.driver.run({
+          prompt,
+          workDir,
+          binDir,
+          signal,
+          recordFile,
+          sessionId,
+          ...(imagePaths.length > 0 ? { imagePaths } : {}),
+          ...(addDirs.length > 0 ? { addDirs } : {}),
+          readOnly: true,
+          streamPartial: true,
+          onSessionStarted: async sid => {
+            await this.api.reportAssistantRunProgress(run.id, { status: 'running', sessionId: sid }).catch(() => {});
+          },
+          onActivity: pushActivity,
+          onDelta: pushDelta,
+        });
+
       res = await runOnce(run.sessionId ?? undefined);
       if (run.sessionId && res.resumeUnavailable && !signal.aborted) {
         res = await runOnce(undefined);
@@ -276,14 +297,12 @@ export class AssistantRunner {
     }
 
     const parsed = parseAssistantOutput(res.finalOutput ?? '', payload);
-    await this.api
-      .reportAssistantRunProgress(run.id, {
-        status: 'succeeded',
-        activityText: run.kind === 'card_draft' ? '草稿已就绪' : '分析完成',
-        ...(res.sessionId ? { sessionId: res.sessionId } : {}),
-        result: parsed,
-      })
-      .catch(() => {});
+    await this.api.reportAssistantRunProgress(run.id, {
+      status: 'succeeded',
+      activityText: run.kind === 'card_draft' ? '草稿已就绪' : '分析完成',
+      ...(res.sessionId ? { sessionId: res.sessionId } : {}),
+      result: parsed,
+    });
     this.log(
       `完成助手任务 ${run.id.slice(0, 8)} (drafts=${parsed.drafts.length}, proposals=${parsed.proposals.length})`,
     );

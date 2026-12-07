@@ -451,4 +451,138 @@ describe('AssistantRunner', () => {
       rmSync(sandboxProjectDir, { recursive: true, force: true });
     }
   });
+
+  it('reports failed status when execute throws unexpectedly and continues draining next run', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-throw-'));
+    try {
+      const runA = makePayload('66666666-6666-4666-8666-666666666611', '会抛异常的任务');
+      const runB = makePayload('66666666-6666-4666-8666-666666666612', '后续正常任务');
+      const queue = [runA, runB];
+      const drained = deferred<void>();
+      const reported: Array<{ runId: string; status: string; errorMessage?: string }> = [];
+
+      const driver: CliDriver = {
+        type: 'codex',
+        authMode: 'device_flow',
+        binaryPath: () => '/usr/local/bin/codex',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async opts => {
+          if (opts.prompt.includes('会抛异常的任务')) {
+            throw new Error('spawn ENOENT');
+          }
+          return {
+            driver: 'codex',
+            sessionId: 'sess-ok',
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+            finalOutput: '恢复完成。\n```slate-json\n{"cardRefs":[],"proposals":[]}\n```',
+          };
+        },
+      };
+
+      const runner = new AssistantRunner(
+        {
+          claimAssistantRun: async () => {
+            const next = queue.shift() ?? null;
+            if (!next) drained.resolve();
+            return { claimed: next };
+          },
+          reportAssistantRunProgress: async (runId, body) => {
+            if (body.status === 'failed' || body.status === 'succeeded') {
+              reported.push({ runId, status: body.status, errorMessage: body.errorMessage });
+            }
+            return runA.run as ProjectAssistantRun;
+          },
+        },
+        driver,
+        { agentId: AGENT_ID, agentName: 'Codex', recordsDir: tmp },
+      );
+
+      runner.trigger();
+      await drained.promise;
+      await runner.stop();
+
+      expect(reported).toEqual([
+        { runId: runA.run.id, status: 'failed', errorMessage: 'spawn ENOENT' },
+        { runId: runB.run.id, status: 'succeeded', errorMessage: undefined },
+      ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('skips driver execution and reports cancelled when aborted during CLI preparation', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-prep-abort-'));
+    try {
+      const runA = makePayload('66666666-6666-4666-8666-666666666613', '准备阶段取消');
+      const queue = [runA];
+      const prepStarted = deferred<void>();
+      const prepGate = deferred<void>();
+      const drained = deferred<void>();
+      let driverCalls = 0;
+      const reported: Array<{ runId: string; status: string }> = [];
+
+      const driver: CliDriver = {
+        type: 'codex',
+        authMode: 'device_flow',
+        binaryPath: () => '/usr/local/bin/codex',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async () => {
+          driverCalls += 1;
+          return {
+            driver: 'codex',
+            sessionId: null,
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+            finalOutput: '',
+          };
+        },
+      };
+
+      const runner = new AssistantRunner(
+        {
+          claimAssistantRun: async () => {
+            const next = queue.shift() ?? null;
+            if (!next) drained.resolve();
+            return { claimed: next };
+          },
+          reportAssistantRunProgress: async (runId, body) => {
+            reported.push({ runId, status: body.status });
+            return runA.run as ProjectAssistantRun;
+          },
+        },
+        driver,
+        {
+          agentId: AGENT_ID,
+          agentName: 'Codex',
+          recordsDir: tmp,
+          credentialFile: path.join(tmp, 'cred.json'),
+          cliPreparer: async () => {
+            prepStarted.resolve();
+            await prepGate.promise;
+            return {
+              binDir: path.join(tmp, 'ro-bin'),
+              runtimeConfigFile: path.join(tmp, 'assistant-runtime.json'),
+            };
+          },
+        },
+      );
+
+      runner.trigger();
+      await prepStarted.promise;
+      runner.abortRun(runA.run.id);
+      prepGate.resolve();
+      await drained.promise;
+      await runner.stop();
+
+      expect(driverCalls).toBe(0);
+      expect(reported).toEqual([{ runId: runA.run.id, status: 'cancelled' }]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
