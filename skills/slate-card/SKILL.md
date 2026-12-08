@@ -1,6 +1,6 @@
 ---
 name: slate-card
-description: Collaborate with the human and sibling CLI agents on Slate cards using the authenticated local `slate` CLI.
+description: Collaborate on Slate Kanban cards using the local `slate` CLI. Only activate during Slate-dispatched card runs where the `slate` command is available in PATH.
 ---
 
 # Slate 卡片协作说明

@@ -2,7 +2,12 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { DriverType, Project } from '@slate/contracts';
-import { ensureWorktree, isGitRepoWithCommit, resolveCardWorktreeTarget } from '../../../scripts/git-worktree.mjs';
+import {
+  ensureGitInfoExclude,
+  ensureWorktree,
+  isGitRepoWithCommit,
+  resolveCardWorktreeTarget,
+} from '../../../scripts/git-worktree.mjs';
 import { atomicJson, local, resolveUserPath, root, sandboxDefault } from './local.js';
 
 export { ensureWorktree, isGitRepoWithCommit, resolveCardWorktreeTarget };
@@ -113,22 +118,23 @@ export async function prepareCardWorkspace(options: {
   await writeSlateLauncher(binDir, runtimeConfigFile);
 
   const sourceSkill = path.join(root, 'skills/slate-card/SKILL.md');
-  let skillPath = sourceSkill;
+  const skillContent = await readFile(sourceSkill, 'utf8');
+  const relSkillDir = driver === 'claude-code' ? '.claude/skills/slate-card' : '.agents/skills/slate-card';
+  const targetDir = path.join(workDir, relSkillDir);
+  await mkdir(targetDir, { recursive: true, mode: 0o700 });
+  const skillPath = path.join(targetDir, 'SKILL.md');
+  await writeFile(skillPath, skillContent, { mode: 0o600 });
 
-  // In isolated/sandbox dirs, also copy SKILL.md into the driver's expected local skill folder.
   if (isSandboxOrIsolated) {
-    const skillContent = await readFile(sourceSkill, 'utf8');
-    const relSkillDir = driver === 'claude-code' ? '.claude/skills/slate-card' : '.agents/skills/slate-card';
-    const targetDir = path.join(workDir, relSkillDir);
-    await mkdir(targetDir, { recursive: true, mode: 0o700 });
-    skillPath = path.join(targetDir, 'SKILL.md');
-    await writeFile(skillPath, skillContent, { mode: 0o600 });
     const guideFile = driver === 'claude-code' ? 'CLAUDE.md' : 'AGENTS.md';
     await writeFile(
       path.join(workDir, guideFile),
       `请阅读并遵循 ${relSkillDir}/SKILL.md，使用 PATH 上的 slate CLI 读写与编辑任务卡片。\n`,
       { mode: 0o600 },
     );
+  } else {
+    // Keep real business Git repos & worktrees clean without touching .gitignore or user AGENTS.md/CLAUDE.md.
+    await ensureGitInfoExclude(workDir, ['.agents/skills/slate-card/', '.claude/skills/slate-card/']);
   }
 
   return { workDir, branch, projectRoot, gitAvailable, binDir, skillPath, runtimeConfigFile };

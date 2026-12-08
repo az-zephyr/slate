@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -36,6 +36,41 @@ const tryGit = args => {
 
 export const isGitRepoWithCommit = dir =>
   tryGit(['-C', dir, 'rev-parse', '--is-inside-work-tree']) && tryGit(['-C', dir, 'rev-parse', '--verify', 'HEAD']);
+
+export async function ensureGitInfoExclude(dir, patterns) {
+  const entries = [...new Set((patterns ?? []).map(p => String(p).trim()).filter(Boolean))];
+  if (entries.length === 0) return false;
+
+  let rawCommonDir;
+  try {
+    rawCommonDir = String(
+      execGit(['-C', dir, 'rev-parse', '--git-common-dir'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }),
+    ).trim();
+  } catch {
+    return false;
+  }
+  if (!rawCommonDir) return false;
+
+  const excludePath = path.join(path.resolve(dir, rawCommonDir), 'info', 'exclude');
+  await mkdir(path.dirname(excludePath), { recursive: true });
+  let existing = '';
+  try {
+    existing = await readFile(excludePath, 'utf8');
+  } catch (err) {
+    if (err?.code !== 'ENOENT') throw err;
+  }
+
+  const lines = new Set(existing.split(/\r?\n/).map(line => line.trim()));
+  const missing = entries.filter(entry => !lines.has(entry));
+  if (missing.length === 0) return false;
+
+  const prefix = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
+  await writeFile(excludePath, `${existing}${prefix}${missing.join('\n')}\n`, 'utf8');
+  return true;
+}
 
 export function resolveCardWorktreeTarget(repoDir, { cardId, agentId, driver }) {
   const [c, a] = [String(cardId).slice(0, 8), String(agentId).slice(0, 8)];

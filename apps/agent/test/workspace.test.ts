@@ -194,4 +194,92 @@ describe('Workspace & On-Demand Worktree', () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('installs native slate-card skills in shared and worktree repos while keeping git status clean and preserving user guide files', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-ws-skill-'));
+    const [repoDir, plainDir, localDir, sandboxDir] = ['git', 'plain', 'local', 'sandbox'].map(n =>
+      path.join(tmp, n),
+    ) as [string, string, string, string];
+    mkdirSync(repoDir);
+    mkdirSync(plainDir);
+    const git = (...a: string[]) => execGit(a, { stdio: 'ignore' });
+    git('init', repoDir);
+    git('-C', repoDir, 'config', 'user.email', 't@e.com');
+    git('-C', repoDir, 'config', 'user.name', 'T');
+    writeFileSync(path.join(repoDir, 'AGENTS.md'), '# Existing User Agents Guide\n');
+    writeFileSync(path.join(repoDir, 'CLAUDE.md'), '# Existing User Claude Guide\n');
+    git('-C', repoDir, 'add', 'AGENTS.md', 'CLAUDE.md');
+    git('-C', repoDir, 'commit', '-m', 'init');
+
+    const credFile = path.join(tmp, 'cred.json');
+    writeFileSync(credFile, '{}', { mode: 0o600 });
+
+    try {
+      const sharedCodex = await prepareCardWorkspace({
+        project: proj('shared', repoDir),
+        cardId,
+        agentId,
+        driver: 'codex',
+        credentialFile: credFile,
+        runId: 'shared-codex',
+        localDir,
+        sandboxDir,
+      });
+      const sharedClaude = await prepareCardWorkspace({
+        project: proj('shared', repoDir),
+        cardId,
+        agentId,
+        driver: 'claude-code',
+        credentialFile: credFile,
+        runId: 'shared-claude',
+        localDir,
+        sandboxDir,
+      });
+
+      expect(sharedCodex.skillPath).toBe(path.join(repoDir, '.agents/skills/slate-card/SKILL.md'));
+      expect(sharedClaude.skillPath).toBe(path.join(repoDir, '.claude/skills/slate-card/SKILL.md'));
+      expect(existsSync(sharedCodex.skillPath)).toBe(true);
+      expect(existsSync(sharedClaude.skillPath)).toBe(true);
+      // Must never overwrite existing user AGENTS.md / CLAUDE.md
+      expect(readFileSync(path.join(repoDir, 'AGENTS.md'), 'utf8')).toBe('# Existing User Agents Guide\n');
+      expect(readFileSync(path.join(repoDir, 'CLAUDE.md'), 'utf8')).toBe('# Existing User Claude Guide\n');
+
+      // Git status stays completely clean and info/exclude entries are idempotent
+      expect(String(execGit(['-C', repoDir, 'status', '--porcelain'], { encoding: 'utf8' })).trim()).toBe('');
+      const excludeText = readFileSync(path.join(repoDir, '.git/info/exclude'), 'utf8');
+      expect(excludeText.match(/\.agents\/skills\/slate-card\//g)?.length).toBe(1);
+      expect(excludeText.match(/\.claude\/skills\/slate-card\//g)?.length).toBe(1);
+
+      // Worktree mode also installs native skill cleanly without dirtying worktree git status
+      const wtRes = await prepareCardWorkspace({
+        project: proj('worktree', repoDir),
+        cardId,
+        agentId,
+        driver: 'codex',
+        credentialFile: credFile,
+        runId: 'wt-codex',
+        localDir,
+        sandboxDir,
+      });
+      expect(wtRes.skillPath).toBe(path.join(wtRes.workDir, '.agents/skills/slate-card/SKILL.md'));
+      expect(existsSync(wtRes.skillPath)).toBe(true);
+      expect(String(execGit(['-C', wtRes.workDir, 'status', '--porcelain'], { encoding: 'utf8' })).trim()).toBe('');
+
+      // Non-git shared directory installs skill without failing on git exclude
+      const plainShared = await prepareCardWorkspace({
+        project: proj('shared', plainDir),
+        cardId,
+        agentId,
+        driver: 'antigravity',
+        credentialFile: credFile,
+        runId: 'shared-plain',
+        localDir,
+        sandboxDir,
+      });
+      expect(plainShared.skillPath).toBe(path.join(plainDir, '.agents/skills/slate-card/SKILL.md'));
+      expect(existsSync(plainShared.skillPath)).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
