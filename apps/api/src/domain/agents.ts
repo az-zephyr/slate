@@ -185,6 +185,46 @@ export async function listAgents(pool: Pool, projectId?: string): Promise<AgentI
   }));
 }
 
+export async function pickFallbackProjectDefaultAgent(client: Client, projectId: string): Promise<string | null> {
+  const row = (
+    await client.query<{ id: string }>(
+      `SELECT id
+       FROM agents
+       WHERE enabled = 1 AND (project_id IS NULL OR project_id = $1)
+       ORDER BY
+         (last_heartbeat_at IS NOT NULL AND last_heartbeat_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 seconds')) DESC,
+         (project_id IS NOT NULL) DESC,
+         created_at ASC,
+         id ASC
+       LIMIT 1`,
+      [projectId],
+    )
+  ).rows[0];
+  return row?.id ?? null;
+}
+
+async function fillMissingProjectDefaultAgents(client: Client, projectIds?: readonly string[]) {
+  if (projectIds && projectIds.length === 0) return;
+  const rows = projectIds
+    ? (
+        await client.query<{ id: string }>(
+          `SELECT id FROM projects WHERE default_agent_id IS NULL AND id IN (${projectIds.map((_, i) => `$${i + 1}`).join(', ')})`,
+          [...projectIds],
+        )
+      ).rows
+    : (await client.query<{ id: string }>('SELECT id FROM projects WHERE default_agent_id IS NULL')).rows;
+
+  for (const row of rows) {
+    const fallbackId = await pickFallbackProjectDefaultAgent(client, row.id);
+    if (fallbackId) {
+      await client.query('UPDATE projects SET default_agent_id = $2 WHERE id = $1 AND default_agent_id IS NULL', [
+        row.id,
+        fallbackId,
+      ]);
+    }
+  }
+}
+
 export async function registerAgent(
   pool: Pool,
   input: AgentRegisterInput,
@@ -204,6 +244,7 @@ export async function registerAgent(
        VALUES($1, $2, $3, $4, $5, $6)`,
       [id, input.projectId ?? null, input.name, input.driver, authMode, sha256(token)],
     );
+    await fillMissingProjectDefaultAgents(client, input.projectId ? [input.projectId] : undefined);
     notifyAfterCommit(client, publish, {
       type: 'board_updated',
       projectId: input.projectId ?? undefined,
@@ -252,6 +293,9 @@ export async function updateAgent(
         input.projectId,
       ]);
     }
+    if (input.projectId !== undefined || input.enabled === true) {
+      await fillMissingProjectDefaultAgents(client);
+    }
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_updated' });
   });
   const agents = await listAgents(pool);
@@ -262,8 +306,17 @@ export async function deleteAgent(pool: Pool, agentId: string, publish?: Publish
   await transaction(pool, async client => {
     const res = await client.query('DELETE FROM agents WHERE id = $1', [agentId]);
     if (!res.rowCount) throw new HttpError(404, 'Agent 不存在');
-    await client.query('UPDATE projects SET default_agent_id = NULL WHERE default_agent_id = $1', [agentId]);
+    const clearedProjects = (
+      await client.query<{ id: string }>(
+        'UPDATE projects SET default_agent_id = NULL WHERE default_agent_id = $1 RETURNING id',
+        [agentId],
+      )
+    ).rows;
     await client.query('UPDATE cards SET default_agent_id = NULL WHERE default_agent_id = $1', [agentId]);
+    await fillMissingProjectDefaultAgents(
+      client,
+      clearedProjects.map(p => p.id),
+    );
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_deleted' });
   });
   return { ok: true as const };

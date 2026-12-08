@@ -14,7 +14,7 @@ export interface BoardStatusBarProps {
   createCardOpen: boolean;
   draftRun: ProjectAssistantRun | null;
   onUpdateRootPath: (rootPath: string) => Promise<void>;
-  onUpdateDefaultAgent: (agentId: string | null) => Promise<void>;
+  onUpdateDefaultAgent: (agentId: string) => Promise<void>;
   onOpenAgents: () => void;
   onOpenCard: (cardId: string) => void;
   onOpenCreateCard: () => void;

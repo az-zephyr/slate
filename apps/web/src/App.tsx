@@ -231,17 +231,13 @@ export function App() {
     });
   }
 
-  async function quickUpdateDefaultAgent(agentId: string | null) {
+  async function quickUpdateDefaultAgent(agentId: string) {
     if (!currentProject) return;
     await api(`/projects/${currentProject.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ defaultAgentId: agentId }),
     });
     await loadAll();
-    if (agentId === null) {
-      showToast({ message: '已取消默认 Agent' });
-      return;
-    }
     const picked = agents.find(a => a.id === agentId);
     if (picked) {
       showToast({ message: `默认 Agent 已切换为 ${picked.name}` });

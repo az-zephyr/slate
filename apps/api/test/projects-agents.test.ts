@@ -578,4 +578,94 @@ describe('Projects & Agents API', () => {
     expect(humanScoped.map(a => a.id).sort()).toEqual([globalAgent.agent.id, scopedB.agent.id].sort());
     expect(humanScoped.find(a => a.id === globalAgent.agent.id)!.activeCards.map(c => c.cardId)).toEqual([cardB.id]);
   });
+
+  it('auto-fills project defaultAgentId on registration, creation, rebinding, and deletion', async () => {
+    // 1. Project created before any agent exists starts with null defaultAgentId.
+    const earlyProject = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '先建的项目' } })
+    ).json();
+    expect(earlyProject.defaultAgentId).toBeNull();
+
+    // 2. Registering the first global agent fills projects missing a default agent.
+    const regCodex = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${earlyProject.id}` })).json().defaultAgentId).toBe(
+      regCodex.agent.id,
+    );
+
+    // 3. Register a second global agent and report it online; new projects without explicit default prefer online agent.
+    const regClaude = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude Code', driver: 'claude-code' } })
+    ).json();
+    await app.inject({
+      method: 'POST',
+      url: '/v1/agents/presence',
+      headers: { authorization: `Bearer ${regClaude.token}` },
+      payload: {
+        adapterInstanceId: 'inst-claude',
+        hostLabel: 'MacBook',
+        sseConnected: true,
+        lastEventCursor: '0',
+        loginState: 'logged_in',
+      },
+    });
+    const newProject = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '后建的项目' } })
+    ).json();
+    expect(newProject.defaultAgentId).toBe(regClaude.agent.id);
+
+    // 4. Rebinding a project's default agent to another project auto-fills the vacated project when another agent exists.
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/projects/${earlyProject.id}`,
+      payload: { defaultAgentId: regClaude.agent.id },
+    });
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${regClaude.agent.id}`,
+      payload: { projectId: newProject.id },
+    });
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${newProject.id}` })).json().defaultAgentId).toBe(
+      regClaude.agent.id,
+    );
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${earlyProject.id}` })).json().defaultAgentId).toBe(
+      regCodex.agent.id,
+    );
+
+    // 5. Deleting earlyProject's default (Codex) falls back to null when the only remaining agent is scoped elsewhere,
+    //    then promoting Claude back to global fills earlyProject automatically.
+    await app.inject({ method: 'DELETE', url: `/v1/agents/${regCodex.agent.id}` });
+    expect(
+      (await app.inject({ method: 'GET', url: `/v1/projects/${earlyProject.id}` })).json().defaultAgentId,
+    ).toBeNull();
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/agents/${regClaude.agent.id}`,
+      payload: { projectId: null },
+    });
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${earlyProject.id}` })).json().defaultAgentId).toBe(
+      regClaude.agent.id,
+    );
+
+    // 6. Deleting a default agent falls back to another enabled agent, and deleting the last one falls back to null.
+    const regAgy = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
+    ).json();
+    await app.inject({ method: 'DELETE', url: `/v1/agents/${regClaude.agent.id}` });
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${earlyProject.id}` })).json().defaultAgentId).toBe(
+      regAgy.agent.id,
+    );
+    expect((await app.inject({ method: 'GET', url: `/v1/projects/${newProject.id}` })).json().defaultAgentId).toBe(
+      regAgy.agent.id,
+    );
+
+    await app.inject({ method: 'DELETE', url: `/v1/agents/${regAgy.agent.id}` });
+    expect(
+      (await app.inject({ method: 'GET', url: `/v1/projects/${earlyProject.id}` })).json().defaultAgentId,
+    ).toBeNull();
+    expect(
+      (await app.inject({ method: 'GET', url: `/v1/projects/${newProject.id}` })).json().defaultAgentId,
+    ).toBeNull();
+  });
 });

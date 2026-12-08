@@ -37,6 +37,7 @@ import {
   cancelAgentLogin,
   deleteAgent,
   listAgents,
+  pickFallbackProjectDefaultAgent,
   registerAgent,
   reportLoginProgress,
   reportPresence,
@@ -227,12 +228,13 @@ export function registerRoutes(
         if (!ag) throw new HttpError(400, '默认主 Agent 不存在');
         if (ag.project_id) throw new HttpError(400, '该 Agent 已绑定其他项目');
       }
+      const resolvedDefaultAgentId = data.defaultAgentId ?? (await pickFallbackProjectDefaultAgent(client, id));
       const row = (
         await client.query<Parameters<typeof mapProject>[0]>(
           `INSERT INTO projects(id, name, description, root_path, default_agent_id, parallel_mode)
          VALUES($1, $2, $3, $4, $5, $6)
          RETURNING id, name, description, root_path, default_agent_id, parallel_mode, created_at`,
-          [id, data.name, data.description, data.rootPath, data.defaultAgentId ?? null, data.parallelMode],
+          [id, data.name, data.description, data.rootPath, resolvedDefaultAgentId, data.parallelMode],
         )
       ).rows[0]!;
       notifyAfterCommit(client, streams.publish, { type: 'board_updated', projectId: id, reason: 'project_created' });
