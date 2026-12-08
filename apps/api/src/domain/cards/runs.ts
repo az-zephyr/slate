@@ -148,6 +148,71 @@ export async function upsertCardRunStart(
   return created;
 }
 
+function notifyCardRun(
+  client: Client,
+  publish: PublishNotification | undefined,
+  row: CardAgentRunRow,
+  steps: CardRunStep[] = [],
+): void {
+  const storedSteps = parseSteps(row.steps);
+  notifyAfterCommit(client, publish, {
+    type: 'card_run_step',
+    projectId: row.project_id,
+    cardId: row.card_id,
+    runId: row.id,
+    agentId: row.agent_id,
+    agentName: row.agent_name,
+    driver: row.driver,
+    status: row.status,
+    workDir: row.work_dir,
+    branch: row.branch,
+    summary: row.summary,
+    stepCount: row.step_count,
+    truncated: row.step_count > storedSteps.length,
+    steps,
+    startedAt: iso(row.started_at),
+    finishedAt: row.finished_at ? iso(row.finished_at) : null,
+  });
+}
+
+export async function stopRunningCardRuns(
+  client: Client,
+  options: {
+    cardId: string;
+    agentId: string;
+    summary: string;
+  },
+  publish?: PublishNotification,
+): Promise<number> {
+  const runningRows = (
+    await client.query<{ id: string }>(
+      `SELECT id FROM card_agent_runs
+       WHERE card_id = $1 AND agent_id = $2 AND status = 'running'`,
+      [options.cardId, options.agentId],
+    )
+  ).rows;
+  if (runningRows.length === 0) return 0;
+
+  await client.query(
+    `UPDATE card_agent_runs
+     SET status = 'stopped',
+         summary = COALESCE(summary, $3),
+         finished_at = COALESCE(finished_at, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')),
+         updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+     WHERE card_id = $1 AND agent_id = $2 AND status = 'running'`,
+    [options.cardId, options.agentId, options.summary],
+  );
+
+  for (const { id } of runningRows) {
+    const updated = (await client.query<CardAgentRunRow>('SELECT * FROM card_agent_runs WHERE id = $1', [id])).rows[0];
+    if (updated) {
+      notifyCardRun(client, publish, updated);
+    }
+  }
+
+  return runningRows.length;
+}
+
 export async function finalizeCardRun(
   client: Client,
   options: {
@@ -196,25 +261,7 @@ export async function finalizeCardRun(
 
   const updated = (await client.query<CardAgentRunRow>('SELECT * FROM card_agent_runs WHERE id = $1', [row.id]))
     .rows[0]!;
-  const storedSteps = parseSteps(updated.steps);
-  notifyAfterCommit(client, publish, {
-    type: 'card_run_step',
-    projectId: updated.project_id,
-    cardId: updated.card_id,
-    runId: updated.id,
-    agentId: updated.agent_id,
-    agentName: updated.agent_name,
-    driver: updated.driver,
-    status: updated.status,
-    workDir: updated.work_dir,
-    branch: updated.branch,
-    summary: updated.summary,
-    stepCount: updated.step_count,
-    truncated: updated.step_count > storedSteps.length,
-    steps: [],
-    startedAt: iso(updated.started_at),
-    finishedAt: updated.finished_at ? iso(updated.finished_at) : null,
-  });
+  notifyCardRun(client, publish, updated);
 }
 
 export async function appendCardRunSteps(

@@ -19,6 +19,7 @@ import { type Client, type Pool, transaction } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
 import { bindAttachmentsToCard, collectStoragePathsForCard, unlinkStoragePaths } from './attachments.js';
 import { getCardDetail } from './cards/queries.js';
+import { stopRunningCardRuns } from './cards/runs.js';
 import {
   appendEvent,
   assertAgentProjectAccess,
@@ -583,6 +584,11 @@ export async function changeCardStatus(
                  updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
              WHERE card_id = $1 AND agent_id = $2`,
             [cardId, running.agent_id],
+          );
+          await stopRunningCardRuns(
+            client,
+            { cardId, agentId: running.agent_id, summary: '卡片已移回待办，已自动停止' },
+            publish,
           );
           await appendEvent(
             client,

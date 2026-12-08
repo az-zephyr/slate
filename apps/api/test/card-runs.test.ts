@@ -179,6 +179,97 @@ describe('Card Agent Runs & Execution Step Stream API', () => {
     expect(r3.finishedAt).toBeTruthy();
   });
 
+  it('closes running card_agent_runs when stopping an agent or moving a card back to todo', async () => {
+    const regA = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const regB = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude', driver: 'claude-code' } })
+    ).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '止停收口测试', rootPath: sandboxDir },
+      })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '离线止停测试卡片', status: 'doing' },
+      })
+    ).json();
+
+    const runA = randomUUID();
+    const runB = randomUUID();
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${regA.token}` },
+      payload: { runId: runA, activityText: 'Agent A 执行中' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${regB.token}` },
+      payload: { runId: runB, activityText: 'Agent B 执行中' },
+    });
+
+    // Stop Agent A (simulating offline/crashed agent that never calls processing/clear)
+    const stopRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/agents/${regA.agent.id}/stop`,
+    });
+    expect(stopRes.statusCode).toBe(201);
+
+    const afterStopRuns = (
+      (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}/runs?limit=10` })).json() as {
+        runs: CardAgentRun[];
+      }
+    ).runs;
+    const byIdAfterStop = new Map(afterStopRuns.map(r => [r.id, r]));
+    expect(byIdAfterStop.get(runA)?.status).toBe('stopped');
+    expect(byIdAfterStop.get(runA)?.summary).toBe('已请求停止');
+    expect(byIdAfterStop.get(runA)?.finishedAt).toBeTruthy();
+    // Agent B's run must remain unaffected
+    expect(byIdAfterStop.get(runB)?.status).toBe('running');
+    expect(byIdAfterStop.get(runB)?.finishedAt).toBeNull();
+
+    // Moving the card back to todo automatically stops remaining running agent B and closes its run
+    const moveRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/status`,
+      payload: { status: 'todo' },
+    });
+    expect(moveRes.statusCode).toBe(200);
+
+    const afterMoveRuns = (
+      (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}/runs?limit=10` })).json() as {
+        runs: CardAgentRun[];
+      }
+    ).runs;
+    const runBAfterMove = afterMoveRuns.find(r => r.id === runB);
+    expect(runBAfterMove?.status).toBe('stopped');
+    expect(runBAfterMove?.summary).toBe('卡片已移回待办，已自动停止');
+    expect(runBAfterMove?.finishedAt).toBeTruthy();
+
+    // Subsequent processing/clear from an online agent remains idempotent and updates summary
+    const lateClear = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing/clear`,
+      headers: { authorization: `Bearer ${regA.token}` },
+      payload: { runId: runA, outcome: 'stopped', summary: '已停止本轮执行' },
+    });
+    expect(lateClear.statusCode).toBe(200);
+    const finalRuns = (
+      (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}/runs?limit=10` })).json() as {
+        runs: CardAgentRun[];
+      }
+    ).runs;
+    expect(finalRuns.find(r => r.id === runA)?.summary).toBe('已停止本轮执行');
+  });
+
   it('publishes card_run_step SSE events to human streams only and filters by projectId', () => {
     const streams = new BoardEventStreams();
     const humanFrames: string[] = [];
