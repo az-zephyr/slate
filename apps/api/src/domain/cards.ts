@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type CardColor,
   type CardCreateInput,
   type CardDetail,
   type CardOutput,
@@ -7,6 +8,7 @@ import {
   type CardUpdateInput,
   type ChecklistItem,
   type ChecklistOp,
+  cardColorLabels,
   checklistSchema,
   type DriverType,
   type Priority,
@@ -75,10 +77,11 @@ export async function createCard(
       )
     ).rows[0]!;
 
+    const cardColor = input.color ?? null;
     const completedAt = input.status === 'done' ? new Date() : null;
     await client.query(
-      `INSERT INTO cards(id, project_id, parent_id, default_agent_id, title, body, status, priority, tags, checklist, outputs, position, created_by_kind, created_by_id, created_by_name, completed_at)
-       VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '[]', $11, $12, $13, $14, $15)`,
+      `INSERT INTO cards(id, project_id, parent_id, default_agent_id, title, body, status, priority, color, tags, checklist, outputs, position, created_by_kind, created_by_id, created_by_name, completed_at)
+       VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, '[]', $12, $13, $14, $15, $16)`,
       [
         cardId,
         input.projectId,
@@ -88,6 +91,7 @@ export async function createCard(
         input.body,
         input.status,
         input.priority,
+        cardColor,
         JSON.stringify([...new Set(input.tags)]),
         JSON.stringify(input.checklist),
         posRow.next_pos,
@@ -131,6 +135,7 @@ export async function createCard(
       {
         title: input.title,
         status: input.status,
+        color: cardColor,
         defaultAgentId: cardDefaultAgentId,
         mentions: mentionAgents.map(a => a.id),
         mentionNames: mentionAgents.map(a => a.name),
@@ -150,6 +155,7 @@ function summarizeChanges(
     title: string;
     body: string;
     priority: Priority;
+    color: CardColor | null;
     tags: string[];
     checklist: ChecklistItem[];
     parentId: string | null;
@@ -159,6 +165,7 @@ function summarizeChanges(
     title: string;
     body: string;
     priority: Priority;
+    color: CardColor | null;
     tags: string[];
     checklist: ChecklistItem[];
     parentId: string | null;
@@ -176,6 +183,9 @@ function summarizeChanges(
   if (changedFields.includes('priority')) {
     const pLabels: Record<Priority, string> = { high: '高优先', medium: '中优先', low: '低优先' };
     parts.push(`将优先级调整为「${pLabels[after.priority]}」`);
+  }
+  if (changedFields.includes('color')) {
+    parts.push(after.color ? `将卡片颜色设为「${cardColorLabels[after.color]}」` : '清除了卡片颜色');
   }
   if (changedFields.includes('tags')) {
     const added = after.tags.filter(t => !before.tags.includes(t));
@@ -306,6 +316,7 @@ export async function updateCard(
       title: current.title,
       body: current.body,
       priority: current.priority,
+      color: current.color ?? null,
       tags: JSON.parse(current.tags) as string[],
       checklist: JSON.parse(current.checklist) as ChecklistItem[],
       parentId: current.parent_id,
@@ -329,6 +340,7 @@ export async function updateCard(
     const nextTitle = input.title ?? beforeSnapshot.title;
     const nextBody = input.body ?? beforeSnapshot.body;
     const nextPriority = input.priority ?? beforeSnapshot.priority;
+    const nextColor = input.color !== undefined ? input.color : beforeSnapshot.color;
     const nextTags = input.tags !== undefined ? [...new Set(input.tags)] : beforeSnapshot.tags;
     const nextChecklist =
       input.checklistOps !== undefined
@@ -355,6 +367,7 @@ export async function updateCard(
       title: nextTitle,
       body: nextBody,
       priority: nextPriority,
+      color: nextColor,
       tags: nextTags,
       checklist: nextChecklist,
       parentId: nextParentId,
@@ -365,6 +378,7 @@ export async function updateCard(
     if (afterSnapshot.title !== beforeSnapshot.title) changedFields.push('title');
     if (afterSnapshot.body !== beforeSnapshot.body) changedFields.push('body');
     if (afterSnapshot.priority !== beforeSnapshot.priority) changedFields.push('priority');
+    if (afterSnapshot.color !== beforeSnapshot.color) changedFields.push('color');
     if (JSON.stringify(afterSnapshot.tags) !== JSON.stringify(beforeSnapshot.tags)) changedFields.push('tags');
     if (JSON.stringify(afterSnapshot.checklist) !== JSON.stringify(beforeSnapshot.checklist))
       changedFields.push('checklist');
@@ -379,14 +393,15 @@ export async function updateCard(
     const nextVersion = changedFields.length > 0 ? current.version + 1 : current.version;
     await client.query(
       `UPDATE cards SET
-         title = $2, body = $3, priority = $4, tags = $5, checklist = $6, parent_id = $7, default_agent_id = $8, position = $9,
-         version = $10, updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+         title = $2, body = $3, priority = $4, color = $5, tags = $6, checklist = $7, parent_id = $8, default_agent_id = $9, position = $10,
+         version = $11, updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
        WHERE id = $1`,
       [
         cardId,
         nextTitle,
         nextBody,
         nextPriority,
+        nextColor,
         JSON.stringify(nextTags),
         JSON.stringify(nextChecklist),
         nextParentId,

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  CardColor,
   CardDecision,
   CardEvent,
   CardEventType,
@@ -30,6 +31,7 @@ export interface CardRow {
   body: string;
   status: CardStatus;
   priority: Priority;
+  color: CardColor | null;
   tags: string;
   checklist: string;
   outputs: string;
@@ -369,6 +371,7 @@ export function toSummary(row: CardRow, participants: CardParticipant[], counts?
     bodyPreview: bodyPreview(row.body),
     status: row.status,
     priority: row.priority,
+    color: row.color ?? null,
     tags,
     checklistTotal: checklist.length,
     checklistDone: checklist.filter(i => i.done).length,

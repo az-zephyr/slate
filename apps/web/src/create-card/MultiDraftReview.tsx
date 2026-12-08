@@ -1,6 +1,7 @@
 import type { AgentInfo, CardAttachment, CardSummary } from '@slate/contracts';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { AttachmentPicker, type AttachmentPickerHandle } from '../AttachmentPicker';
+import { CardColorPicker } from '../CardColorPicker';
 import { Select } from '../Select';
 import { type EditableDraft, formatAgentChipLabel, parseTagsText } from './shared';
 
@@ -87,6 +88,13 @@ export function MultiDraftReview({
                     </span>
                   ))}
                 </div>
+                <CardColorPicker
+                  compact
+                  value={d.color}
+                  onChange={color => onUpdateDraft(idx, { color })}
+                  disabled={submitting}
+                  aria-label={`第 ${idx + 1} 张草稿颜色`}
+                />
                 {agents.length > 0 && (
                   <Select
                     aria-label="卡片默认 Agent"

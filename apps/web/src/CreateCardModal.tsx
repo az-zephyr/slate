@@ -242,6 +242,7 @@ export function CreateCardModal({
             body: draft.body.trim(),
             status: draft.status,
             priority: draft.priority,
+            color: draft.color,
             tags: parseTagsText(draft.tagsText),
             checklist: draft.checklist
               .map(item => item.text.trim())

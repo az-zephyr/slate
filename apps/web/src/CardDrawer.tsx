@@ -13,6 +13,7 @@ import { Archive, History, MessageSquare, Play, Trash2, X } from 'lucide-react';
 import { type ClipboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api';
 import { extractClipboardFiles } from './attachments-utils';
+import { CardColorPopover } from './CardColorPicker';
 import { ConfirmDialog } from './ConfirmDialog';
 import { type CardAttachmentsHandle, CardAttachmentsSection } from './card-drawer/CardAttachmentsSection';
 import { CardAuditModal } from './card-drawer/CardAuditModal';
@@ -401,7 +402,7 @@ export function CardDrawer({
         onClick={e => e.stopPropagation()}
         onPaste={handleDrawerPaste}
       >
-        <header className="drawer-header">
+        <header className={`drawer-header ${card?.color ? `has-color color-${card.color}` : ''}`}>
           <div className="drawer-header-meta">
             {card && (
               <>
@@ -471,6 +472,12 @@ export function CardDrawer({
                 >
                   <MessageSquare size={14} /> {comments.length > 0 ? comments.length : '评论'}
                 </button>
+                <CardColorPopover
+                  key={`color-${card.id}`}
+                  value={card.color}
+                  disabled={pending}
+                  onChange={color => void patchCard({ color })}
+                />
                 <button
                   type="button"
                   className={`icon-btn has-tooltip ${auditOpen ? 'active' : ''}`}

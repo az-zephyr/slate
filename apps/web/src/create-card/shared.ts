@@ -2,6 +2,7 @@ import {
   type AgentInfo,
   type AssistantCardDraft,
   type CardAttachment,
+  type CardColor,
   type CardStatus,
   driverLabels,
   type Priority,
@@ -33,6 +34,7 @@ export interface EditableDraft {
   body: string;
   status: CardStatus;
   priority: Priority;
+  color: CardColor | null;
   tagsText: string;
   checklist: EditableChecklistItem[];
   defaultAgentId: string | null;
@@ -78,6 +80,7 @@ export function toEditableDraft(
     body: draft.body,
     status: 'todo',
     priority: draft.priority,
+    color: null,
     tagsText: draft.tags.join(' '),
     checklist: draft.checklist.map(text => ({ id: createDraftClientId('check'), text })),
     defaultAgentId,

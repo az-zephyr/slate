@@ -20,6 +20,19 @@ export const priorityLabels: Record<Priority, string> = {
   low: '低优先',
 };
 
+export const CARD_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'gray'] as const;
+export const cardColorSchema = z.enum(CARD_COLORS);
+export type CardColor = z.infer<typeof cardColorSchema>;
+export const cardColorLabels: Record<CardColor, string> = {
+  red: '红色',
+  orange: '橙色',
+  yellow: '黄色',
+  green: '绿色',
+  blue: '蓝色',
+  purple: '紫色',
+  gray: '灰色',
+};
+
 export const driverTypeSchema = z.enum(['codex', 'claude-code', 'antigravity']);
 export type DriverType = z.infer<typeof driverTypeSchema>;
 export const driverLabels: Record<DriverType, string> = {
@@ -333,6 +346,7 @@ export const cardCreateSchema = z
     body: longText.default(''),
     status: cardStatusSchema.default('todo'),
     priority: prioritySchema.default('medium'),
+    color: cardColorSchema.nullable().optional(),
     tags: z.array(tagSchema).max(20).default([]),
     checklist: checklistSchema.default([]),
     mentions: z.array(z.string().uuid()).max(10).default([]),
@@ -384,6 +398,7 @@ export const cardUpdateSchema = z
     title: shortText.optional(),
     body: longText.optional(),
     priority: prioritySchema.optional(),
+    color: cardColorSchema.nullable().optional(),
     tags: z.array(tagSchema).max(20).optional(),
     checklist: checklistSchema.optional(),
     checklistOps: z.array(checklistOpSchema).min(1).max(50).optional(),
@@ -545,6 +560,7 @@ export interface CardSummary {
   bodyPreview: string;
   status: CardStatus;
   priority: Priority;
+  color: CardColor | null;
   tags: string[];
   checklistTotal: number;
   checklistDone: number;

@@ -11,6 +11,8 @@ import {
   assistantRunResultSchema,
   assistantRunStreamSchema,
   attachmentCloneSchema,
+  CARD_COLORS,
+  cardColorSchema,
   cardCreateSchema,
   cardDecisionCreateSchema,
   cardDecisionResolveSchema,
@@ -104,6 +106,25 @@ test('cardCreateSchema and cardUpdateSchema reject duplicate checklist IDs and u
     extraField: true,
   });
   assert.equal(updateUnknownKey.success, false);
+});
+
+test('cardColorSchema, cardCreateSchema, and cardUpdateSchema validate preset card colors', () => {
+  for (const color of CARD_COLORS) {
+    assert.equal(cardColorSchema.safeParse(color).success, true);
+    assert.equal(cardCreateSchema.safeParse({ projectId: VALID_UUID_1, title: '带色卡', color }).success, true);
+    assert.equal(cardUpdateSchema.safeParse({ color }).success, true);
+  }
+  assert.equal(cardCreateSchema.safeParse({ projectId: VALID_UUID_1, title: '无色卡', color: null }).success, true);
+  assert.equal(cardUpdateSchema.safeParse({ color: null }).success, true);
+
+  for (const badColor of ['', 'pink', '#ff0000', 'RED']) {
+    assert.equal(cardColorSchema.safeParse(badColor).success, false);
+    assert.equal(
+      cardCreateSchema.safeParse({ projectId: VALID_UUID_1, title: '非法色', color: badColor }).success,
+      false,
+    );
+    assert.equal(cardUpdateSchema.safeParse({ color: badColor }).success, false);
+  }
 });
 
 test('cardDecisionCreateSchema and cardDecisionResolveSchema validate options and resolution input', () => {

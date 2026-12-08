@@ -1043,8 +1043,53 @@ select {
   padding: 2px 0 4px;
 }
 
+/* Card Color Palette Tokens */
+.color-red {
+  --card-accent: #e11d48;
+  --card-tint: #fff1f2;
+  --card-tint-border: rgba(225, 29, 72, 0.22);
+  --card-tint-hover: rgba(225, 29, 72, 0.42);
+}
+.color-orange {
+  --card-accent: #ff6b35;
+  --card-tint: #fff4ee;
+  --card-tint-border: rgba(255, 107, 53, 0.24);
+  --card-tint-hover: rgba(255, 107, 53, 0.44);
+}
+.color-yellow {
+  --card-accent: #eab308;
+  --card-tint: #fefce8;
+  --card-tint-border: rgba(234, 179, 8, 0.28);
+  --card-tint-hover: rgba(202, 138, 4, 0.48);
+}
+.color-green {
+  --card-accent: #10b981;
+  --card-tint: #ecfdf5;
+  --card-tint-border: rgba(16, 185, 129, 0.24);
+  --card-tint-hover: rgba(16, 185, 129, 0.44);
+}
+.color-blue {
+  --card-accent: #2563eb;
+  --card-tint: #eff6ff;
+  --card-tint-border: rgba(37, 99, 235, 0.22);
+  --card-tint-hover: rgba(37, 99, 235, 0.42);
+}
+.color-purple {
+  --card-accent: #8b5cf6;
+  --card-tint: #f5f3ff;
+  --card-tint-border: rgba(139, 92, 246, 0.24);
+  --card-tint-hover: rgba(139, 92, 246, 0.44);
+}
+.color-gray {
+  --card-accent: #64748b;
+  --card-tint: #f4f6f9;
+  --card-tint-border: rgba(100, 116, 139, 0.24);
+  --card-tint-hover: rgba(100, 116, 139, 0.44);
+}
+
 /* Crisp Pure-White Pop Cards */
 .kanban-card {
+  position: relative;
   background: #ffffff;
   border: 1px solid rgba(23, 37, 84, 0.08);
   border-radius: var(--radius);
@@ -1057,13 +1102,21 @@ select {
   animation: cardFadeUp 0.24s var(--ease-out) both;
   transition:
     transform 0.18s var(--ease-out),
+    background-color 0.15s ease,
     border-color 0.15s ease,
     box-shadow 0.18s ease;
+}
+.kanban-card.has-color {
+  background: var(--card-tint);
+  border-color: var(--card-tint-border);
 }
 .kanban-card:hover {
   transform: translateY(-2px);
   border-color: rgba(23, 37, 84, 0.24);
   box-shadow: var(--shadow-hover);
+}
+.kanban-card.has-color:hover:not(.is-running):not(.needs-decision):not(.selected) {
+  border-color: var(--card-tint-hover);
 }
 .kanban-card:focus-visible {
   outline: none;
@@ -1170,6 +1223,10 @@ select {
   background: #f5f1e8;
   border-color: transparent;
   color: var(--ink-secondary);
+}
+.kanban-card.has-color .tag-chip {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(23, 37, 84, 0.08);
 }
 .tag-chip {
   display: inline-flex;
@@ -1719,6 +1776,13 @@ select {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  transition:
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.drawer-header.has-color {
+  background: var(--card-tint);
+  border-bottom-color: var(--card-tint-border);
 }
 
 /* Instant Hover Tooltips */
@@ -4255,6 +4319,116 @@ select {
 .ui-select-trigger.priority-select {
   flex-shrink: 0;
 }
+
+/* Drawer Header Color Popover */
+.color-popover-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.color-trigger-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(23, 37, 84, 0.16);
+  box-shadow: 0 0 0 1.5px #ffffff;
+  flex-shrink: 0;
+}
+.color-popover-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 80;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  box-shadow:
+    0 16px 36px -10px rgba(23, 37, 84, 0.2),
+    0 4px 12px -4px rgba(23, 37, 84, 0.08);
+  animation: fadeIn 0.14s var(--ease-out);
+}
+.color-popover-panel .card-color-picker {
+  flex-wrap: nowrap;
+  padding: 0;
+}
+
+/* Card Color Swatch Picker */
+.card-color-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 0;
+}
+.card-color-picker.compact {
+  gap: 6px;
+}
+.color-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(23, 37, 84, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    transform 0.14s var(--ease-out),
+    box-shadow 0.14s ease,
+    border-color 0.14s ease;
+}
+.card-color-picker.compact .color-swatch {
+  width: 18px;
+  height: 18px;
+}
+.color-swatch.color-yellow {
+  color: var(--ink);
+}
+.color-swatch.none {
+  background: #ffffff;
+  border-color: var(--border-strong);
+  position: relative;
+}
+.color-swatch-slash {
+  width: 14px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: var(--ink-muted);
+  transform: rotate(-45deg);
+}
+.card-color-picker.compact .color-swatch-slash {
+  width: 10px;
+}
+.color-swatch:hover:not(:disabled) {
+  transform: scale(1.1);
+}
+.color-swatch:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.color-swatch:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.color-swatch.selected {
+  border-color: transparent;
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--card-accent, var(--accent));
+}
+.color-swatch.none.selected {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 3.5px var(--accent);
+}
+.color-swatch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
 .ui-select-trigger.agent-select {
   max-width: 176px;
   min-width: 0;
@@ -6583,6 +6757,7 @@ select {
   .mention-popover,
   .dropdown-panel,
   .filter-popover-panel,
+  .color-popover-panel,
   .status-popover-panel,
   .ui-select-menu,
   .pulse-dot::after,

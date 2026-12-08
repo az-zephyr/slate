@@ -698,5 +698,100 @@ describe('Cards CRUD, Validation & Queries API', () => {
     expect(slimDetail.events.map((e: { id: string }) => e.id)).toEqual(
       fullDetail.events.slice(-2).map((e: { id: string }) => e.id),
     );
+
+    const zeroEventsDetail = (
+      await app.inject({ method: 'GET', url: `/v1/cards/${card.id}?includeRevisions=false&eventLimit=0` })
+    ).json();
+    expect(zeroEventsDetail.events).toEqual([]);
+    expect(zeroEventsDetail.eventsTruncated).toBe(true);
+    expect(zeroEventsDetail.totalEventCount).toBe(fullDetail.events.length);
+  });
+
+  it('supports creating, updating, clearing, and auditing preset card colors', async () => {
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '颜色测试项目', rootPath: sandboxDir },
+      })
+    ).json();
+
+    const defaultCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '默认无色卡' },
+      })
+    ).json();
+    expect(defaultCard.color).toBeNull();
+
+    const coloredCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '蓝卡', color: 'blue' },
+      })
+    ).json();
+    expect(coloredCard.color).toBe('blue');
+
+    const badCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/cards',
+      payload: { projectId: project.id, title: '非法颜色卡', color: '#2563eb' },
+    });
+    expect(badCreate.statusCode).toBe(400);
+
+    const listed = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
+    expect(new Map(listed.map((c: { id: string; color: string | null }) => [c.id, c.color]))).toEqual(
+      new Map([
+        [defaultCard.id, null],
+        [coloredCard.id, 'blue'],
+      ]),
+    );
+
+    // Updating to same color is a no-op (version stays 1)
+    const noopRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${coloredCard.id}`,
+      payload: { color: 'blue' },
+    });
+    expect(noopRes.statusCode).toBe(200);
+    expect(noopRes.json().version).toBe(1);
+
+    // Change color blue -> orange and record revision snapshot
+    const updatedRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${coloredCard.id}`,
+      payload: { color: 'orange' },
+    });
+    expect(updatedRes.statusCode).toBe(200);
+    const updated = updatedRes.json();
+    expect(updated.color).toBe('orange');
+    expect(updated.version).toBe(2);
+    expect(updated.revisions[0].summary).toContain('橙色');
+    expect(updated.revisions[0].beforeSnapshot.color).toBe('blue');
+    expect(updated.revisions[0].afterSnapshot.color).toBe('orange');
+
+    // Clear color orange -> null
+    const clearedRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${coloredCard.id}`,
+      payload: { color: null },
+    });
+    expect(clearedRes.statusCode).toBe(200);
+    const cleared = clearedRes.json();
+    expect(cleared.color).toBeNull();
+    expect(cleared.version).toBe(3);
+    expect(cleared.revisions[0].summary).toContain('清除');
+    expect(cleared.revisions[0].beforeSnapshot.color).toBe('orange');
+    expect(cleared.revisions[0].afterSnapshot.color).toBeNull();
+
+    // Reject invalid color on PATCH
+    const badPatch = await app.inject({
+      method: 'PATCH',
+      url: `/v1/cards/${coloredCard.id}`,
+      payload: { color: 'cyan' },
+    });
+    expect(badPatch.statusCode).toBe(400);
   });
 });

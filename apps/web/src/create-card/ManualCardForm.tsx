@@ -1,7 +1,8 @@
-import type { AgentInfo, CardAttachment, CardStatus, Priority, Project } from '@slate/contracts';
+import type { AgentInfo, CardAttachment, CardColor, CardStatus, Priority, Project } from '@slate/contracts';
 import { type Dispatch, type FormEvent, type RefObject, type SetStateAction, useState } from 'react';
 import { AttachmentPicker, type AttachmentPickerHandle } from '../AttachmentPicker';
 import { api } from '../api';
+import { CardColorPicker } from '../CardColorPicker';
 import { Select } from '../Select';
 import { COLUMNS, formatAgentChipLabel, PRIORITY_OPTIONS, parseTagsText } from './shared';
 
@@ -37,6 +38,7 @@ export function ManualCardForm({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [priority, setPriority] = useState<Priority>('medium');
+  const [color, setColor] = useState<CardColor | null>(null);
   const [status, setStatus] = useState<CardStatus>(initialStatus);
   const [tagsText, setTagsText] = useState('');
   const [defaultAgentId, setDefaultAgentId] = useState<string | null>(null);
@@ -58,6 +60,7 @@ export function ManualCardForm({
           title: title.trim(),
           body: body.trim(),
           priority,
+          color,
           status,
           tags: parseTagsText(tagsText),
           attachmentIds: attachments.map(a => a.id),
@@ -65,6 +68,7 @@ export function ManualCardForm({
       });
       setTitle('');
       setBody('');
+      setColor(null);
       setTagsText('');
       onAttachmentsChange([]);
       await onCreated([{ id: created.id, defaultAgentId: resolvedDefaultAgentId }]);
@@ -112,6 +116,10 @@ export function ManualCardForm({
           <span>优先级</span>
           <Select aria-label="优先级" value={priority} onChange={setPriority} options={PRIORITY_OPTIONS} />
         </div>
+      </div>
+      <div className="field">
+        <span>卡片颜色</span>
+        <CardColorPicker value={color} onChange={setColor} disabled={submitting} />
       </div>
       <label className="field">
         <span>标签</span>

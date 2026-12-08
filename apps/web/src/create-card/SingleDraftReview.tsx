@@ -2,6 +2,7 @@ import type { AgentInfo, CardAttachment, CardSummary } from '@slate/contracts';
 import { AlertTriangle, CheckSquare, Plus, Trash2 } from 'lucide-react';
 import { type Dispatch, type RefObject, type SetStateAction, useState } from 'react';
 import { AttachmentPicker, type AttachmentPickerHandle } from '../AttachmentPicker';
+import { CardColorPicker } from '../CardColorPicker';
 import { Select } from '../Select';
 import { COLUMNS, createDraftClientId, type EditableDraft, formatAgentChipLabel, PRIORITY_OPTIONS } from './shared';
 
@@ -204,6 +205,11 @@ export function SingleDraftReview({
             options={PRIORITY_OPTIONS}
           />
         </div>
+      </div>
+
+      <div className="field">
+        <span>卡片颜色</span>
+        <CardColorPicker value={draft.color} onChange={color => onUpdateDraft({ color })} disabled={submitting} />
       </div>
 
       <label className="field">

@@ -1,8 +1,10 @@
 import {
+  type CardColor,
   type CardEvent,
   type CardRevision,
   type CardStatus,
   type ChecklistItem,
+  cardColorLabels,
   cardStatusLabels,
   type Priority,
   priorityLabels,
@@ -38,6 +40,7 @@ function formatSnapshotField(snapshot: Record<string, unknown>, field: string): 
   if (field === 'body') return typeof val === 'string' && val.trim() ? val : '（空）';
   if (field === 'title') return String(val ?? '');
   if (field === 'priority') return priorityLabels[val as Priority] ?? String(val ?? '');
+  if (field === 'color') return val ? (cardColorLabels[val as CardColor] ?? String(val)) : '无颜色';
   if (field === 'tags') return Array.isArray(val) && val.length ? val.map(t => `#${t}`).join(' ') : '（无标签）';
   if (field === 'checklist') {
     const list = Array.isArray(val) ? (val as ChecklistItem[]) : [];

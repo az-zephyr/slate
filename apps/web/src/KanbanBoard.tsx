@@ -96,7 +96,7 @@ const KanbanCard = memo(function KanbanCard({
       draggable
       onDragStart={e => onDragStart(e, card.id, card.status)}
       onDragEnd={onDragEnd}
-      className={`kanban-card ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
+      className={`kanban-card ${card.color ? `has-color color-${card.color}` : ''} ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
       onClick={() => onOpen(card.id)}
       onKeyDown={e => {
         if (e.key === 'Enter' || e.key === ' ') {
