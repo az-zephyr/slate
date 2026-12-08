@@ -116,8 +116,23 @@ export const DECISION_SELECT = `
 
 export const iso = (value: string) => new Date(value).toISOString();
 
+function stripMarkdown(input: string): string {
+  return input
+    .replace(/```[^\n]*\n?([\s\S]*?)```/g, ' $1 ')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*>[ \t]?/gm, '')
+    .replace(/^[ \t]*[-*+][ \t]+(?:\[[ xX]\][ \t]+)?/gm, '')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/(^|[^\w*])\*([^*]+)\*(?!\*)/g, '$1$2')
+    .replace(/(^|[^\w_])_([^_]+)_(?!_)/g, '$1$2');
+}
+
 export function bodyPreview(body: string) {
-  const clean = body.replace(/\s+/g, ' ').trim();
+  const clean = stripMarkdown(body).replace(/\s+/g, ' ').trim();
   return clean.length > 140 ? `${clean.slice(0, 140)}…` : clean;
 }
 

@@ -87,6 +87,9 @@ select {
   font: inherit;
   color: inherit;
 }
+textarea {
+  resize: vertical;
+}
 
 /* Clean Warm Scrollbars */
 ::-webkit-scrollbar {
@@ -396,6 +399,8 @@ select {
   color: var(--ink-secondary);
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
   transition:
@@ -743,6 +748,8 @@ select {
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--ink-secondary);
   box-shadow: var(--shadow-sm);
   transition:
@@ -898,13 +905,14 @@ select {
 
 /* =========================================================
    4-Column Breathable Citrus & Cobalt Pop Kanban
-   Open canvas by default; semantic highlight only on drag-over
+   Centered capped-width tracks with subtle warm lane surfaces
    ========================================================= */
 .kanban-board {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(260px, 1fr));
+  grid-template-columns: repeat(4, minmax(260px, 380px));
+  justify-content: safe center;
   gap: 16px;
   padding: 14px 18px 22px;
   overflow: auto;
@@ -913,13 +921,13 @@ select {
 
 .kanban-col {
   border-radius: var(--radius-island);
-  padding: 8px 7px 10px;
+  padding: 10px 10px 12px;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 100%;
-  border: 1.5px dashed transparent;
-  background: transparent;
+  border: 1.5px solid rgba(239, 230, 213, 0.62);
+  background: rgba(239, 230, 213, 0.24);
   transition:
     background 0.16s ease,
     border-color 0.16s ease,
@@ -941,21 +949,25 @@ select {
 
 .kanban-col.col-todo.drag-over {
   background: rgba(239, 246, 255, 0.86);
+  border-style: dashed;
   border-color: #93c5fd;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.09);
 }
 .kanban-col.col-doing.drag-over {
   background: rgba(255, 241, 235, 0.86);
+  border-style: dashed;
   border-color: #fdba74;
   box-shadow: 0 0 0 3px rgba(255, 107, 53, 0.09);
 }
 .kanban-col.col-review.drag-over {
   background: rgba(254, 252, 232, 0.9);
+  border-style: dashed;
   border-color: #fde047;
   box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.1);
 }
 .kanban-col.col-done.drag-over {
   background: rgba(236, 253, 245, 0.86);
+  border-style: dashed;
   border-color: #6ee7b7;
   box-shadow: 0 0 0 3px rgba(6, 214, 160, 0.1);
 }
@@ -1735,11 +1747,12 @@ select {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(23, 37, 84, 0.26);
-  z-index: 50;
+  background: rgba(23, 37, 84, 0.32);
+  backdrop-filter: blur(2px);
+  z-index: 100;
   display: flex;
   justify-content: flex-end;
-  padding: 12px;
+  padding: 0;
   animation: overlayFadeIn 0.16s ease-out both;
 }
 .modal-overlay {
@@ -1752,8 +1765,11 @@ select {
   height: 100%;
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-island);
+  border-radius: var(--radius-island) 0 0 var(--radius-island);
   border: 1px solid var(--border);
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
   box-shadow: var(--shadow-lg);
   max-width: 100%;
   overflow: hidden;
@@ -1783,6 +1799,25 @@ select {
 .drawer-header.has-color {
   background: var(--card-tint);
   border-bottom-color: var(--card-tint-border);
+}
+.archived-card-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.archived-card-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
 }
 
 /* Instant Hover Tooltips */
@@ -3869,6 +3904,7 @@ select {
   bottom: calc(100% + 6px);
   left: 0;
   width: 320px;
+  max-width: 100%;
   max-height: 220px;
   overflow-y: auto;
   background: #ffffff;
@@ -4844,6 +4880,7 @@ select {
 .assistant-stream {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -4969,6 +5006,7 @@ select {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
 }
 .card-ref-pill {
   display: flex;
@@ -4976,6 +5014,8 @@ select {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   text-align: left;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
@@ -4989,6 +5029,12 @@ select {
     border-color 0.14s ease,
     background 0.14s ease;
 }
+.card-ref-pill.has-note {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px 10px;
+}
 .card-ref-pill:hover {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -4998,6 +5044,7 @@ select {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
 }
 .card-ref-title {
   overflow: hidden;
@@ -5008,6 +5055,14 @@ select {
   color: var(--ink-muted);
   font-weight: 500;
   flex-shrink: 0;
+}
+.card-ref-pill.has-note small {
+  flex-shrink: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  padding-left: 13px;
 }
 
 .proposal-box {
@@ -5686,6 +5741,40 @@ select {
 }
 
 @media (max-width: 720px) {
+  .topbar {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .topbar-right {
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+  .topbar-filters {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .search-box,
+  .search-box.compact {
+    flex: 1 1 120px;
+    width: auto;
+    min-width: 0;
+  }
+  .topbar-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+  }
+  .topbar-actions .agent-pill {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topbar-actions .btn.primary.small {
+    white-space: nowrap;
+  }
   .status-counts,
   .status-bar-right .status-bar-sep,
   .topbar-divider,

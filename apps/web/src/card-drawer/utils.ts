@@ -135,7 +135,7 @@ export function getCommentRoutingHint(params: {
   }
 
   return {
-    text: hasEnabledAgent ? '输入 @ 可指定 Agent' : '暂无启用中的 Agent，评论将仅作记录',
+    text: hasEnabledAgent ? '输入 @ 可指派 Agent' : '暂无启用中的 Agent，评论将仅作记录',
     blockedByDisabledMention: false,
   };
 }

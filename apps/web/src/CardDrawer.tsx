@@ -9,7 +9,7 @@ import {
   type Project,
   priorityLabels,
 } from '@slate/contracts';
-import { Archive, History, MessageSquare, Play, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, History, MessageSquare, Play, Trash2, X } from 'lucide-react';
 import { type ClipboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api';
 import { extractClipboardFiles } from './attachments-utils';
@@ -489,13 +489,13 @@ export function CardDrawer({
                 </button>
                 <button
                   type="button"
-                  className="icon-btn has-tooltip"
+                  className={`icon-btn has-tooltip ${card.archivedAt ? 'active' : ''}`}
                   data-tooltip={card.archivedAt ? '取消归档' : '归档卡片'}
                   aria-label={card.archivedAt ? '取消归档' : '归档卡片'}
                   disabled={pending}
                   onClick={() => void toggleArchive()}
                 >
-                  <Archive size={15} />
+                  {card.archivedAt ? <ArchiveRestore size={15} /> : <Archive size={15} />}
                 </button>
                 <button
                   type="button"
@@ -523,6 +523,17 @@ export function CardDrawer({
 
         <div className="issue-scroll">
           {error && <div className="banner danger">{error}</div>}
+          {card?.archivedAt && (
+            <div className="archived-card-banner" role="status">
+              <div className="archived-card-banner-text">
+                <Archive size={14} aria-hidden="true" />
+                <span>此任务已归档</span>
+              </div>
+              <button type="button" className="btn ghost xs" disabled={pending} onClick={() => void toggleArchive()}>
+                <ArchiveRestore size={13} /> 取消归档
+              </button>
+            </div>
+          )}
           {!card ? (
             error && !loading ? (
               <div className="empty-state">

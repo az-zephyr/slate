@@ -93,6 +93,17 @@ export function CardCommentComposer({
     [],
   );
 
+  useEffect(() => {
+    if (mentionQuery === null) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (commentBoxRef.current && !commentBoxRef.current.contains(e.target as Node)) {
+        setMentionQuery(null);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [mentionQuery]);
+
   const enabledProjectAgents = useMemo(() => projectAgents.filter(a => a.enabled), [projectAgents]);
 
   const mentionCandidates = useMemo(
@@ -107,13 +118,11 @@ export function CardCommentComposer({
     jumpTimerRef.current = window.setTimeout(() => textareaRef.current?.focus(), 200);
   }
 
-  function insertMention(agent: AgentInfo) {
+  function assignAgent(agent: AgentInfo) {
     if (!agent.enabled) return;
     setMentions(prev => (prev.includes(agent.id) ? prev : [...prev, agent.id]));
     if (mentionQuery !== null) {
-      setCommentText(prev => prev.replace(/@[^\s@]*$/, `@${agent.name} `));
-    } else if (!commentText.includes(`@${agent.name}`)) {
-      setCommentText(prev => `${prev ? `${prev} ` : ''}@${agent.name} `);
+      setCommentText(prev => prev.replace(/(^|\n)[ \t]*@[^\s@]*$|([ \t]+)@[^\s@]*$/, '$1'));
     }
     setMentionQuery(null);
     setMentionIdx(0);
@@ -234,7 +243,7 @@ export function CardCommentComposer({
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
         const chosen = mentionCandidates[activeMentionIdx] ?? mentionCandidates[0];
-        if (chosen) insertMention(chosen);
+        if (chosen) assignAgent(chosen);
         return;
       }
       if (e.key === 'Escape') {
@@ -331,7 +340,7 @@ export function CardCommentComposer({
                 {unavailable ? '（已暂停）' : ''}
                 <button
                   type="button"
-                  aria-label={`取消提及 ${ag?.name ?? 'Agent'}`}
+                  aria-label={`取消指派 ${ag?.name ?? 'Agent'}`}
                   onClick={() => setMentions(prev => prev.filter(x => x !== id))}
                 >
                   <X size={11} aria-hidden="true" />
@@ -344,16 +353,16 @@ export function CardCommentComposer({
 
       <div className="composer-input-wrap">
         {mentionQuery !== null && mentionCandidates.length > 0 && (
-          <div className="mention-popover" role="listbox" aria-label="选择要 @ 的 Agent">
+          <div className="mention-popover" role="listbox" aria-label="选择要指派的 Agent">
             {mentionCandidates.map((a, idx) => (
               <button
                 key={a.id}
                 type="button"
+                role="option"
+                aria-selected={idx === activeMentionIdx}
                 className={`mention-option ${idx === activeMentionIdx ? 'active' : ''}`}
-                onMouseDown={e => {
-                  e.preventDefault();
-                  insertMention(a);
-                }}
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => assignAgent(a)}
               >
                 <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
                 <DriverGlyph variant={a.driver} size={13} />
@@ -446,15 +455,19 @@ export function CardCommentComposer({
         <div className="composer-hint">
           <button
             type="button"
-            className="btn ghost xs has-tooltip"
-            data-tooltip={enabledProjectAgents.length > 0 ? '插入 @Agent 唤起执行' : '暂无可唤起的启用中 Agent'}
+            className={`btn ghost xs has-tooltip ${mentionQuery !== null ? 'active' : ''}`}
+            data-tooltip={
+              enabledProjectAgents.length > 0 ? '指派 Agent 处理此评论（也可输入 @ 呼出）' : '暂无可指派的启用中 Agent'
+            }
+            aria-expanded={mentionQuery !== null}
             disabled={pending || enabledProjectAgents.length === 0}
             onClick={() => {
-              setMentionQuery('');
+              setMentionQuery(prev => (prev === null ? '' : null));
+              setMentionIdx(0);
               textareaRef.current?.focus();
             }}
           >
-            <AtSign size={12} /> 提及 Agent
+            <AtSign size={12} /> 指派 Agent
           </button>
           <button
             type="button"

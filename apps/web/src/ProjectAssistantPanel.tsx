@@ -490,14 +490,14 @@ export function ProjectAssistantPanel({
                           <button
                             key={ref.cardId}
                             type="button"
-                            className="card-ref-pill"
+                            className={`card-ref-pill ${ref.note ? 'has-note' : ''}`}
                             onClick={() => onOpenCard(ref.cardId)}
                           >
                             <span className="card-ref-left">
                               <span className={`status-dot tiny ${ref.status}`} />
                               <span className="card-ref-title">{ref.title}</span>
                             </span>
-                            <small>{ref.note || cardStatusLabels[ref.status]}</small>
+                            <small className="card-ref-note">{ref.note || cardStatusLabels[ref.status]}</small>
                           </button>
                         ))}
                       </div>
