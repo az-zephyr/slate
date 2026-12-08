@@ -394,7 +394,7 @@ describe('AssistantRunner', () => {
       const queue = [runPayload];
       const drained = deferred<void>();
       let seenWorkDir = '';
-      let seenImagePaths: string[] | undefined;
+      let seenStagedImgPath = '';
       let seenAddDirs: string[] | undefined;
       let stagedExistedDuringRun = false;
 
@@ -405,9 +405,9 @@ describe('AssistantRunner', () => {
         checkAuth: async () => ({ loginState: 'logged_in' }),
         run: async opts => {
           seenWorkDir = opts.workDir;
-          seenImagePaths = opts.imagePaths;
+          seenStagedImgPath = opts.prompt.match(/->\s*(\S+bug-screen\.png)/)?.[1] ?? '';
           seenAddDirs = opts.addDirs;
-          stagedExistedDuringRun = Boolean(opts.imagePaths?.[0] && existsSync(opts.imagePaths[0]));
+          stagedExistedDuringRun = Boolean(seenStagedImgPath && existsSync(seenStagedImgPath));
           return {
             driver: 'claude-code',
             sessionId: 'sess-att',
@@ -440,8 +440,7 @@ describe('AssistantRunner', () => {
       const expectedStagedDir = path.join(sandboxProjectDir, 'attachments', runPayload.run.id);
       expect(seenWorkDir).toBe(repoDir);
       expect(seenAddDirs).toEqual([expectedStagedDir]);
-      expect(seenImagePaths).toHaveLength(1);
-      expect(seenImagePaths?.[0]?.startsWith(expectedStagedDir)).toBe(true);
+      expect(seenStagedImgPath.startsWith(expectedStagedDir)).toBe(true);
       expect(stagedExistedDuringRun).toBe(true);
       // Staged directory is cleaned up after run and repo stays untouched
       expect(existsSync(expectedStagedDir)).toBe(false);

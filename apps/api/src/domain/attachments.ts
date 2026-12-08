@@ -23,7 +23,7 @@ import {
   sanitizeFilename,
   writeBoundedStream,
 } from './attachments/storage.js';
-import { assertAgentProjectAccess } from './cards/shared.js';
+import { appendEvent, assertAgentProjectAccess } from './cards/shared.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
 export {
@@ -180,12 +180,22 @@ export async function uploadAttachment(
         await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
           input.cardId,
         ]);
-        notifyAfterCommit(client, publish, {
-          type: 'board_updated',
-          projectId: input.projectId,
-          cardId: input.cardId,
-          reason: 'attachment_added',
-        });
+        await appendEvent(
+          client,
+          input.projectId,
+          input.cardId,
+          actor,
+          'card_updated',
+          {
+            summary: `上传了附件「${filename}」`,
+            changedFields: ['attachments'],
+            attachmentAction: 'added',
+            attachmentId: id,
+            filename,
+            kind,
+          },
+          publish,
+        );
       }
       return inserted;
     });
@@ -292,6 +302,7 @@ export async function cloneAttachments(
 
 export async function deleteAttachment(
   pool: Pool,
+  actor: RequestActor,
   attachmentId: string,
   uploadsRoot: string,
   publish?: PublishNotification,
@@ -299,8 +310,17 @@ export async function deleteAttachment(
   let storagePath = '';
   await transaction(pool, async client => {
     const row = (
-      await client.query<{ id: string; project_id: string; card_id: string | null; storage_path: string }>(
-        'SELECT id, project_id, card_id, storage_path FROM card_attachments WHERE id = $1',
+      await client.query<{
+        id: string;
+        project_id: string;
+        card_id: string | null;
+        event_id: string | null;
+        output_id: string | null;
+        filename: string;
+        kind: AttachmentKind;
+        storage_path: string;
+      }>(
+        'SELECT id, project_id, card_id, event_id, output_id, filename, kind, storage_path FROM card_attachments WHERE id = $1',
         [attachmentId],
       )
     ).rows[0];
@@ -312,12 +332,31 @@ export async function deleteAttachment(
       await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
         row.card_id,
       ]);
-      notifyAfterCommit(client, publish, {
-        type: 'board_updated',
-        projectId: row.project_id,
-        cardId: row.card_id,
-        reason: 'attachment_deleted',
-      });
+      if (row.event_id === null && row.output_id === null) {
+        await appendEvent(
+          client,
+          row.project_id,
+          row.card_id,
+          actor,
+          'card_updated',
+          {
+            summary: `移除了附件「${row.filename}」`,
+            changedFields: ['attachments'],
+            attachmentAction: 'deleted',
+            attachmentId: row.id,
+            filename: row.filename,
+            kind: row.kind,
+          },
+          publish,
+        );
+      } else {
+        notifyAfterCommit(client, publish, {
+          type: 'board_updated',
+          projectId: row.project_id,
+          cardId: row.card_id,
+          reason: 'attachment_deleted',
+        });
+      }
     }
   });
 

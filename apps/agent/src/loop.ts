@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -27,8 +27,6 @@ export const MAX_ALLOWED_CONCURRENCY = 16;
 export const CARD_FETCH_EVENT_LIMIT = 50;
 const MAX_INITIAL_HISTORY_EVENTS = 30;
 const MAX_INLINE_CHILDREN = 20;
-const VERSION_MUTATION_EVENT_TYPES = new Set(['card_updated', 'status_changed', 'output_added']);
-const STRIPPED_EVENT_DATA_KEYS = new Set(['mentions', 'targetActorIds', 'routingReason']);
 
 export function parseMaxConcurrency(raw: string | number | undefined): number {
   if (raw === undefined || raw === '') return DEFAULT_MAX_CONCURRENCY;
@@ -53,46 +51,22 @@ export function isTargetedToAgent(event: CardEvent, agentId: string): boolean {
   return targets.includes(agentId);
 }
 
-function formatAttachmentLines(attachments: CardAttachment[] | undefined, heading: string): string[] {
-  if (!attachments || attachments.length === 0) return [];
-  return [
-    heading,
-    ...attachments.map(
-      (a, idx) =>
-        `${idx + 1}. [${a.kind === 'image' ? '图片' : '文件'}] ${a.filename}（${a.mimeType}，${a.sizeBytes} bytes）-> ${a.localPath}`,
-    ),
-  ];
+function formatActorLabel(actorKind: 'human' | 'agent', actorName: string): string {
+  if (actorKind === 'human') {
+    const trimmed = actorName.trim();
+    return !trimmed || trimmed === '我' ? '用户' : trimmed;
+  }
+  return actorName;
+}
+
+function formatAttachmentBullet(a: CardAttachment, indent = ''): string {
+  return `${indent}- [${a.kind === 'image' ? '图片' : '文件'}] ${a.filename}（${a.mimeType}，${a.sizeBytes} bytes）-> ${a.localPath}`;
 }
 
 function resolveEventAttachments(card: CardDetail, event: CardEvent): CardAttachment[] {
   const hydrated = card.events.find(e => e.id === event.id)?.attachments;
   if (hydrated && hydrated.length > 0) return hydrated;
   return event.attachments ?? [];
-}
-
-function resolveEventsAttachments(card: CardDetail, events: CardEvent[]): CardAttachment[] {
-  const seen = new Set<string>();
-  const out: CardAttachment[] = [];
-  for (const event of events) {
-    for (const att of resolveEventAttachments(card, event)) {
-      if (seen.has(att.id)) continue;
-      seen.add(att.id);
-      out.push(att);
-    }
-  }
-  return out;
-}
-
-function collectImagePaths(attachments: CardAttachment[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const a of attachments) {
-    if (a.kind !== 'image' || !a.localPath || seen.has(a.localPath)) continue;
-    if (!existsSync(a.localPath)) continue;
-    seen.add(a.localPath);
-    out.push(a.localPath);
-  }
-  return out;
 }
 
 function isExistingDir(dirPath: string | null | undefined): dirPath is string {
@@ -123,112 +97,132 @@ function findExistingParticipantWorktree(
   return { workDir: self.workDir, branch: self.branch };
 }
 
-function compactAttachment(a: CardAttachment) {
-  return {
-    id: a.id,
-    filename: a.filename,
-    kind: a.kind,
-    mimeType: a.mimeType,
-    sizeBytes: a.sizeBytes,
-    localPath: a.localPath,
-  };
-}
+function formatTriggerEventText(card: CardDetail, ev: CardEvent, indent = ''): string {
+  const atts = resolveEventAttachments(card, ev);
+  const attLines = atts.map(a => formatAttachmentBullet(a, indent));
 
-function compactOutput(o: CardOutput) {
-  return {
-    id: o.id,
-    label: o.label,
-    ...(o.path ? { path: o.path } : {}),
-    ...(o.branch ? { branch: o.branch } : {}),
-    ...(o.summary ? { summary: o.summary } : {}),
-    ...(o.url ? { url: o.url } : {}),
-    ...(o.attachment ? { attachment: compactAttachment(o.attachment) } : {}),
-    actorName: o.actorName,
-    createdAt: o.createdAt,
-  };
-}
-
-function compactPendingDecisions(decisions: CardDecision[]) {
-  return decisions
-    .filter(d => d.status === 'pending')
-    .map(d => ({
-      id: d.id,
-      agentName: d.agentName,
-      question: d.question,
-      ...(d.context ? { context: d.context } : {}),
-      options: d.options,
-      createdAt: d.createdAt,
-    }));
-}
-
-function compactChildCard(c: CardSummary) {
-  return {
-    id: c.id,
-    title: c.title,
-    status: c.status,
-    priority: c.priority,
-    tags: c.tags,
-    checklist: `${c.checklistDone}/${c.checklistTotal}`,
-    ...(c.pendingDecisionCount > 0 ? { pendingDecisions: c.pendingDecisionCount } : {}),
-  };
-}
-
-function compactEventData(data: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(data)) {
-    if (STRIPPED_EVENT_DATA_KEYS.has(key)) continue;
-    if (value === undefined) continue;
-    if (key === 'mentionNames' && Array.isArray(value) && value.length === 0) continue;
-    out[key] = value;
+  if (ev.type === 'comment') {
+    const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : '';
+    const head = text || (attLines.length > 0 ? '发送了以下附件：' : '发表了评论');
+    return [head, ...attLines].join('\n');
   }
-  return out;
-}
 
-function compactEvent(ev: CardEvent) {
-  return {
-    id: ev.id,
-    serverSeq: ev.serverSeq,
-    type: ev.type,
-    actorKind: ev.actorKind,
-    actorName: ev.actorName,
-    data: compactEventData(ev.data),
-    ...(ev.attachments && ev.attachments.length > 0 ? { attachments: ev.attachments.map(compactAttachment) } : {}),
-    createdAt: ev.createdAt,
-  };
-}
-
-function analyzeResumeDelta(
-  card: CardDetail,
-  binding: SessionBinding,
-  identity: { agentId?: string; agentName: string },
-) {
-  const lastSeq = BigInt(binding.lastEventSeq);
-  const sinceLastEvents = card.events.filter(e => BigInt(e.serverSeq) > lastSeq);
-  const eventsGap = Boolean(
-    card.eventsTruncated && (card.events.length === 0 || BigInt(card.events[0]!.serverSeq) > lastSeq + 1n),
-  );
-
-  const currentAttachments = card.attachments ?? [];
-  const prevAttachmentIds = binding.lastAttachmentIds ? new Set(binding.lastAttachmentIds) : null;
-  const addedCardAttachments = prevAttachmentIds ? currentAttachments.filter(a => !prevAttachmentIds.has(a.id)) : [];
-  const attachmentsChanged =
-    prevAttachmentIds === null ||
-    currentAttachments.length !== prevAttachmentIds.size ||
-    addedCardAttachments.length > 0;
-
-  let hasExternalCardChange = false;
-  if (binding.lastCardVersion === undefined || eventsGap) {
-    hasExternalCardChange = true;
-  } else if (card.version !== binding.lastCardVersion) {
-    const mutationEvents = sinceLastEvents.filter(e => VERSION_MUTATION_EVENT_TYPES.has(e.type));
-    const isSelf = (ev: CardEvent) =>
-      identity.agentId ? ev.actorId === identity.agentId : ev.actorName === identity.agentName;
-    if (mutationEvents.length === 0 || mutationEvents.some(ev => !isSelf(ev))) {
-      hasExternalCardChange = true;
+  if (ev.type === 'status_changed') {
+    const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
+    const toStatus = typeof ev.data.toStatus === 'string' ? ev.data.toStatus : card.status;
+    if (toStatus === 'doing') {
+      const base = '用户已将此任务移入「进行中」并指派给你开始执行';
+      return note ? `${base}：${note}` : `${base}。`;
     }
+    return `用户将卡片状态调整为 ${toStatus}${note ? `：${note}` : '。'}`;
   }
 
-  return { sinceLastEvents, eventsGap, addedCardAttachments, attachmentsChanged, hasExternalCardChange };
+  if (ev.type === 'card_created') {
+    return '用户新建了任务卡片并指派给你开始执行。';
+  }
+
+  return `${formatActorLabel(ev.actorKind, ev.actorName)} 触发了事件（${ev.type}）。`;
+}
+
+function formatTriggerSection(card: CardDetail, triggerEvents: CardEvent[]): string {
+  if (triggerEvents.length === 1) {
+    return formatTriggerEventText(card, triggerEvents[0]!);
+  }
+  const items = triggerEvents.map((ev, idx) => {
+    const body = formatTriggerEventText(card, ev, '   ');
+    const [firstLine, ...rest] = body.split('\n');
+    return [`${idx + 1}. ${firstLine}`, ...rest.map(l => (l.startsWith('   ') ? l : `   ${l}`))].join('\n');
+  });
+  return [`连续发来 ${triggerEvents.length} 条消息，请一并处理：`, '', ...items].join('\n');
+}
+
+function formatTimelineEvent(ev: CardEvent, cardAttachmentsById: Map<string, CardAttachment>): string {
+  const actor = formatActorLabel(ev.actorKind, ev.actorName);
+
+  if (ev.type === 'comment') {
+    const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : '';
+    const attLines = (ev.attachments ?? []).map(a => formatAttachmentBullet(a, '  '));
+    if (text) {
+      const firstLine = `- ${actor}：${text.replace(/\n+/g, '\n  ')}`;
+      return [firstLine, ...attLines].join('\n');
+    }
+    return [`- ${actor} 发送了附件：`, ...attLines].join('\n');
+  }
+
+  if (ev.type === 'card_updated') {
+    const summary =
+      typeof ev.data.summary === 'string' && ev.data.summary.trim() ? ev.data.summary.trim() : '更新了卡片';
+    if (ev.data.attachmentAction === 'added' && typeof ev.data.attachmentId === 'string') {
+      const att = cardAttachmentsById.get(ev.data.attachmentId);
+      return att ? `- ${actor} ${summary} -> ${att.localPath}` : `- ${actor} ${summary}`;
+    }
+    const fields = Array.isArray(ev.data.changedFields)
+      ? ev.data.changedFields.filter((f): f is string => typeof f === 'string' && f !== 'attachments')
+      : [];
+    const meta: string[] = [];
+    if (fields.length > 0) meta.push(fields.join(', '));
+    if (typeof ev.data.version === 'number') meta.push(`v${ev.data.version}`);
+    return meta.length > 0 ? `- ${actor} ${summary}（${meta.join(' · ')}）` : `- ${actor} ${summary}`;
+  }
+
+  if (ev.type === 'status_changed') {
+    const from = typeof ev.data.fromStatus === 'string' ? ev.data.fromStatus : '';
+    const to = typeof ev.data.toStatus === 'string' ? ev.data.toStatus : '';
+    const note = typeof ev.data.note === 'string' && ev.data.note.trim() ? `：${ev.data.note.trim()}` : '';
+    const transition = from && to ? `将状态从 ${from} 改为 ${to}` : `变更了状态（${to || '未知'}）`;
+    return `- ${actor} ${transition}${note}`;
+  }
+
+  if (ev.type === 'output_added') {
+    const output =
+      ev.data.output && typeof ev.data.output === 'object' ? (ev.data.output as Partial<CardOutput>) : null;
+    const label = output?.label ?? '产出';
+    const summary = output?.summary ? `（${output.summary}）` : '';
+    const target = output?.attachment?.localPath ?? output?.path ?? output?.branch ?? output?.url ?? '';
+    return `- ${actor} 添加了产出「${label}」${summary}${target ? ` -> ${target}` : ''}`;
+  }
+
+  if (ev.type === 'card_created') {
+    return `- ${actor} 创建了卡片`;
+  }
+
+  if (ev.type === 'agent_stop_requested') {
+    const target = typeof ev.data.agentName === 'string' ? ev.data.agentName : 'Agent';
+    return `- ${actor} 请求停止 ${target}`;
+  }
+
+  return `- ${actor}（${ev.type}）`;
+}
+
+function formatOutputBullet(o: CardOutput): string {
+  const target = o.attachment?.localPath ?? o.path ?? o.url ?? '';
+  const extras: string[] = [];
+  if (o.branch) extras.push(`branch=${o.branch}`);
+  if (o.actorName) extras.push(`by ${formatActorLabel(o.actorKind, o.actorName)}`);
+  const meta = extras.length > 0 ? `（${extras.join('，')}）` : '';
+  const summary = o.summary ? ` — ${o.summary}` : '';
+  return `- ${o.label}${meta}${summary}${target ? ` -> ${target}` : ''}`;
+}
+
+function formatDecisionBullet(d: CardDecision): string {
+  const opts = d.options.length > 0 ? `（选项：${d.options.map(o => `${o.id}:${o.label}`).join(' / ')}）` : '';
+  const ctx = d.context ? `\n  背景：${d.context}` : '';
+  return `- [${d.id}] ${d.question}${opts}${ctx}`;
+}
+
+function formatChildBullet(c: CardSummary): string {
+  const extra: string[] = [`${c.checklistDone}/${c.checklistTotal}`];
+  if (c.pendingDecisionCount > 0) extra.push(`待确认 ${c.pendingDecisionCount}`);
+  extra.push(`id=${c.id}`);
+  return `- [${c.status}] ${c.title}（${extra.join('，')}）`;
+}
+
+function formatSiblingBullet(p: CardParticipant): string {
+  const details: string[] = [p.driver, p.state];
+  if (p.workDir) details.push(`目录 ${p.workDir}`);
+  if (p.branch) details.push(`分支 ${p.branch}`);
+  if (p.activityText) details.push(p.activityText);
+  return `- ${p.agentName}（${details.join('，')}）`;
 }
 
 export function buildPrompt(options: {
@@ -245,17 +239,39 @@ export function buildPrompt(options: {
   const { agentName, driver, card, event, coalescedEvents, workspace, binding, project, agentId } = options;
   const triggerEvents = coalescedEvents && coalescedEvents.length > 0 ? coalescedEvents : [event];
   const triggerEventIds = new Set(triggerEvents.map(e => e.id));
+  const existingWorktree = findExistingParticipantWorktree(card.participants, workspace, { agentId, agentName });
+  const cardAttachmentsById = new Map((card.attachments ?? []).map(a => [a.id, a]));
+  const triggerBlock = formatTriggerSection(card, triggerEvents);
+
+  if (binding) {
+    const lastSeq = BigInt(binding.lastEventSeq);
+    const sinceLastEvents = card.events.filter(e => BigInt(e.serverSeq) > lastSeq);
+    const eventsGap = Boolean(
+      card.eventsTruncated && (card.events.length === 0 || BigInt(card.events[0]!.serverSeq) > lastSeq + 1n),
+    );
+    const addedEvents = sinceLastEvents.filter(e => !triggerEventIds.has(e.id));
+
+    const metaLines = [
+      `卡片状态：${card.status} · v${card.version} · cardId=${card.id}（需核对最新内容可运行 \`slate read --events 0\`）`,
+    ];
+    if (existingWorktree) {
+      metaLines.push(
+        `你此前已为本卡创建过独立 Git worktree：${existingWorktree.workDir}（分支：${existingWorktree.branch}），如需继续改代码请直接在该目录中操作。`,
+      );
+    }
+
+    const sections: string[] = [triggerBlock, `---\n${metaLines.join('\n')}`];
+    if (eventsGap) {
+      sections.push(`更早动态已省略，需要时可运行 \`slate events ${binding.lastEventSeq} 50\` 补齐。`);
+    }
+    if (addedEvents.length > 0) {
+      sections.push(`## 期间动态\n${addedEvents.map(ev => formatTimelineEvent(ev, cardAttachmentsById)).join('\n')}`);
+    }
+    return sections.join('\n\n');
+  }
+
   const selfParticipant = findSelfParticipant(card.participants, agentId, agentName);
-  const siblings = card.participants
-    .filter(p => p !== selfParticipant)
-    .map(p => ({
-      name: p.agentName,
-      driver: p.driver,
-      state: p.state,
-      workDir: p.workDir,
-      branch: p.branch,
-      activityText: p.activityText,
-    }));
+  const siblings = card.participants.filter(p => p !== selfParticipant);
 
   const projectRoot =
     workspace.projectRoot !== undefined
@@ -263,112 +279,47 @@ export function buildPrompt(options: {
       : project?.rootPath?.trim()
         ? resolveUserPath(project.rootPath)
         : null;
-  const existingWorktree = findExistingParticipantWorktree(card.participants, workspace, { agentId, agentName });
   const gitAvailable = Boolean(workspace.gitAvailable);
-  const worktreePromptLines: string[] = [];
-  if (projectRoot && path.resolve(workspace.workDir) !== path.resolve(projectRoot)) {
-    worktreePromptLines.push(`项目原目录（只读查阅/参考）：${projectRoot}。`);
-  }
-  if (existingWorktree) {
-    worktreePromptLines.push(
-      `你此前已为本卡创建过独立 Git worktree：${existingWorktree.workDir}（分支：${existingWorktree.branch}），如需继续改代码请直接在该目录中操作。`,
-    );
-  } else if (gitAvailable && !workspace.branch && project?.parallelMode !== 'shared') {
-    worktreePromptLines.push(
-      '如本任务仅需调研、评审、写方案或产出文档，请直接只读查阅项目目录并在专属目录完成；如确实需要修改代码仓库文件并验证测试，可运行 slate worktree 申请独立 Git 分支与隔离目录。',
-    );
-  }
 
-  const resumeDelta = binding ? analyzeResumeDelta(card, binding, { agentId, agentName }) : null;
-  const eventAttachments = resolveEventsAttachments(card, triggerEvents);
-  const eventAttachmentLines = formatAttachmentLines(
-    eventAttachments,
-    `本次触发评论附带以下 ${eventAttachments.length} 个新附件（请务必优先查看这些截图或文件）：`,
-  );
-  const cardAttachmentLines = binding
-    ? formatAttachmentLines(
-        resumeDelta?.addedCardAttachments,
-        `本卡片资料区新增了以下 ${resumeDelta?.addedCardAttachments.length ?? 0} 个附件（请优先阅读或查看对应本机文件）：`,
-      )
-    : formatAttachmentLines(
-        card.attachments,
-        `本卡片附带以下 ${card.attachments?.length ?? 0} 个输入附件（请优先阅读或查看对应本机文件）：`,
-      );
-  const hasStartTransition = triggerEvents.some(e => e.type === 'status_changed');
-  const commonHeader = [
-    `你是 Slate 看板协作者「${agentName}」（驱动：${driver}）。`,
-    `请阅读并遵循协作说明：${workspace.skillPath}，使用 PATH 上的 \`slate\` CLI 直接编辑卡片正文/清单、切换状态、挂载产出和发表评论。`,
-    `你的当前专属工作目录：${workspace.workDir}${workspace.branch ? `（Git 分支：${workspace.branch}）` : ''}。`,
-    ...worktreePromptLines,
-    ...(hasStartTransition ? ['用户已将此任务移入「进行中」并指派给你开始执行，请阅读卡片内容与清单并推进完成。'] : []),
-    ...eventAttachmentLines,
-    ...cardAttachmentLines,
-    ...(siblings.length
-      ? [`同卡并行/历史协作者（你可以只读查看对方目录或分支，不要直接修改对方工作区）：${JSON.stringify(siblings)}`]
-      : []),
+  const cardMetaLines = [
+    `- 标题：${card.title}`,
+    `- 状态：${card.status} | 优先级：${card.priority} | 版本：v${card.version} | ID：${card.id}`,
   ];
+  if (card.tags.length > 0) cardMetaLines.push(`- 标签：${card.tags.map(t => `#${t}`).join(' ')}`);
+  if (card.parentId) cardMetaLines.push(`- 父卡片：${card.parentId}`);
+  if (card.defaultAgentId) cardMetaLines.push(`- 默认负责 Agent：${card.defaultAgentId}`);
 
-  const hydratedEvents = triggerEvents.map(ev => {
-    const atts = resolveEventAttachments(card, ev);
-    return compactEvent(atts.length > 0 ? { ...ev, attachments: atts } : ev);
-  });
-  const triggerLine =
-    hydratedEvents.length > 1
-      ? `用户连续发来了 ${hydratedEvents.length} 条触发事件，已自动合并到本轮一次性处理（按时间顺序，JSON）：${JSON.stringify(hydratedEvents)}`
-      : `本次触发事件${binding ? '' : '（JSON）'}：${JSON.stringify(hydratedEvents[0])}`;
+  const sections: string[] = [triggerBlock, `---\n## 卡片信息\n${cardMetaLines.join('\n')}`];
 
-  const compactChecklist = card.checklist.map(item => ({ id: item.id, text: item.text, done: item.done }));
-  const pendingDecisions = compactPendingDecisions(card.decisions);
+  if (card.body.trim()) {
+    sections.push(`## 任务正文\n${card.body.trim()}`);
+  }
 
-  if (binding && resumeDelta) {
-    const addedEvents = resumeDelta.sinceLastEvents.filter(e => !triggerEventIds.has(e.id)).map(compactEvent);
-    const lines = [
-      ...commonHeader,
-      '这是同一张卡片的继续；如记忆与当前卡片正文/状态不一致，以以下最新卡片数据为准。',
-      triggerLine,
-    ];
+  if (card.checklist.length > 0) {
+    const checklistLines = card.checklist.map(item => `- [${item.done ? 'x' : ' '}] [${item.id}] ${item.text}`);
+    sections.push(`## 任务清单\n${checklistLines.join('\n')}`);
+  }
 
-    if (!resumeDelta.hasExternalCardChange && !resumeDelta.attachmentsChanged) {
-      lines.push(
-        `卡片状态锚点（正文、产出与附件自上次会话以来未发生外部变更；如需核对完整正文/产出/历史请运行 slate read）：${JSON.stringify(
-          {
-            id: card.id,
-            title: card.title,
-            status: card.status,
-            priority: card.priority,
-            version: card.version,
-            checklist: compactChecklist,
-            ...(pendingDecisions.length > 0 ? { decisions: pendingDecisions } : {}),
-          },
-        )}`,
-      );
-    } else {
-      lines.push(
-        `卡片最新内容：${JSON.stringify({
-          id: card.id,
-          title: card.title,
-          status: card.status,
-          priority: card.priority,
-          tags: card.tags,
-          body: card.body,
-          checklist: compactChecklist,
-          outputs: card.outputs.map(compactOutput),
-          attachments: (card.attachments ?? []).map(compactAttachment),
-          ...(pendingDecisions.length > 0 ? { decisions: pendingDecisions } : {}),
-          version: card.version,
-        })}`,
-      );
-    }
+  if (card.attachments && card.attachments.length > 0) {
+    sections.push(`## 卡片附件\n${card.attachments.map(a => formatAttachmentBullet(a)).join('\n')}`);
+  }
 
-    if (resumeDelta.eventsGap) {
-      lines.push(
-        `提示：自上次事件（seq=${binding.lastEventSeq}）以来本卡事件较多，部分较早新增事件已被截断，如需补齐请运行 \`slate events ${binding.lastEventSeq} 50\`。`,
-      );
-    }
-    if (addedEvents.length > 0) {
-      lines.push(`自上次以来的新增活动：${JSON.stringify(addedEvents)}`);
-    }
-    return lines.join('\n');
+  if (card.outputs.length > 0) {
+    sections.push(`## 已有产出\n${card.outputs.map(formatOutputBullet).join('\n')}`);
+  }
+
+  const pendingDecisions = card.decisions.filter(d => d.status === 'pending');
+  if (pendingDecisions.length > 0) {
+    sections.push(`## 待确认决策\n${pendingDecisions.map(formatDecisionBullet).join('\n')}`);
+  }
+
+  if (card.children.length > 0) {
+    const visibleChildren = card.children.slice(0, MAX_INLINE_CHILDREN);
+    const childrenHeading =
+      card.children.length > visibleChildren.length
+        ? `## 子卡片（共 ${card.children.length} 张，仅展示前 ${visibleChildren.length} 张；更多请运行 \`slate list --parent ${card.id}\`）`
+        : '## 子卡片';
+    sections.push(`${childrenHeading}\n${visibleChildren.map(formatChildBullet).join('\n')}`);
   }
 
   const historyEvents = card.events.filter(e => !triggerEventIds.has(e.id));
@@ -378,42 +329,40 @@ export function buildPrompt(options: {
     visibleHistory = historyEvents.slice(-MAX_INITIAL_HISTORY_EVENTS);
     eventsTruncated = true;
   }
+  if (visibleHistory.length > 0 || eventsTruncated) {
+    const totalCount = card.totalEventCount ?? card.events.length;
+    const historyHeading = eventsTruncated
+      ? `## 最近动态（共 ${totalCount} 条，仅展示最近 ${visibleHistory.length} 条；更早历史请运行 \`slate events\`）`
+      : '## 最近动态';
+    const historyBody = visibleHistory.map(ev => formatTimelineEvent(ev, cardAttachmentsById)).join('\n');
+    sections.push(historyBody ? `${historyHeading}\n${historyBody}` : historyHeading);
+  }
 
-  const childrenTotal = card.children.length;
-  const visibleChildren = card.children.slice(0, MAX_INLINE_CHILDREN).map(compactChildCard);
-  const childrenTruncated = childrenTotal > visibleChildren.length;
+  const envLines = [
+    `- 协作者：${agentName}（${driver}）`,
+    `- 协作规范：${workspace.skillPath}（通过 PATH 上的 \`slate\` CLI 读写卡片；审计历史 revisions 默认省略）`,
+    `- 工作目录：${workspace.workDir}${workspace.branch ? `（Git 分支：${workspace.branch}）` : ''}`,
+  ];
+  if (projectRoot && path.resolve(workspace.workDir) !== path.resolve(projectRoot)) {
+    envLines.push(`- 项目原目录（只读查阅/参考）：${projectRoot}`);
+  }
+  if (existingWorktree) {
+    envLines.push(
+      `- 你此前已为本卡创建过独立 Git worktree：${existingWorktree.workDir}（分支：${existingWorktree.branch}），如需继续改代码请直接在该目录中操作。`,
+    );
+  } else if (gitAvailable && !workspace.branch && project?.parallelMode !== 'shared') {
+    envLines.push(
+      '- 非改代码任务请直接只读查阅项目目录并在专属目录完成；如需修改代码仓库并跑测试，可运行 slate worktree 申请独立 Git 分支与隔离目录。',
+    );
+  }
+  if (siblings.length > 0) {
+    envLines.push(
+      `- 同卡协作者（仅只读查看对方目录/分支，勿直接修改对方工作区）：\n${siblings.map(s => `  ${formatSiblingBullet(s)}`).join('\n')}`,
+    );
+  }
+  sections.push(`## 协作环境\n${envLines.join('\n')}`);
 
-  const initialCardSnapshot = {
-    id: card.id,
-    ...(card.parentId ? { parentId: card.parentId } : {}),
-    ...(card.defaultAgentId ? { defaultAgentId: card.defaultAgentId } : {}),
-    title: card.title,
-    status: card.status,
-    priority: card.priority,
-    tags: card.tags,
-    body: card.body,
-    checklist: compactChecklist,
-    ...(card.outputs.length > 0 ? { outputs: card.outputs.map(compactOutput) } : {}),
-    ...(pendingDecisions.length > 0 ? { decisions: pendingDecisions } : {}),
-    ...(visibleChildren.length > 0
-      ? {
-          children: visibleChildren,
-          ...(childrenTruncated ? { childrenTotal, childrenTruncated: true } : {}),
-        }
-      : {}),
-    events: visibleHistory.map(compactEvent),
-    version: card.version,
-    updatedAt: card.updatedAt,
-    revisionsOmitted: true,
-    ...(eventsTruncated ? { eventsTruncated: true, totalEventCount: card.totalEventCount ?? card.events.length } : {}),
-  };
-
-  return [
-    ...commonHeader,
-    '说明：以下卡片快照已省略历史审计 revisions、已结束决策与触发事件重复内容；若需更早事件请用 `slate events` 分页拉取，若子卡已截断请用 `slate list --parent <cardId>` 查看。',
-    `当前完整卡片数据（JSON）：${JSON.stringify(initialCardSnapshot)}`,
-    triggerLine,
-  ].join('\n');
+  return sections.join('\n\n');
 }
 
 interface ActiveCardRun {
@@ -649,7 +598,6 @@ export class AgentLoop {
 
     const latestJob = pendingJobs.at(-1)!;
     const coalescedEvents = pendingJobs.map(j => j.event);
-    const coalescedEventIds = new Set(coalescedEvents.map(e => e.id));
 
     const project: Project = await this.api.project(card.projectId);
     const preparer = this.options.workspacePreparer ?? prepareCardWorkspace;
@@ -781,8 +729,6 @@ export class AgentLoop {
           lastEventId: latestJob.event.id,
           lastEventSeq: latestJob.event.serverSeq,
           workDir: workspace.workDir,
-          lastCardVersion: card.version,
-          lastAttachmentIds: (card.attachments ?? []).map(a => a.id),
           updatedAt: new Date().toISOString(),
         });
 
@@ -799,22 +745,8 @@ export class AgentLoop {
         detail: reportedBranch ? `${reportedBranch} · ${reportedWorkDir}` : reportedWorkDir,
       });
 
-      const eventAttachments = resolveEventsAttachments(card, coalescedEvents);
-
-      const runOnce = (prev?: SessionBinding) => {
-        const prevAttachmentIds = prev?.lastAttachmentIds ? new Set(prev.lastAttachmentIds) : null;
-        const addedCardAttachments = prevAttachmentIds
-          ? (card.attachments ?? []).filter(a => !prevAttachmentIds.has(a.id))
-          : [];
-        const addedEventAttachments = prev
-          ? card.events
-              .filter(e => !coalescedEventIds.has(e.id) && BigInt(e.serverSeq) > BigInt(prev.lastEventSeq))
-              .flatMap(e => e.attachments ?? [])
-          : [];
-        const imagePaths = prev
-          ? collectImagePaths([...addedCardAttachments, ...addedEventAttachments, ...eventAttachments])
-          : collectImagePaths([...(card.attachments ?? []), ...eventAttachments]);
-        return this.driver.run({
+      const runOnce = (prev?: SessionBinding) =>
+        this.driver.run({
           prompt: buildPrompt({
             agentName: this.options.agentName,
             driver: this.driver.type,
@@ -831,13 +763,11 @@ export class AgentLoop {
           signal,
           recordFile: `${this.options.recordsDir}/${this.options.agentId}-${latestJob.event.id}.json`,
           sessionId: prev?.sessionId,
-          ...(imagePaths.length > 0 ? { imagePaths } : {}),
           skipPermissions: true,
           onSessionStarted,
           onActivity: text => pushActivity(text),
           onStep: step => pushStep(step),
         });
-      };
 
       let result = await runOnce(reusableBinding);
       if (reusableBinding && result.resumeUnavailable && !signal.aborted) {

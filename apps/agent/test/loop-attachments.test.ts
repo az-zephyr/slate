@@ -4,7 +4,6 @@ import path from 'node:path';
 import type { CardAttachment, ClaimedAssistantRunPayload } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
 import { AssistantRunner } from '../src/assistant.js';
-import { codexArgs } from '../src/drivers/codex.js';
 import { AgentLoop } from '../src/loop.js';
 import {
   makeCommentEvent,
@@ -34,30 +33,7 @@ function makeAttachmentFixture(
 }
 
 describe('AgentLoop & AssistantRunner Attachments', () => {
-  it('places codex -i image flags before --cd on fresh runs and before sessionId on resumed runs', () => {
-    const freshArgs = codexArgs('/tmp/work', undefined, {
-      skipPermissions: true,
-      imagePaths: ['/tmp/a.png', '/tmp/a.png', '/tmp/b.webp'],
-    });
-    expect(freshArgs.indexOf('-i')).toBeGreaterThan(0);
-    expect(freshArgs.indexOf('-i')).toBeLessThan(freshArgs.indexOf('--cd'));
-    expect(freshArgs.filter(a => a === '-i')).toHaveLength(2);
-    expect(freshArgs).toContain('/tmp/a.png');
-    expect(freshArgs).toContain('/tmp/b.webp');
-
-    const resumeArgs = codexArgs('/tmp/work', 'sess-img', {
-      skipPermissions: true,
-      imagePaths: ['/tmp/a.png'],
-    });
-    const resumeIdx = resumeArgs.indexOf('resume');
-    const imgIdx = resumeArgs.indexOf('-i');
-    const sessIdx = resumeArgs.indexOf('sess-img');
-    expect(resumeIdx).toBeGreaterThan(0);
-    expect(imgIdx).toBeGreaterThan(resumeIdx);
-    expect(sessIdx).toBeGreaterThan(imgIdx);
-  });
-
-  it('injects card attachments on fresh runs and only new comment attachments on resumed runs', async () => {
+  it('injects card attachment paths on fresh runs and only new comment attachment paths on resumed runs', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-agent-attach-test-'));
     try {
       const imgFile = path.join(tmp, 'mockup.png');
@@ -84,9 +60,9 @@ describe('AgentLoop & AssistantRunner Attachments', () => {
         }),
       ];
 
-      const cardRuns: Array<{ prompt: string; imagePaths?: string[] }> = [];
+      const cardRuns: Array<{ prompt: string }> = [];
       const cardDriver = makeTestDriver(async opts => {
-        cardRuns.push({ prompt: opts.prompt, imagePaths: opts.imagePaths });
+        cardRuns.push({ prompt: opts.prompt });
         await opts.onSessionStarted('sess-att-1');
         return makeSuccessResult('codex', 'sess-att-1');
       });
@@ -132,12 +108,11 @@ describe('AgentLoop & AssistantRunner Attachments', () => {
       await loop.stop();
 
       expect(cardRuns).toHaveLength(1);
-      expect(cardRuns[0]?.imagePaths).toEqual([imgFile]);
       expect(cardRuns[0]?.prompt).toContain('mockup.png');
       expect(cardRuns[0]?.prompt).toContain(imgFile);
       expect(cardRuns[0]?.prompt).toContain(logFile);
 
-      // Resumed session receiving a bug screenshot comment passes ONLY the new comment's imagePath
+      // Resumed session receiving a bug screenshot comment includes ONLY the new comment's attachment path
       const bugImgFile = path.join(tmp, 'bug-review.png');
       writeFileSync(bugImgFile, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x01]));
       const bugEv = makeCommentEvent({
@@ -183,9 +158,10 @@ describe('AgentLoop & AssistantRunner Attachments', () => {
       await resumedLoop.stop();
 
       expect(cardRuns).toHaveLength(2);
-      expect(cardRuns[1]?.imagePaths).toEqual([bugImgFile]);
-      expect(cardRuns[1]?.prompt).toContain('本次触发评论附带以下 1 个新附件');
+      expect(cardRuns[1]?.prompt).toContain('@Codex 验收发现这里有 Bug，见截图');
+      expect(cardRuns[1]?.prompt).toContain('bug-review.png');
       expect(cardRuns[1]?.prompt).toContain(bugImgFile);
+      expect(cardRuns[1]?.prompt).not.toContain(imgFile);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -223,10 +199,10 @@ describe('AgentLoop & AssistantRunner Attachments', () => {
 
       let stagedImgPath = '';
       let stagedExistedDuringRun = false;
-      const assistantRuns: Array<{ prompt: string; imagePaths?: string[] }> = [];
+      const assistantRuns: Array<{ prompt: string }> = [];
       const assistantDriver = makeTestDriver(async opts => {
-        assistantRuns.push({ prompt: opts.prompt, imagePaths: opts.imagePaths });
-        stagedImgPath = opts.imagePaths?.[0] ?? '';
+        assistantRuns.push({ prompt: opts.prompt });
+        stagedImgPath = opts.prompt.match(/->\s*(\S+mockup\.png)/)?.[1] ?? '';
         stagedExistedDuringRun = Boolean(stagedImgPath && existsSync(stagedImgPath));
         return makeSuccessResult(
           'codex',

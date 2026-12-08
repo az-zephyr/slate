@@ -385,7 +385,7 @@ export function registerRoutes(
 
   app.delete('/v1/attachments/:id', async request => {
     requireHuman(request, '删除附件');
-    return deleteAttachment(pool, idParam(request), options.uploadsRoot, streams.publish);
+    return deleteAttachment(pool, request.actor, idParam(request), options.uploadsRoot, streams.publish);
   });
 
   // ---- Cards ----

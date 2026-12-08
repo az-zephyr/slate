@@ -253,10 +253,40 @@ describe('Card & Comment Attachments API', () => {
     const listedCard = listRes.find((c: { id: string }) => c.id === card.id);
     expect(listedCard.attachmentCount).toBe(4);
 
-    // 7. Delete one attachment removes DB row & disk file
+    // 7. Delete one attachment removes DB row & disk file and logs card_updated timeline events for card attachments
     const delAtt = await app.inject({ method: 'DELETE', url: `/v1/attachments/${extraImg.id}` });
     expect(delAtt.statusCode).toBe(200);
     expect(existsSync(extraImg.localPath)).toBe(false);
+
+    const cardAfterAttachments = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    const attachmentEvents = cardAfterAttachments.events.filter(
+      (ev: { type: string; data: { changedFields?: string[] } }) =>
+        ev.type === 'card_updated' && ev.data.changedFields?.includes('attachments'),
+    );
+    expect(attachmentEvents).toHaveLength(3);
+    expect(attachmentEvents[0].data).toMatchObject({
+      summary: '上传了附件「error.log」',
+      changedFields: ['attachments'],
+      attachmentAction: 'added',
+      attachmentId: logFile.id,
+      filename: 'error.log',
+      kind: 'file',
+    });
+    expect(attachmentEvents[1].data).toMatchObject({
+      summary: '上传了附件「extra.webp」',
+      attachmentAction: 'added',
+      attachmentId: extraImg.id,
+      kind: 'image',
+    });
+    expect(attachmentEvents[2].data).toMatchObject({
+      summary: '移除了附件「extra.webp」',
+      changedFields: ['attachments'],
+      attachmentAction: 'deleted',
+      attachmentId: extraImg.id,
+      filename: 'extra.webp',
+      kind: 'image',
+    });
+    expect(attachmentEvents.every((ev: { data: { targetActorIds?: unknown } }) => !ev.data.targetActorIds)).toBe(true);
 
     // 8. Deleting card cascades DB rows & removes remaining attachment disk files (without harming cloned files)
     const delCard = await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });

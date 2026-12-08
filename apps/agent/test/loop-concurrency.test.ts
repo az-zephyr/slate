@@ -75,7 +75,7 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
       const firstRunGate = new Promise<void>(resolve => {
         releaseFirstRun = resolve;
       });
-      const runs: Array<{ prompt: string; imagePaths?: string[]; sessionId?: string }> = [];
+      const runs: Array<{ prompt: string; sessionId?: string }> = [];
 
       const driver: CliDriver = {
         type: 'codex',
@@ -83,7 +83,7 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
         binaryPath: () => '/usr/local/bin/codex',
         checkAuth: async () => ({ loginState: 'logged_in' }),
         run: async opts => {
-          runs.push({ prompt: opts.prompt, imagePaths: opts.imagePaths, sessionId: opts.sessionId });
+          runs.push({ prompt: opts.prompt, sessionId: opts.sessionId });
           await opts.onSessionStarted('sess-coalesce-1');
           if (runs.length === 1) {
             await firstRunGate;
@@ -211,10 +211,10 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
 
       expect(runs).toHaveLength(2);
       expect(runs[1]?.sessionId).toBe('sess-coalesce-1');
-      expect(runs[1]?.prompt).toContain('已自动合并到本轮一次性处理');
+      expect(runs[1]?.prompt).toContain('连续发来 2 条消息，请一并处理');
       expect(runs[1]?.prompt).toContain('补充截图要求');
       expect(runs[1]?.prompt).toContain('顺便把按钮间距再调小一点');
-      expect(runs[1]?.imagePaths).toEqual([imgFile]);
+      expect(runs[1]?.prompt).toContain(imgFile);
 
       // Verify abortCard cancels queued events for that card
       const ev4: CardEvent = {

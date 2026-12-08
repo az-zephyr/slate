@@ -382,12 +382,11 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
     });
 
     expect(prompt).not.toContain('MEGA_SNAPSHOT_BEFORE_SHOULD_NOT_LEAK');
-    expect(prompt).toContain('"revisionsOmitted":true');
-    expect(prompt).toContain('"eventsTruncated":true');
-    expect(prompt).toContain('"totalEventCount":35');
+    expect(prompt).toContain('审计历史 revisions 默认省略');
+    expect(prompt).toContain('共 35 条，仅展示最近 30 条');
     expect(prompt).toContain('历史评论 #1');
     expect(prompt).toContain('历史评论 #35');
-    expect(prompt).not.toContain('历史评论 #2"');
+    expect(prompt).not.toContain('历史评论 #2\n');
   });
 
   it('classifies slate commands, shell commands, and tool calls into structured execution steps without duplicates', () => {

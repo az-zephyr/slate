@@ -148,9 +148,6 @@ export class AssistantRunner {
       );
     }
 
-    const imagePaths = effectiveAttachments
-      .filter(a => a.kind === 'image' && Boolean(a.localPath) && existsSync(a.localPath))
-      .map(a => a.localPath);
     const addDirs = stagedDir && workDir !== fallbackDir ? [stagedDir] : [];
 
     const recordFile = path.join(this.options.recordsDir, `assistant-${run.id}.json`);
@@ -222,7 +219,6 @@ export class AssistantRunner {
         signal,
         recordFile,
         sessionId,
-        ...(imagePaths.length > 0 ? { imagePaths } : {}),
         ...(addDirs.length > 0 ? { addDirs } : {}),
         readOnly: true,
         streamPartial: true,

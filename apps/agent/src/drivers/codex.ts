@@ -24,9 +24,8 @@ const DEFAULT_EFFORT = process.env.CODEX_REASONING_EFFORT ?? 'xhigh';
 export function codexArgs(
   workDir: string,
   sessionId?: string,
-  opts?: { skipPermissions?: boolean; readOnly?: boolean; imagePaths?: string[] },
+  opts?: { skipPermissions?: boolean; readOnly?: boolean },
 ) {
-  const images = [...new Set((opts?.imagePaths ?? []).map(p => p.trim()).filter(Boolean))];
   const permissionArgs = opts?.readOnly
     ? ['--sandbox', 'read-only']
     : opts?.skipPermissions
@@ -41,15 +40,14 @@ export function codexArgs(
     `model_reasoning_effort="${DEFAULT_EFFORT}"`,
     ...permissionArgs,
     '--skip-git-repo-check',
+    '--cd',
+    workDir,
+    '--json',
+    '-c',
+    'shell_environment_policy.inherit="all"',
   ];
-  if (sessionId === undefined) {
-    for (const img of images) args.push('-i', img);
-  }
-  args.push('--cd', workDir, '--json', '-c', 'shell_environment_policy.inherit="all"');
   if (sessionId !== undefined) {
-    args.push('resume');
-    for (const img of images) args.push('-i', img);
-    args.push(sessionIdSchema.parse(sessionId));
+    args.push('resume', sessionIdSchema.parse(sessionId));
   }
   return [...args, '-'];
 }
@@ -311,7 +309,6 @@ export function createCodexDriver(): CliDriver {
       const args = codexArgs(options.workDir, options.sessionId, {
         skipPermissions: options.skipPermissions,
         readOnly: options.readOnly,
-        imagePaths: options.imagePaths,
       });
       const env = baseEnv(options.binDir, ['CODEX_HOME', 'OPENAI_API_KEY']);
       const startedAt = new Date().toISOString();

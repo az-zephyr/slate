@@ -9,8 +9,6 @@ const bindingSchema = z.object({
   lastEventId: z.string().uuid(),
   lastEventSeq: z.string().regex(/^\d+$/),
   workDir: z.string().min(1).optional(),
-  lastCardVersion: z.number().int().nonnegative().optional(),
-  lastAttachmentIds: z.array(z.string()).optional(),
   updatedAt: z.string(),
 });
 export type SessionBinding = z.infer<typeof bindingSchema>;

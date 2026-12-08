@@ -124,7 +124,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
           calls.push({
             sessionId: opts.sessionId,
             workDir: opts.workDir,
-            isFullContext: opts.prompt.includes('当前完整卡片数据（JSON）'),
+            isFullContext: opts.prompt.includes('## 卡片信息'),
           });
           const nextSid = opts.sessionId ?? `conv-${runIdx}`;
           await opts.onSessionStarted(nextSid);
@@ -458,7 +458,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
         runtimeConfigFile: path.join(tmp, 'runtime.json'),
       };
 
-      // 1. Fresh prompt omits duplicate trigger event inside snapshot.events, drops resolved decisions & responses, caps children
+      // 1. Fresh prompt puts user comment first in natural Markdown, drops resolved decisions & revisions, caps children
       const fresh = buildPrompt({
         agentName: 'Codex',
         driver: 'codex',
@@ -467,28 +467,30 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
         workspace,
         agentId: TEST_AGENT_ID,
       });
-      expect(fresh).toContain('当前完整卡片数据（JSON）：');
+      expect(fresh.startsWith('本次触发指令\n')).toBe(true);
+      expect(fresh).toContain('## 卡片信息');
+      expect(fresh).toContain('## 任务正文\n这是一段很长的任务正文_MARKER');
       expect(fresh.match(/本次触发指令/g)?.length).toBe(1);
-      expect(fresh).toContain('早期历史评论');
+      expect(fresh).toContain('- 用户：早期历史评论');
+      expect(fresh).not.toContain('我：');
       expect(fresh).toContain('待确认问题');
       expect(fresh).not.toContain('已结束历史问题');
       expect(fresh).not.toContain('"responses"');
       expect(fresh).not.toContain('"bodyPreview"');
-      expect(fresh).toContain('"childrenTotal":22');
-      expect(fresh).toContain('"childrenTruncated":true');
+      expect(fresh).toContain('共 22 张，仅展示前 20 张');
       expect(fresh).not.toContain('子卡-22');
 
-      // 2. Resume with only self-authored card_updated skips resending body & old attachments
-      const selfUpdateEv: CardEvent = {
+      // 2. Pure event-driven resume starts with user comment + compact status + timeline delta
+      const humanEditEv: CardEvent = {
         id: '55555555-5555-4555-8555-555555555103',
         serverSeq: '3',
         projectId: TEST_PROJECT_ID,
         cardId: TEST_CARD_ID,
         type: 'card_updated',
-        actorKind: 'agent',
-        actorId: TEST_AGENT_ID,
-        actorName: 'Codex',
-        data: { summary: '勾选清单', version: 4 },
+        actorKind: 'human',
+        actorId: 'local-user',
+        actorName: '我',
+        data: { summary: '更新了任务正文', changedFields: ['body'], version: 4 },
         createdAt: new Date().toISOString(),
       };
       const followUpEv = makeCommentEvent({
@@ -501,41 +503,67 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
         lastEventId: triggerEv.id,
         lastEventSeq: '2',
         workDir: tmp,
-        lastCardVersion: 3,
-        lastAttachmentIds: [att1.id],
         updatedAt: new Date().toISOString(),
       };
 
-      const resumeAnchor = buildPrompt({
+      const resumePure = buildPrompt({
         agentName: 'Codex',
         driver: 'codex',
-        card: { ...card, version: 4, events: [olderEv, triggerEv, selfUpdateEv, followUpEv] },
+        card: { ...card, version: 4, events: [olderEv, triggerEv, humanEditEv, followUpEv] },
         event: followUpEv,
         workspace,
         binding,
         agentId: TEST_AGENT_ID,
       });
-      expect(resumeAnchor).toContain('卡片状态锚点');
-      expect(resumeAnchor).not.toContain('这是一段很长的任务正文_MARKER');
-      expect(resumeAnchor).not.toContain('spec.md');
+      expect(resumePure.startsWith('顺便把标题微调下\n')).toBe(true);
+      expect(resumePure).toContain('卡片状态：doing · v4');
+      expect(resumePure).toContain('slate read --events 0');
+      expect(resumePure).toContain('- 用户 更新了任务正文（body · v4）');
+      expect(resumePure).not.toContain('我：');
+      expect(resumePure).not.toContain('这是一段很长的任务正文_MARKER');
+      expect(resumePure).not.toContain('spec.md');
+      expect(resumePure).not.toContain('## 卡片信息');
 
-      // 3. Resume with external edit OR newly added card attachment (even if version unchanged) resends full content
-      const att2 = { ...att1, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa102', filename: 'new-guide.pdf' };
+      // 3. Resume links newly added card attachment path directly inline inside the timeline item
+      const att2 = {
+        ...att1,
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa102',
+        filename: 'new-guide.pdf',
+        localPath: path.join(tmp, 'new-guide.pdf'),
+      };
+      const attAddedEv: CardEvent = {
+        id: '55555555-5555-4555-8555-555555555105',
+        serverSeq: '3',
+        projectId: TEST_PROJECT_ID,
+        cardId: TEST_CARD_ID,
+        type: 'card_updated',
+        actorKind: 'human',
+        actorId: 'local-user',
+        actorName: '我',
+        data: {
+          summary: '上传了附件「new-guide.pdf」',
+          changedFields: ['attachments'],
+          attachmentAction: 'added',
+          attachmentId: att2.id,
+          filename: att2.filename,
+          kind: 'file',
+        },
+        createdAt: new Date().toISOString(),
+      };
       const resumeNewAttachment = buildPrompt({
         agentName: 'Codex',
         driver: 'codex',
-        card: { ...card, version: 3, attachments: [att1, att2], events: [olderEv, triggerEv, followUpEv] },
+        card: { ...card, version: 3, attachments: [att1, att2], events: [olderEv, triggerEv, attAddedEv, followUpEv] },
         event: followUpEv,
         workspace,
         binding,
         agentId: TEST_AGENT_ID,
       });
-      expect(resumeNewAttachment).toContain('本卡片资料区新增了以下 1 个附件');
-      expect(resumeNewAttachment).toContain('new-guide.pdf');
-      expect(resumeNewAttachment).toContain('卡片最新内容：');
-      expect(resumeNewAttachment).toContain('这是一段很长的任务正文_MARKER');
+      expect(resumeNewAttachment).toContain(`- 用户 上传了附件「new-guide.pdf」 -> ${att2.localPath}`);
+      expect(resumeNewAttachment).not.toContain('spec.md');
+      expect(resumeNewAttachment).not.toContain('这是一段很长的任务正文_MARKER');
 
-      // 4. Resume with truncated event gap forces latest card content and shows slate events backfill hint
+      // 4. Resume with truncated event gap shows slate events backfill hint
       const resumeGap = buildPrompt({
         agentName: 'Codex',
         driver: 'codex',
@@ -551,8 +579,8 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
         binding,
         agentId: TEST_AGENT_ID,
       });
-      expect(resumeGap).toContain('卡片最新内容：');
       expect(resumeGap).toContain('slate events 2 50');
+      expect(resumeGap).not.toContain('这是一段很长的任务正文_MARKER');
 
       // 5. AgentLoop passes eventLimit to api.card()
       const cardFetchOpts: Array<{ includeRevisions?: boolean; eventLimit?: number } | undefined> = [];

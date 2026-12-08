@@ -16,7 +16,6 @@ export interface DriverRunOptions {
   signal: AbortSignal;
   recordFile: string;
   sessionId?: string;
-  imagePaths?: string[];
   /** Extra directories to expose read-only via CLI `--add-dir` (e.g. staged assistant attachments). */
   addDirs?: string[];
   streamPartial?: boolean;
