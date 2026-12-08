@@ -116,8 +116,6 @@ export function AiDraftInputStage({
         )}
       </div>
 
-      <p className="ai-hint">先生成可编辑草稿，确认后再写入看板（⌘↵）</p>
-
       <div className="modal-actions">
         <button type="button" className="btn ghost" onClick={onClose}>
           取消

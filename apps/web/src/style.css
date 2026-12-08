@@ -1506,9 +1506,16 @@ select {
   width: 340px;
 }
 .status-popover-panel.default-agent {
-  width: 268px;
-  padding: 10px;
-  gap: 8px;
+  width: 220px;
+  padding: 6px;
+  gap: 4px;
+}
+.status-popover-label {
+  padding: 4px 8px 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--border);
 }
 .status-popover-head {
   display: flex;
@@ -1565,25 +1572,31 @@ select {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
-  padding: 7px 9px;
+  padding: 7px 8px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 600;
   color: var(--ink);
   transition:
     background 0.12s ease,
+    border-color 0.12s ease,
     color 0.12s ease;
 }
 .status-popover-option:hover:not(:disabled) {
-  background: var(--bg);
+  background: var(--surface-subtle);
+}
+.status-popover-option:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .status-popover-option.selected {
   background: var(--citrus-soft);
-  color: var(--citrus-cta);
+  border-color: var(--citrus-border);
+  color: var(--ink);
   font-weight: 700;
 }
 .status-popover-option:disabled {
@@ -1596,6 +1609,16 @@ select {
   gap: 7px;
   min-width: 0;
   overflow: hidden;
+}
+.status-popover-option-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.status-popover-check {
+  color: var(--citrus-cta);
+  flex-shrink: 0;
 }
 .status-popover-option-name {
   overflow: hidden;
@@ -1665,7 +1688,7 @@ select {
 .modal-overlay {
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 16px;
 }
 .drawer-panel {
   background: #ffffff;
@@ -4007,11 +4030,14 @@ select {
   border-radius: var(--radius-lg);
   width: 530px;
   max-width: 100%;
+  max-height: calc(100dvh - 32px);
   padding: 20px 22px;
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   gap: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   animation: modalPopIn 0.2s var(--ease-out) both;
 }
 .modal-head {
@@ -5077,7 +5103,50 @@ select {
 /* AI Create Card Modal Extensions */
 .modal-card.wide {
   width: 640px;
-  max-height: 90vh;
+}
+.modal-card.create-card-modal {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.create-card-modal > .modal-head {
+  flex-shrink: 0;
+  padding: 16px 22px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.create-card-modal > .banner {
+  flex-shrink: 0;
+  margin: 12px 22px 0;
+}
+.create-card-modal > .ai-running-box {
+  margin: 16px 22px 20px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.create-card-modal > .ai-stage {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 22px 0;
+}
+.create-card-modal > .ai-stage.draft-scroll-stage {
+  max-height: none;
+  padding-right: 22px;
+}
+.create-card-modal .draft-list {
+  max-height: none;
+  overflow: visible;
+}
+.create-card-modal > .ai-stage > .modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #ffffff;
+  margin: 4px -22px 0;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--border);
 }
 .mode-switch {
   display: inline-flex;

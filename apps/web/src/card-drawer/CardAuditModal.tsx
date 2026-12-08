@@ -98,7 +98,6 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
             <History size={16} />
             <h3>审计记录</h3>
             <span className="pill-count">{auditEvents.length}</span>
-            <span className="muted xs">只读追溯 · 最新在前</span>
           </div>
           <button
             type="button"

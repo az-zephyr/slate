@@ -89,12 +89,7 @@ export function ManualCardForm({
       </label>
       <label className="field">
         <span>任务文档（可选）</span>
-        <textarea
-          rows={4}
-          value={body}
-          onChange={e => setBody(e.target.value)}
-          placeholder="补充背景或验收要点，支持 ⌘V 粘贴截图…"
-        />
+        <textarea rows={4} value={body} onChange={e => setBody(e.target.value)} placeholder="补充背景或验收要点…" />
       </label>
       <AttachmentPicker
         ref={attachmentPickerRef}
@@ -143,7 +138,6 @@ export function ManualCardForm({
               );
             })}
           </div>
-          <small className="field-hint">点「执行」或移入「进行中」时自动唤醒</small>
         </div>
       )}
       <div className="modal-actions">

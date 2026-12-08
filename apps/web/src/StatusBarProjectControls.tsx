@@ -1,6 +1,7 @@
 import { type AgentInfo, driverLabels, type Project } from '@slate/contracts';
 import { Check, Folder, Star } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DriverGlyph } from './BrandMarks';
 
 interface StatusBarProjectControlsProps {
   project: Project;
@@ -168,7 +169,6 @@ export function StatusBarProjectControls({
                 placeholder="~/Documents/my-workspace"
                 disabled={saving}
               />
-              <small className="field-hint">填写本机目录路径；留空则使用临时目录</small>
             </label>
             {popoverError && (
               <div className="status-popover-error" role="alert">
@@ -211,22 +211,7 @@ export function StatusBarProjectControls({
 
         {openPopover === 'defaultAgent' && (
           <div role="dialog" aria-label="切换默认 Agent" className="status-popover-panel default-agent">
-            <div className="status-popover-head stack">
-              <div className="status-popover-head-row">
-                <span>默认 Agent</span>
-                {project.defaultAgentId && (
-                  <button
-                    type="button"
-                    className="text-link xs"
-                    disabled={saving}
-                    onClick={() => void pickDefaultAgent(null)}
-                  >
-                    取消默认
-                  </button>
-                )}
-              </div>
-              <small className="status-popover-sub">点执行或移入进行中时默认接手</small>
-            </div>
+            <div className="status-popover-label">默认 Agent</div>
             {popoverError && (
               <div className="status-popover-error" role="alert">
                 {popoverError}
@@ -249,11 +234,17 @@ export function StatusBarProjectControls({
                       onClick={() => void pickDefaultAgent(a.id)}
                     >
                       <span className="status-popover-option-main">
-                        <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
+                        <DriverGlyph variant={a.driver} size={13} />
                         <span className="status-popover-option-name">{a.name}</span>
                         {showDriverMeta && <span className="status-popover-option-meta">{driverLabel}</span>}
                       </span>
-                      {isSelected && <Check size={14} className="ui-select-check" />}
+                      <span className="status-popover-option-right">
+                        <span
+                          className={`dot tiny ${!a.enabled ? 'muted' : a.online ? 'success' : 'warning'}`}
+                          title={!a.enabled ? '已暂停' : a.online ? '在线' : '离线'}
+                        />
+                        {isSelected && <Check size={14} className="status-popover-check" />}
+                      </span>
                     </button>
                   );
                 })}

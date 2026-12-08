@@ -12,24 +12,21 @@ import {
 import { api } from './api';
 import { Select } from './Select';
 
-const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string; description: string; hint: string }[] = [
+const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string; description: string }[] = [
   {
     value: 'auto',
     label: '按需隔离（默认推荐）',
     description: '先给轻量独立工作目录，Agent 需要改 Git 代码时自动按需申请独立分支',
-    hint: '先给轻量独立目录，改代码时按需申请独立分支',
   },
   {
     value: 'isolated_dir',
     label: '独立子目录',
     description: '按任务分配独立子目录，不新建分支',
-    hint: '按任务分目录运行，不建分支',
   },
   {
     value: 'shared',
     label: '直接改原目录',
     description: '直接在当前目录修改文件，多 Agent 并行时可能冲突',
-    hint: '直接改原目录（多 Agent 并行可能冲突）',
   },
 ];
 
@@ -182,7 +179,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
           />
         </label>
         <label className="field">
-          <span>本机目录（留空则使用临时目录）</span>
+          <span>本机目录（可选）</span>
           <input
             disabled={saving}
             value={rootPath}
@@ -204,19 +201,15 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
                 setDefaultAgent(v);
                 if (error) setError('');
               }}
-              placeholder={eligibleAgents.length > 0 ? '不设默认（手动 @ 指定）' : '暂无可用 Agent'}
-              disabled={saving || (eligibleAgents.length === 0 && !defaultAgent)}
-              options={[
-                { value: '', label: '不设默认（手动 @ 指定）' },
-                ...eligibleAgents.map(a => {
-                  const driverLabel = driverLabels[a.driver];
-                  const label =
-                    driverLabel.toLowerCase() === a.name.trim().toLowerCase() ? a.name : `${a.name} (${driverLabel})`;
-                  return { value: a.id, label };
-                }),
-              ]}
+              placeholder={eligibleAgents.length > 0 ? '选择默认 Agent' : '暂无可用 Agent'}
+              disabled={saving || eligibleAgents.length === 0}
+              options={eligibleAgents.map(a => {
+                const driverLabel = driverLabels[a.driver];
+                const label =
+                  driverLabel.toLowerCase() === a.name.trim().toLowerCase() ? a.name : `${a.name} (${driverLabel})`;
+                return { value: a.id, label };
+              })}
             />
-            <small className="field-hint">点执行或移入进行中时默认接手</small>
           </div>
           <div className="field">
             <span>目录隔离</span>
@@ -227,11 +220,6 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
               disabled={saving}
               options={PARALLEL_MODE_OPTIONS}
             />
-            <small className="field-hint">
-              {rootPath.trim()
-                ? (PARALLEL_MODE_OPTIONS.find(o => o.value === parallelMode)?.hint ?? '')
-                : '未填目录时将在临时目录隔离运行'}
-            </small>
           </div>
         </div>
         <div className="modal-actions">

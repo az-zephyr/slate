@@ -279,7 +279,7 @@ export function CreateCardModal({
   return (
     <div className="modal-overlay" onClick={dismissHandler}>
       <div
-        className={`modal-card ${showDraftReview ? 'wide' : ''}`}
+        className={`modal-card create-card-modal ${showDraftReview ? 'wide' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label="新建任务卡片"

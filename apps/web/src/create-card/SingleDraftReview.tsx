@@ -238,7 +238,6 @@ export function SingleDraftReview({
               );
             })}
           </div>
-          <small className="field-hint">点「执行」或移入「进行中」时自动唤醒</small>
         </div>
       )}
 

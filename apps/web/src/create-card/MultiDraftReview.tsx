@@ -39,7 +39,6 @@ export function MultiDraftReview({
 
   return (
     <div className="ai-stage">
-      <p className="ai-hint">已拆分为 {drafts.length} 张草稿，可编辑或取消勾选</p>
       <div className="draft-list">
         {drafts.map((d, idx) => {
           const dupCard = d.duplicateOfCardId ? cardsById.get(d.duplicateOfCardId) : undefined;
