@@ -900,3 +900,15 @@ export interface AssistantProposalApplyResult {
   updatedCardIds: string[];
   archivedCardIds: string[];
 }
+
+export const localDirectoryPickSchema = z
+  .object({
+    initialPath: pathText.optional(),
+  })
+  .strict();
+export type LocalDirectoryPickInput = z.infer<typeof localDirectoryPickSchema>;
+
+export interface LocalDirectoryPickResult {
+  path: string | null;
+  cancelled: boolean;
+}

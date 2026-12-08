@@ -1,3 +1,4 @@
+import type { LocalDirectoryPickResult } from '@slate/contracts';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import { registerAuthContext } from './auth/context.js';
@@ -15,6 +16,7 @@ export async function createApp(options: {
   uploadsRoot?: string;
   webDistDir?: string | null;
   revealFile?: (filePath: string) => Promise<void>;
+  pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
   logger?: boolean;
 }) {
   const app = Fastify({
@@ -49,6 +51,7 @@ export async function createApp(options: {
     sandboxRoot: options.sandboxRoot ?? config.sandboxRoot,
     uploadsRoot: options.uploadsRoot ?? config.uploadsDir,
     ...(options.revealFile ? { revealFile: options.revealFile } : {}),
+    ...(options.pickDirectory ? { pickDirectory: options.pickDirectory } : {}),
   });
   app.get('/health', async () => {
     await options.pool.query('SELECT 1');

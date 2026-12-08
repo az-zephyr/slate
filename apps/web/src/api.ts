@@ -4,6 +4,7 @@ import type {
   CardAgentRun,
   CardAttachment,
   CardRunStepStreamEvent,
+  LocalDirectoryPickResult,
 } from '@slate/contracts';
 
 export class ApiError extends Error {
@@ -76,6 +77,13 @@ export function revealAttachment(attachmentId: string): Promise<{ ok: true; loca
   return api<{ ok: true; localPath: string }>(`/attachments/${attachmentId}/reveal`, {
     method: 'POST',
     body: JSON.stringify({}),
+  });
+}
+
+export function pickLocalDirectory(initialPath?: string): Promise<LocalDirectoryPickResult> {
+  return api<LocalDirectoryPickResult>('/local/pick-directory', {
+    method: 'POST',
+    body: JSON.stringify(initialPath?.trim() ? { initialPath: initialPath.trim() } : {}),
   });
 }
 

@@ -21,6 +21,8 @@ import {
   cardStatusSchema,
   cardUpdateSchema,
   commentCreateSchema,
+  type LocalDirectoryPickResult,
+  localDirectoryPickSchema,
   type Project,
   processingClearSchema,
   processingReportSchema,
@@ -83,6 +85,7 @@ import {
   stopCardAgent,
   updateCard,
 } from '../domain/cards.js';
+import { pickLocalDirectory } from '../domain/local-directory.js';
 import { notifyAfterCommit } from '../domain/notifications.js';
 import { HttpError } from './errors.js';
 import type { BoardEventStreams } from './event-stream.js';
@@ -180,9 +183,23 @@ export function registerRoutes(
   app: FastifyInstance,
   pool: Pool,
   streams: BoardEventStreams,
-  options: { sandboxRoot: string; uploadsRoot: string; revealFile?: (filePath: string) => Promise<void> },
+  options: {
+    sandboxRoot: string;
+    uploadsRoot: string;
+    revealFile?: (filePath: string) => Promise<void>;
+    pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
+  },
 ) {
   const revealFile = options.revealFile ?? revealLocalFile;
+  const pickDirectory = options.pickDirectory ?? pickLocalDirectory;
+
+  // ---- Local Desktop Helpers ----
+  app.post('/v1/local/pick-directory', async request => {
+    requireHuman(request, '选择本机目录');
+    const data = localDirectoryPickSchema.parse(request.body ?? {});
+    return pickDirectory(data.initialPath);
+  });
+
   // ---- Projects ----
   app.get('/v1/projects', async request => {
     const projectId = request.agent?.projectId ?? null;

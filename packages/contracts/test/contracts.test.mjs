@@ -20,6 +20,7 @@ import {
   cardUpdateSchema,
   checklistSchema,
   commentCreateSchema,
+  localDirectoryPickSchema,
   processingClearSchema,
   processingReportSchema,
   projectCreateSchema,
@@ -580,4 +581,15 @@ test('cardRunStepsAppendSchema and processing schemas validate runId and structu
   assert.equal(processingReportSchema.safeParse({ runId: 'bad-id', activityText: '执行中' }).success, false);
   assert.equal(processingClearSchema.safeParse({ runId: VALID_UUID_1, outcome: 'completed' }).success, true);
   assert.equal(processingClearSchema.safeParse({ runId: 'bad-id', outcome: 'completed' }).success, false);
+});
+
+test('localDirectoryPickSchema validates optional initialPath and rejects unknown keys', () => {
+  assert.equal(localDirectoryPickSchema.safeParse({}).success, true);
+  const trimmed = localDirectoryPickSchema.safeParse({ initialPath: '  ~/Documents/slate  ' });
+  assert.equal(trimmed.success, true);
+  if (trimmed.success) {
+    assert.equal(trimmed.data.initialPath, '~/Documents/slate');
+  }
+  assert.equal(localDirectoryPickSchema.safeParse({ initialPath: 'x'.repeat(1001) }).success, false);
+  assert.equal(localDirectoryPickSchema.safeParse({ extra: 1 }).success, false);
 });

@@ -1,6 +1,7 @@
 import { type AgentInfo, driverLabels, type Project } from '@slate/contracts';
-import { Check, Folder, Star } from 'lucide-react';
+import { Check, Folder, FolderOpen, Star } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { pickLocalDirectory } from './api';
 import { DriverGlyph } from './BrandMarks';
 
 interface StatusBarProjectControlsProps {
@@ -8,7 +9,7 @@ interface StatusBarProjectControlsProps {
   agents: AgentInfo[];
   defaultAgent: AgentInfo | null;
   onUpdateRootPath: (rootPath: string) => Promise<void>;
-  onUpdateDefaultAgent: (agentId: string | null) => Promise<void>;
+  onUpdateDefaultAgent: (agentId: string) => Promise<void>;
   onOpenAgents: () => void;
 }
 
@@ -25,7 +26,9 @@ export function StatusBarProjectControls({
   const [openPopover, setOpenPopover] = useState<ActivePopover>(null);
   const [rootPathDraft, setRootPathDraft] = useState(project.rootPath);
   const [saving, setSaving] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [popoverError, setPopoverError] = useState('');
+  const busy = saving || picking;
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const rootTriggerRef = useRef<HTMLButtonElement>(null);
@@ -46,14 +49,14 @@ export function StatusBarProjectControls({
   useEffect(() => {
     if (!openPopover) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (saving) return;
+      if (busy) return;
       if (wrapRef.current?.contains(e.target as Node)) return;
       closePopover();
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       e.preventDefault();
-      if (saving) return;
+      if (busy) return;
       closePopover(openPopover);
     };
     document.addEventListener('mousedown', onPointerDown);
@@ -62,10 +65,10 @@ export function StatusBarProjectControls({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [openPopover, saving, closePopover]);
+  }, [openPopover, busy, closePopover]);
 
   function toggleRootPathPopover() {
-    if (saving) return;
+    if (busy) return;
     if (openPopover === 'rootPath') {
       closePopover();
       return;
@@ -76,14 +79,30 @@ export function StatusBarProjectControls({
   }
 
   function toggleDefaultAgentPopover() {
-    if (saving) return;
+    if (busy) return;
     setPopoverError('');
     setOpenPopover(prev => (prev === 'defaultAgent' ? null : 'defaultAgent'));
   }
 
+  async function handlePickDirectory() {
+    if (busy) return;
+    setPicking(true);
+    setPopoverError('');
+    try {
+      const res = await pickLocalDirectory(rootPathDraft);
+      if (!res.cancelled && res.path) {
+        setRootPathDraft(res.path);
+      }
+    } catch (err) {
+      setPopoverError(err instanceof Error ? err.message : '选择本机目录失败');
+    } finally {
+      setPicking(false);
+    }
+  }
+
   async function submitRootPath(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (busy) return;
     const nextPath = rootPathDraft.trim();
     if (nextPath === project.rootPath.trim()) {
       closePopover('rootPath');
@@ -101,7 +120,7 @@ export function StatusBarProjectControls({
     }
   }
 
-  async function pickDefaultAgent(agentId: string | null) {
+  async function pickDefaultAgent(agentId: string) {
     if (saving) return;
     if (project.defaultAgentId === agentId) {
       closePopover('defaultAgent');
@@ -139,7 +158,9 @@ export function StatusBarProjectControls({
         >
           <Folder size={12} />
           <span className="status-bar-text">
-            {project.rootPath ? project.rootPath.split('/').slice(-2).join('/') : '临时目录 · 点击绑定目录'}
+            {project.rootPath
+              ? project.rootPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') || project.rootPath
+              : '临时目录 · 点击绑定目录'}
           </span>
         </button>
 
@@ -153,33 +174,45 @@ export function StatusBarProjectControls({
             <div className="status-popover-head">
               <span>本机目录</span>
             </div>
-            <label className="field">
-              <input
-                autoFocus
-                value={rootPathDraft}
-                onChange={e => {
-                  setRootPathDraft(e.target.value);
-                  if (popoverError) setPopoverError('');
-                }}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' && e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                  }
-                }}
-                placeholder="~/Documents/my-workspace"
-                disabled={saving}
-              />
-            </label>
+            <div className="field">
+              <div className="path-input-row">
+                <input
+                  autoFocus
+                  aria-label="本机目录路径"
+                  value={rootPathDraft}
+                  onChange={e => {
+                    setRootPathDraft(e.target.value);
+                    if (popoverError) setPopoverError('');
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                    }
+                  }}
+                  placeholder="~/Documents/my-workspace"
+                  disabled={busy}
+                />
+                <button
+                  type="button"
+                  className="btn path-picker-btn compact"
+                  disabled={busy}
+                  onClick={() => void handlePickDirectory()}
+                >
+                  <FolderOpen size={13} />
+                  {picking ? '选择中…' : '选择目录'}
+                </button>
+              </div>
+            </div>
             {popoverError && (
               <div className="status-popover-error" role="alert">
                 {popoverError}
               </div>
             )}
             <div className="status-popover-actions">
-              <button type="button" className="btn ghost xs" disabled={saving} onClick={() => closePopover('rootPath')}>
+              <button type="button" className="btn ghost xs" disabled={busy} onClick={() => closePopover('rootPath')}>
                 取消
               </button>
-              <button type="submit" className="btn primary xs" disabled={saving}>
+              <button type="submit" className="btn primary xs" disabled={busy}>
                 {saving ? '保存中…' : '保存路径'}
               </button>
             </div>

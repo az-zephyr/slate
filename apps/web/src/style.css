@@ -1503,7 +1503,7 @@ select {
   animation: selectMenuIn 0.14s var(--ease-out) both;
 }
 .status-popover-panel.root-path {
-  width: 340px;
+  width: 390px;
 }
 .status-popover-panel.default-agent {
   width: 220px;
@@ -4057,10 +4057,28 @@ select {
   gap: 5px;
   flex: 1;
 }
-.field > span {
+.field > span,
+.field > label {
   font-size: 12px;
   font-weight: 650;
   color: var(--ink-secondary);
+}
+.path-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.path-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+.path-picker-btn {
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.path-picker-btn.compact {
+  padding: 0 10px;
+  font-size: 12px;
 }
 .field-hint {
   font-size: 11.5px;

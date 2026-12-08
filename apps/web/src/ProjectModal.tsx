@@ -1,15 +1,16 @@
 import { type AgentInfo, driverLabels, type ParallelMode, type Project } from '@slate/contracts';
-import { X } from 'lucide-react';
+import { FolderOpen, X } from 'lucide-react';
 import {
   type FormEvent,
   memo,
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useState,
 } from 'react';
-import { api } from './api';
+import { api, pickLocalDirectory } from './api';
 import { Select } from './Select';
 
 const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string; description: string }[] = [
@@ -17,11 +18,6 @@ const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string; description: 
     value: 'auto',
     label: '按需隔离（默认推荐）',
     description: '先给轻量独立工作目录，Agent 需要改 Git 代码时自动按需申请独立分支',
-  },
-  {
-    value: 'isolated_dir',
-    label: '独立子目录',
-    description: '按任务分配独立子目录，不新建分支',
   },
   {
     value: 'shared',
@@ -74,36 +70,55 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
   });
   const [parallelMode, setParallelMode] = useState<ParallelMode>(() => {
     if (mode === 'edit' && project) {
-      return project.parallelMode === 'worktree' ? 'auto' : project.parallelMode;
+      return project.parallelMode === 'shared' ? 'shared' : 'auto';
     }
     return 'auto';
   });
   const [saving, setSaving] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
+  const rootPathInputId = useId();
+  const busy = saving || picking;
 
   const eligibleAgents = useMemo(() => getEligibleAgents(mode, project, agents), [agents, mode, project]);
 
   const closeModal = useCallback(() => {
-    if (saving) return;
+    if (busy) return;
     onClose();
-  }, [saving, onClose]);
+  }, [busy, onClose]);
 
-  // Escape closes project modal unless Select dropdown is open, IME is composing, or submit is in flight
+  // Escape closes project modal unless Select dropdown is open, IME is composing, or submit/pick is in flight
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       if (document.querySelector('.ui-select-menu')) return;
       e.preventDefault();
-      if (saving) return;
+      if (busy) return;
       onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [saving, onClose]);
+  }, [busy, onClose]);
+
+  async function handlePickDirectory() {
+    if (busy) return;
+    setPicking(true);
+    setError('');
+    try {
+      const res = await pickLocalDirectory(rootPath);
+      if (!res.cancelled && res.path) {
+        setRootPath(res.path);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '选择本机目录失败');
+    } finally {
+      setPicking(false);
+    }
+  }
 
   async function submitProject(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (busy) return;
     if (!name.trim()) {
       setError('请输入工作空间名称');
       return;
@@ -133,18 +148,17 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
   }
 
   return (
-    <div className="modal-overlay" onClick={closeModal}>
+    <div className="modal-overlay">
       <form
         className="modal-card"
         role="dialog"
         aria-modal="true"
         aria-label={mode === 'edit' ? '工作空间设置' : '新建工作空间'}
-        onClick={e => e.stopPropagation()}
         onSubmit={e => void submitProject(e)}
       >
         <div className="modal-head">
           <h2>{mode === 'edit' ? '工作空间设置' : '新建工作空间'}</h2>
-          <button type="button" className="icon-btn" aria-label="关闭窗口" disabled={saving} onClick={closeModal}>
+          <button type="button" className="icon-btn" aria-label="关闭窗口" disabled={busy} onClick={closeModal}>
             <X size={16} />
           </button>
         </div>
@@ -178,19 +192,31 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
             placeholder="一句话描述协作范围"
           />
         </label>
-        <label className="field">
-          <span>本机目录（可选）</span>
-          <input
-            disabled={saving}
-            value={rootPath}
-            onChange={e => {
-              setRootPath(e.target.value);
-              if (error) setError('');
-            }}
-            onKeyDown={preventImeEnterSubmit}
-            placeholder="~/Documents/my-workspace"
-          />
-        </label>
+        <div className="field">
+          <label htmlFor={rootPathInputId}>本机目录（可选）</label>
+          <div className="path-input-row">
+            <input
+              id={rootPathInputId}
+              disabled={busy}
+              value={rootPath}
+              onChange={e => {
+                setRootPath(e.target.value);
+                if (error) setError('');
+              }}
+              onKeyDown={preventImeEnterSubmit}
+              placeholder="~/Documents/my-workspace"
+            />
+            <button
+              type="button"
+              className="btn path-picker-btn"
+              disabled={busy}
+              onClick={() => void handlePickDirectory()}
+            >
+              <FolderOpen size={14} />
+              {picking ? '选择中…' : '选择目录'}
+            </button>
+          </div>
+        </div>
         <div className="form-row">
           <div className="field">
             <span>默认 Agent</span>
@@ -223,10 +249,10 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
           </div>
         </div>
         <div className="modal-actions">
-          <button type="button" className="btn ghost" disabled={saving} onClick={closeModal}>
+          <button type="button" className="btn ghost" disabled={busy} onClick={closeModal}>
             取消
           </button>
-          <button type="submit" className="btn primary" disabled={saving || !name.trim()}>
+          <button type="submit" className="btn primary" disabled={busy || !name.trim()}>
             {saving ? (mode === 'edit' ? '保存中…' : '创建中…') : mode === 'edit' ? '保存更改' : '创建工作空间'}
           </button>
         </div>
