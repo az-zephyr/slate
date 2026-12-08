@@ -4191,6 +4191,11 @@ select {
   border-radius: var(--radius-island);
   border: 1px solid var(--border);
 }
+.empty-state-actions {
+  margin-top: 12px;
+  display: flex;
+  justify-content: center;
+}
 .muted {
   color: var(--ink-muted);
 }

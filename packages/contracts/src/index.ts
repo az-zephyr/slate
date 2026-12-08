@@ -311,6 +311,19 @@ export interface AgentPresenceAck {
   > | null;
 }
 
+export interface AgentRedetectFailure {
+  driver: DriverType;
+  message: string;
+}
+
+export interface AgentRedetectResult {
+  detected: DriverType[];
+  started: DriverType[];
+  alreadyRunning: DriverType[];
+  pending: DriverType[];
+  failed: AgentRedetectFailure[];
+}
+
 export const cardCreateSchema = z
   .object({
     projectId: z.string().uuid(),

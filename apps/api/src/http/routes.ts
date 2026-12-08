@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 import {
+  type AgentRedetectResult,
   agentLoginProgressSchema,
   agentPresenceReportSchema,
   agentRegisterSchema,
@@ -188,6 +189,7 @@ export function registerRoutes(
     uploadsRoot: string;
     revealFile?: (filePath: string) => Promise<void>;
     pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
+    redetectAgents?: () => Promise<AgentRedetectResult>;
   },
 ) {
   const revealFile = options.revealFile ?? revealLocalFile;
@@ -563,6 +565,14 @@ export function registerRoutes(
     requireHuman(request, '注册 Agent');
     const data = agentRegisterSchema.parse(request.body);
     return reply.code(201).send(await registerAgent(pool, data, streams.publish));
+  });
+
+  app.post('/v1/agents/redetect', async request => {
+    requireHuman(request, '重新探测本机 Agent');
+    if (!options.redetectAgents) {
+      throw new HttpError(500, '当前环境不支持自动探测本机 Agent');
+    }
+    return options.redetectAgents();
   });
 
   app.patch('/v1/agents/:id', async request => {

@@ -1,10 +1,15 @@
-import { type AgentInfo, type DriverType, driverLabels, type Project } from '@slate/contracts';
-import { KeyRound, Pause, Play, Plus, Star, Trash2, X } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import {
+  type AgentInfo,
+  type AgentRedetectResult,
+  type DriverType,
+  driverLabels,
+  type Project,
+} from '@slate/contracts';
+import { KeyRound, Pause, Play, RefreshCw, Star, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { api } from './api';
 import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
 import { ConfirmDialog } from './ConfirmDialog';
-import { Select } from './Select';
 
 interface AgentDrawerProps {
   open: boolean;
@@ -23,13 +28,40 @@ const LOGIN_LABELS: Record<AgentInfo['loginState'], string> = {
   unknown: '待检测',
 };
 
+function formatDriverList(drivers: DriverType[]): string {
+  return drivers.map(d => driverLabels[d]).join('、');
+}
+
+function summarizeRedetect(result: AgentRedetectResult): { notice: string; error: string } {
+  if (result.detected.length === 0) {
+    return {
+      notice: '未检测到已安装的 Codex / Claude Code / Antigravity CLI，安装后可再次点击重新探测。',
+      error: '',
+    };
+  }
+  const parts: string[] = [];
+  if (result.started.length > 0) {
+    parts.push(`已新接入：${formatDriverList(result.started)}`);
+  }
+  if (result.pending.length > 0) {
+    parts.push(`正在接入：${formatDriverList(result.pending)}`);
+  }
+  if (result.alreadyRunning.length > 0) {
+    if (parts.length === 0 && result.failed.length === 0) {
+      parts.push(`已探测到 ${formatDriverList(result.alreadyRunning)}，均已在运行`);
+    } else {
+      parts.push(`${formatDriverList(result.alreadyRunning)} 已在运行`);
+    }
+  }
+  const error = result.failed.map(f => `${driverLabels[f.driver]}：${f.message}`).join('；');
+  return { notice: parts.join('；'), error };
+}
+
 export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, onOpenCard }: AgentDrawerProps) {
-  const [creating, setCreating] = useState(false);
-  const [driver, setDriver] = useState<DriverType>('codex');
-  const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
-  const [newlyCreated, setNewlyCreated] = useState<{ name: string; driver: DriverType } | null>(null);
+  const [redetecting, setRedetecting] = useState(false);
   const [removingAgent, setRemovingAgent] = useState<AgentInfo | null>(null);
 
   useEffect(() => {
@@ -38,37 +70,31 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       if (removingAgent) return;
       e.preventDefault();
-      if (creating) {
-        setCreating(false);
-        setError('');
-        return;
-      }
       onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, creating, removingAgent, onClose]);
+  }, [open, removingAgent, onClose]);
 
   if (!open) return null;
 
-  async function register(e: FormEvent) {
-    e.preventDefault();
-    setPending(true);
+  async function redetect() {
+    setRedetecting(true);
     setError('');
+    setNotice('');
     try {
-      const displayName = name.trim() || driverLabels[driver];
-      await api('/agents', {
+      const result = await api<AgentRedetectResult>('/agents/redetect', {
         method: 'POST',
-        body: JSON.stringify({ name: displayName, driver, projectId: null }),
+        body: JSON.stringify({}),
       });
-      setNewlyCreated({ name: displayName, driver });
-      setName('');
-      setCreating(false);
+      const summary = summarizeRedetect(result);
+      setNotice(summary.notice);
+      setError(summary.error);
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '注册失败');
+      setError(err instanceof Error ? err.message : '重新探测失败');
     } finally {
-      setPending(false);
+      setRedetecting(false);
     }
   }
 
@@ -179,13 +205,12 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
             <button
               type="button"
               className="btn ghost xs has-tooltip"
-              data-tooltip="手动注册新的本机 CLI"
-              onClick={() => {
-                setCreating(v => !v);
-                setError('');
-              }}
+              data-tooltip="重新探测并接入本机已安装的 CLI"
+              disabled={pending || redetecting}
+              onClick={() => void redetect()}
             >
-              <Plus size={14} /> 注册
+              <RefreshCw size={14} className={redetecting ? 'spin' : undefined} />
+              {redetecting ? '探测中…' : '重新探测'}
             </button>
             <button
               type="button"
@@ -201,61 +226,23 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
 
         <div className="drawer-body compact-drawer-body">
           {error && <div className="banner danger">{error}</div>}
-
-          {newlyCreated && (
-            <div className="banner info">
-              已注册「{newlyCreated.name}」，终端运行：
-              <code>
-                pnpm start:agent --driver {newlyCreated.driver} --name "{newlyCreated.name}"
-              </code>
-            </div>
-          )}
-
-          {creating && (
-            <form className="inline-form" onSubmit={e => void register(e)}>
-              <div className="form-row">
-                <div className="field">
-                  <span>驱动</span>
-                  <Select
-                    aria-label="驱动"
-                    value={driver}
-                    onChange={setDriver}
-                    options={[
-                      { value: 'codex', label: 'Codex' },
-                      { value: 'claude-code', label: 'Claude Code' },
-                      { value: 'antigravity', label: 'Antigravity' },
-                    ]}
-                  />
-                </div>
-                <label className="field">
-                  <span>名称</span>
-                  <input value={name} onChange={e => setName(e.target.value)} placeholder={driverLabels[driver]} />
-                </label>
-              </div>
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="btn ghost xs"
-                  onClick={() => {
-                    setCreating(false);
-                    setError('');
-                  }}
-                >
-                  取消
-                </button>
-                <button type="submit" className="btn primary xs" disabled={pending}>
-                  确认
-                </button>
-              </div>
-            </form>
-          )}
+          {notice && <div className="banner info">{notice}</div>}
 
           {agents.length === 0 ? (
             <div className="empty-state">
               <p>还没有已接入的本机 Agent。</p>
-              <p className="muted xs">
-                运行 <code>pnpm start:local</code> 会自动探测并接入。
-              </p>
+              <p className="muted xs">安装 Codex / Claude Code / Antigravity CLI 后，点击重新探测即可自动接入。</p>
+              <div className="empty-state-actions">
+                <button
+                  type="button"
+                  className="btn primary xs"
+                  disabled={pending || redetecting}
+                  onClick={() => void redetect()}
+                >
+                  <RefreshCw size={13} className={redetecting ? 'spin' : undefined} />
+                  {redetecting ? '探测中…' : '重新探测'}
+                </button>
+              </div>
             </div>
           ) : (
             <div className="agent-cards">
@@ -426,9 +413,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
             </div>
           )}
 
-          <p className="drawer-foot-hint">
-            启动时自动识别已装 CLI；新装后可运行 <code>pnpm start:agents</code> 刷新。
-          </p>
+          <p className="drawer-foot-hint">启动时自动识别已装 CLI；新装或离线后可点击「重新探测」立即接入。</p>
         </div>
 
         <ConfirmDialog

@@ -20,6 +20,7 @@ export async function runAgentProcess(options: {
   cardId?: string;
   maxConcurrency?: number;
   signal?: AbortSignal;
+  onReady?: (info: { agentId: string; name: string; driver: DriverType }) => void;
 }) {
   const maxConcurrency = parseMaxConcurrency(options.maxConcurrency ?? process.env.SLATE_AGENT_CONCURRENCY);
   await mkdir(local, { recursive: true, mode: 0o700 });
@@ -76,6 +77,7 @@ export async function runAgentProcess(options: {
   try {
     await loop.init();
     await presence.start();
+    options.onReady?.({ agentId: credential.agentId, name: credential.name, driver: credential.driver });
     const bin = driver.binaryPath() ?? '未找到可执行文件';
     const scopeSuffix = credential.projectId ? ` · 项目=${credential.projectId}` : '';
     console.log(

@@ -1,9 +1,10 @@
-import type { LocalDirectoryPickResult } from '@slate/contracts';
+import type { AgentRedetectResult, LocalDirectoryPickResult } from '@slate/contracts';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import { registerAuthContext } from './auth/context.js';
 import { config } from './config.js';
 import type { Pool } from './db/pool.js';
+import { createAgentRedetector } from './domain/agent-redetect.js';
 import { HttpError } from './http/errors.js';
 import { BoardEventStreams } from './http/event-stream.js';
 import { registerRoutes } from './http/routes.js';
@@ -17,6 +18,7 @@ export async function createApp(options: {
   webDistDir?: string | null;
   revealFile?: (filePath: string) => Promise<void>;
   pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
+  redetectAgents?: () => Promise<AgentRedetectResult>;
   logger?: boolean;
 }) {
   const app = Fastify({
@@ -46,12 +48,25 @@ export async function createApp(options: {
 
   await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin);
   const streams = new BoardEventStreams();
-  app.addHook('preClose', async () => streams.close());
+  const redetector = options.redetectAgents
+    ? null
+    : createAgentRedetector({
+        getApiBase: () => {
+          const addr = app.server.address();
+          const port = addr && typeof addr === 'object' ? addr.port : config.port;
+          return `http://127.0.0.1:${port}/v1`;
+        },
+      });
+  app.addHook('preClose', async () => {
+    streams.close();
+    redetector?.close();
+  });
   registerRoutes(app, options.pool, streams, {
     sandboxRoot: options.sandboxRoot ?? config.sandboxRoot,
     uploadsRoot: options.uploadsRoot ?? config.uploadsDir,
     ...(options.revealFile ? { revealFile: options.revealFile } : {}),
     ...(options.pickDirectory ? { pickDirectory: options.pickDirectory } : {}),
+    redetectAgents: options.redetectAgents ?? (() => redetector!.redetect()),
   });
   app.get('/health', async () => {
     await options.pool.query('SELECT 1');

@@ -15,9 +15,15 @@ const { values } = parseArgs({
     project: { type: 'string' },
     concurrency: { type: 'string' },
     optional: { type: 'boolean', default: false },
+    report: { type: 'boolean', default: false },
   },
   strict: true,
 });
+
+function emitReport(payload: Record<string, unknown>) {
+  if (!values.report) return;
+  process.stdout.write(`SLATE_REDETECT:${JSON.stringify(payload)}\n`);
+}
 
 const maxConcurrency = parseMaxConcurrency(values.concurrency ?? process.env.SLATE_AGENT_CONCURRENCY);
 
@@ -28,6 +34,8 @@ const requested: DriverType[] = values.drivers
       .filter(Boolean)
       .map(s => driverTypeSchema.parse(s))
   : detectInstalledDrivers();
+
+emitReport({ event: 'detected', drivers: requested });
 
 if (!requested.length) {
   const msg =
@@ -46,25 +54,35 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => stop.abort());
 }
 
-const results = await Promise.allSettled(
-  requested.map(driver =>
-    runAgentProcess({
+await Promise.all(
+  requested.map(driver => {
+    let settled = false;
+    return runAgentProcess({
       driver,
       apiBase: values.api,
       projectId: values.project,
       maxConcurrency,
       signal: stop.signal,
-    }),
-  ),
+      onReady: () => {
+        if (settled) return;
+        settled = true;
+        emitReport({ event: 'started', driver });
+      },
+    }).catch(reason => {
+      const msg = reason instanceof Error ? reason.message : String(reason);
+      if (msg.includes('已有接入进程在运行')) {
+        if (!settled) {
+          settled = true;
+          emitReport({ event: 'already_running', driver });
+        }
+        console.log(`[${driver}] 已有接入进程在运行，跳过重复启动`);
+      } else {
+        if (!settled) {
+          settled = true;
+          emitReport({ event: 'failed', driver, message: msg });
+        }
+        console.error(`[${driver}] 退出异常：${msg}`);
+      }
+    });
+  }),
 );
-
-for (const [idx, res] of results.entries()) {
-  if (res.status === 'rejected') {
-    const msg = res.reason instanceof Error ? res.reason.message : String(res.reason);
-    if (msg.includes('已有接入进程在运行')) {
-      console.log(`[${requested[idx]}] 已有接入进程在运行，跳过重复启动`);
-    } else {
-      console.error(`[${requested[idx]}] 退出异常：${msg}`);
-    }
-  }
-}
