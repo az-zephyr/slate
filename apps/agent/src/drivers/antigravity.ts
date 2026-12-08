@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -14,6 +13,8 @@ import {
   type DriverRunResult,
   detectAuthFailure,
   findExecutable,
+  killProcessTree,
+  spawnCli,
   stripAnsi,
 } from './types.js';
 
@@ -268,7 +269,15 @@ export function createAntigravityDriver(): CliDriver {
   };
   const resolveBin = () =>
     findExecutable(
-      [process.env.AGY_BIN, path.join(homedir(), '.local/bin/agy'), '/opt/homebrew/bin/agy', '/usr/local/bin/agy'],
+      [
+        process.env.AGY_BIN,
+        path.join(homedir(), '.local/bin/agy'),
+        ...(process.env.LOCALAPPDATA
+          ? [path.join(process.env.LOCALAPPDATA, 'Programs', 'Antigravity', 'bin', 'agy')]
+          : []),
+        '/opt/homebrew/bin/agy',
+        '/usr/local/bin/agy',
+      ],
       ['agy'],
     );
 
@@ -327,27 +336,19 @@ export function createAntigravityDriver(): CliDriver {
       }
 
       await new Promise<void>(resolve => {
-        const child = spawn(bin, args, { cwd: options.workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+        const child = spawnCli(bin, args, { cwd: options.workDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
         let buf = '';
         let stderr = '';
         let stdoutTail = '';
         let closed = false;
         let spawnFailed = false;
-        let killTimer: NodeJS.Timeout | undefined;
+        let clearKill: (() => void) | undefined;
         const streamState: AgyStreamState = { sessionId: null, completed: false, sawResultEvent: false };
 
         const stop = () => {
           if (closed || result.aborted) return;
           result.aborted = true;
-          if (!child.pid) return;
-          try {
-            process.kill(-child.pid, 'SIGTERM');
-          } catch {}
-          killTimer = setTimeout(() => {
-            try {
-              process.kill(-child.pid!, 'SIGKILL');
-            } catch {}
-          }, 3_000);
+          clearKill = killProcessTree(child);
         };
 
         const handleLine = (line: string) => {
@@ -420,7 +421,7 @@ export function createAntigravityDriver(): CliDriver {
           ) {
             result.resumeUnavailable = true;
           }
-          clearTimeout(killTimer);
+          clearKill?.();
           options.signal.removeEventListener('abort', stop);
           resolve();
         });

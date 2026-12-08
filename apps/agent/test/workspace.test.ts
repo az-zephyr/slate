@@ -74,6 +74,10 @@ describe('Workspace & On-Demand Worktree', () => {
         expect(existsSync(res.workDir)).toBe(true);
         if (mode === 'auto' && rootPath === repoDir) {
           expect(existsSync(path.join(repoDir, '.slate-worktrees'))).toBe(false);
+          expect(existsSync(path.join(res.binDir, 'slate'))).toBe(true);
+          expect(existsSync(path.join(res.binDir, 'slate.mjs'))).toBe(true);
+          expect(existsSync(path.join(res.binDir, 'slate.cmd'))).toBe(true);
+          expect(readFileSync(path.join(res.binDir, 'slate.cmd'), 'utf8')).toContain('%~dp0slate.mjs');
           const rt = JSON.parse(readFileSync(res.runtimeConfigFile, 'utf8')) as Record<string, unknown>;
           expect(rt).toMatchObject({ credentialFile: credFile, cardId, projectId, agentId, driver: 'codex' });
           expect(rt).toMatchObject({ parallelMode: 'auto', projectRoot: repoDir, workDir, branch: null });

@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { type DriverType, driverTypeSchema } from '@slate/contracts';
 import { BoardApi } from './api.js';
@@ -102,7 +103,7 @@ export async function runAgentProcess(options: {
 
 if (
   process.argv[1] &&
-  import.meta.url === `file://${process.argv[1]}` &&
+  import.meta.url === pathToFileURL(process.argv[1]).href &&
   path.basename(process.argv[1]).startsWith('cli.')
 ) {
   const rawArgs = process.argv.slice(2);

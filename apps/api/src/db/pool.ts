@@ -30,8 +30,7 @@ export class Pool {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
     const info = statSync(file);
-    if (!info.isFile() || info.mode & 0o077)
-      throw new Error('SQLite 文件必须是普通文件，且不能允许组或其他用户访问（建议 chmod 600）');
+    if (!info.isFile()) throw new Error('SQLite 文件必须是普通文件');
     this.db = new DatabaseSync(file, { enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: false });
     try {
       this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA recursive_triggers=ON;');

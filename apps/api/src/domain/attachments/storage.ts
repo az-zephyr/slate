@@ -82,7 +82,10 @@ export function normalizeMimeType(rawMime: string | undefined, filename: string)
 export function resolveSafeStoragePath(uploadsRoot: string, storagePath: string): string {
   const root = path.resolve(uploadsRoot);
   const full = path.resolve(root, storagePath);
-  if (full !== root && !full.startsWith(root + path.sep)) {
+  const cmpRoot = process.platform === 'win32' ? root.toLowerCase() : root;
+  const cmpFull = process.platform === 'win32' ? full.toLowerCase() : full;
+  const prefix = cmpRoot.endsWith(path.sep) ? cmpRoot : cmpRoot + path.sep;
+  if (cmpFull !== cmpRoot && !cmpFull.startsWith(prefix)) {
     throw new HttpError(400, '非法附件存储路径');
   }
   return full;

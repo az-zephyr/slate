@@ -30,8 +30,10 @@ function resolveStaticFile(webRoot: string, rawPathname: string): string | null 
   }
   const rel = pathname.replace(/^\/+/, '');
   const candidate = resolve(webRoot, rel || 'index.html');
-  const rootPrefix = webRoot.endsWith(sep) ? webRoot : `${webRoot}${sep}`;
-  if (candidate !== webRoot && !candidate.startsWith(rootPrefix)) return null;
+  const cmpRoot = process.platform === 'win32' ? webRoot.toLowerCase() : webRoot;
+  const cmpCandidate = process.platform === 'win32' ? candidate.toLowerCase() : candidate;
+  const rootPrefix = cmpRoot.endsWith(sep) ? cmpRoot : `${cmpRoot}${sep}`;
+  if (cmpCandidate !== cmpRoot && !cmpCandidate.startsWith(rootPrefix)) return null;
   if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
   return null;
 }

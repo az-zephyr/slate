@@ -221,7 +221,7 @@ test('slate ask validates options shape, label, count, and id uniqueness locally
   assert.equal(calls.length, 2);
 });
 
-test('loadRuntime enforces 0600 regular files and loopback http apiBase', async t => {
+test('loadRuntime enforces regular files and loopback http apiBase without rejecting permissive modes', async t => {
   for (const apiBase of ['http://127.0.0.1:4310/v1', 'http://localhost:4310/v1', 'http://[::1]:4310/v1']) {
     const fixture = await setupRuntimeFixture(t, { apiBase });
     const loaded = await loadRuntime(fixture.configFile);
@@ -229,22 +229,18 @@ test('loadRuntime enforces 0600 regular files and loopback http apiBase', async 
     assert.equal(loaded.runtime.cardId, 'card-1');
   }
 
-  const badConfigMode = await setupRuntimeFixture(t, { configMode: 0o644 });
-  await assert.rejects(() => loadRuntime(badConfigMode.configFile), /运行配置必须是 0600 本机文件/);
-
-  const badCredMode = await setupRuntimeFixture(t, { credMode: 0o640 });
-  await assert.rejects(() => loadRuntime(badCredMode.configFile), /凭据文件必须是 0600 本机文件/);
+  const permissiveFixture = await setupRuntimeFixture(t, { configMode: 0o644, credMode: 0o666 });
+  const loadedPermissive = await loadRuntime(permissiveFixture.configFile);
+  assert.equal(loadedPermissive.runtime.cardId, 'card-1');
 
   const dirAsConfig = await mkdtemp(path.join(tmpdir(), 'slate-cli-dir-'));
   t.after(() => rm(dirAsConfig, { recursive: true, force: true }));
-  await chmod(dirAsConfig, 0o700);
-  await assert.rejects(() => loadRuntime(dirAsConfig), /运行配置必须是 0600 本机文件/);
+  await assert.rejects(() => loadRuntime(dirAsConfig), /运行配置必须是本机普通文件/);
 
   const dirAsCred = path.join(dirAsConfig, 'cred-dir');
   await mkdir(dirAsCred, { mode: 0o700 });
-  await chmod(dirAsCred, 0o700);
   const badCredType = await setupRuntimeFixture(t, { credentialFile: dirAsCred });
-  await assert.rejects(() => loadRuntime(badCredType.configFile), /凭据文件必须是 0600 本机文件/);
+  await assert.rejects(() => loadRuntime(badCredType.configFile), /凭据文件必须是本机普通文件/);
 
   const remoteHost = await setupRuntimeFixture(t, { apiBase: 'http://example.com:4310/v1' });
   await assert.rejects(() => loadRuntime(remoteHost.configFile), /仅允许连接本机回环 Slate API/);

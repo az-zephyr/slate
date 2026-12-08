@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -13,6 +12,8 @@ import {
   type DriverRunResult,
   detectAuthFailure,
   findExecutable,
+  killProcessTree,
+  spawnCli,
   stripAnsi,
 } from './types.js';
 
@@ -99,6 +100,7 @@ export function createClaudeCodeDriver(): CliDriver {
         process.env.CLAUDE_BIN,
         path.join(homedir(), '.local/bin/claude'),
         path.join(homedir(), '.claude/local/claude'),
+        ...(process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm', 'claude')] : []),
         '/opt/homebrew/bin/claude',
         '/usr/local/bin/claude',
       ],
@@ -129,22 +131,11 @@ export function createClaudeCodeDriver(): CliDriver {
           resolve(null);
           return;
         }
-        const env: NodeJS.ProcessEnv = {};
-        for (const k of ['HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR', 'SHELL', 'LANG', 'TERM']) {
-          if (process.env[k]) env[k] = process.env[k];
-        }
-        const child = spawn(bin, ['auth', 'status'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-        let killTimer: NodeJS.Timeout | undefined;
+        const env = baseEnv();
+        const child = spawnCli(bin, ['auth', 'status'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        let clearKill: (() => void) | undefined;
         const stop = () => {
-          if (!child.pid) return;
-          try {
-            process.kill(-child.pid, 'SIGTERM');
-          } catch {}
-          killTimer = setTimeout(() => {
-            try {
-              process.kill(-child.pid!, 'SIGKILL');
-            } catch {}
-          }, 3_000);
+          clearKill = killProcessTree(child);
         };
         combined.addEventListener('abort', stop, { once: true });
         for (const s of [child.stdout, child.stderr]) {
@@ -154,7 +145,7 @@ export function createClaudeCodeDriver(): CliDriver {
           });
         }
         const finish = (c: number | null) => {
-          clearTimeout(killTimer);
+          clearKill?.();
           combined.removeEventListener('abort', stop);
           resolve(c);
         };
@@ -196,28 +187,20 @@ export function createClaudeCodeDriver(): CliDriver {
       }
 
       await new Promise<void>(resolve => {
-        const child = spawn(bin, args, { cwd: options.workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+        const child = spawnCli(bin, args, { cwd: options.workDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
         let buf = '';
         let stdoutTail = '';
         let stderr = '';
         let streamedText = '';
         let closed = false;
         let spawnFailed = false;
-        let killTimer: NodeJS.Timeout | undefined;
+        let clearKill: (() => void) | undefined;
         const emittedToolIds = new Set<string>();
 
         const stop = () => {
           if (closed || result.aborted) return;
           result.aborted = true;
-          if (!child.pid) return;
-          try {
-            process.kill(-child.pid, 'SIGTERM');
-          } catch {}
-          killTimer = setTimeout(() => {
-            try {
-              process.kill(-child.pid!, 'SIGKILL');
-            } catch {}
-          }, 3_000);
+          clearKill = killProcessTree(child);
         };
 
         const handleLine = (line: string) => {
@@ -344,7 +327,7 @@ export function createClaudeCodeDriver(): CliDriver {
           ) {
             result.resumeUnavailable = true;
           }
-          clearTimeout(killTimer);
+          clearKill?.();
           options.signal.removeEventListener('abort', stop);
           resolve();
         });

@@ -71,8 +71,8 @@ export async function atomicJson(file: string, value: unknown) {
 
 export async function loadCredential(file: string): Promise<Credential> {
   const info = await stat(file);
-  if (!info.isFile() || (info.mode & 0o077) !== 0) {
-    throw new Error('凭据必须是权限 0600 的本机文件');
+  if (!info.isFile()) {
+    throw new Error('凭据必须是本机普通文件');
   }
   const cred = credentialSchema.parse(JSON.parse(await readFile(file, 'utf8')));
   assertLocalApi(cred.apiBase);

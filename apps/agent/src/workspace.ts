@@ -22,6 +22,27 @@ export interface PreparedCardWorkspace extends PreparedWorkspace {
   gitAvailable: boolean;
 }
 
+async function writeSlateLauncher(binDir: string, runtimeConfigFile: string): Promise<void> {
+  await mkdir(binDir, { recursive: true, mode: 0o700 });
+  const entryScript = path.join(binDir, 'slate.mjs');
+  const entryBody = `import { main } from ${JSON.stringify(pathToFileURL(path.join(root, 'scripts/slate-cli.mjs')).href)};\nprocess.exitCode = await main(${JSON.stringify(runtimeConfigFile)});\n`;
+  await writeFile(entryScript, entryBody, { mode: 0o600 });
+
+  // POSIX shell (macOS / Linux / Windows Git Bash)
+  const slateBin = path.join(binDir, 'slate');
+  const unixLauncher =
+    process.platform === 'win32'
+      ? `#!/bin/sh\nbasedir=$(dirname "$0")\nexec ${JSON.stringify(process.execPath.replace(/\\/g, '/'))} "$basedir/slate.mjs" "$@"\n`
+      : `#!${process.execPath}\n${entryBody}`;
+  await writeFile(slateBin, unixLauncher, { mode: 0o700 });
+  await chmod(slateBin, 0o700);
+
+  // Windows cmd.exe / PowerShell shim
+  const slateCmd = path.join(binDir, 'slate.cmd');
+  const winLauncher = `@ECHO OFF\r\n"${process.execPath}" "%~dp0slate.mjs" %*\r\n`;
+  await writeFile(slateCmd, winLauncher, { mode: 0o700 });
+}
+
 export async function prepareCardWorkspace(options: {
   project: Project;
   cardId: string;
@@ -89,11 +110,7 @@ export async function prepareCardWorkspace(options: {
   });
 
   const binDir = path.join(baseLocalDir, 'bins', `${agentId}-${cardId}`);
-  await mkdir(binDir, { recursive: true, mode: 0o700 });
-  const launcher = `#!${process.execPath}\nimport { main } from ${JSON.stringify(pathToFileURL(path.join(root, 'scripts/slate-cli.mjs')).href)};\nprocess.exitCode = await main(${JSON.stringify(runtimeConfigFile)});\n`;
-  const slateBin = path.join(binDir, 'slate');
-  await writeFile(slateBin, launcher, { mode: 0o700 });
-  await chmod(slateBin, 0o700);
+  await writeSlateLauncher(binDir, runtimeConfigFile);
 
   const sourceSkill = path.join(root, 'skills/slate-card/SKILL.md');
   let skillPath = sourceSkill;
@@ -133,11 +150,7 @@ export async function prepareAssistantReadOnlyCli(options: {
   });
 
   const binDir = path.join(local, 'bins', `assistant-${agentId}-${projectId}`);
-  await mkdir(binDir, { recursive: true, mode: 0o700 });
-  const launcher = `#!${process.execPath}\nimport { main } from ${JSON.stringify(pathToFileURL(path.join(root, 'scripts/slate-cli.mjs')).href)};\nprocess.exitCode = await main(${JSON.stringify(runtimeConfigFile)});\n`;
-  const slateBin = path.join(binDir, 'slate');
-  await writeFile(slateBin, launcher, { mode: 0o700 });
-  await chmod(slateBin, 0o700);
+  await writeSlateLauncher(binDir, runtimeConfigFile);
 
   return { binDir, runtimeConfigFile };
 }

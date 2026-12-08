@@ -47,8 +47,10 @@ function resolveUserPath(rawPath: string): string {
 }
 
 function isPathInsideRoot(root: string, target: string): boolean {
-  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
-  return target === root || target.startsWith(prefix);
+  const cmpRoot = process.platform === 'win32' ? root.toLowerCase() : root;
+  const cmpTarget = process.platform === 'win32' ? target.toLowerCase() : target;
+  const prefix = cmpRoot.endsWith(path.sep) ? cmpRoot : cmpRoot + path.sep;
+  return cmpTarget === cmpRoot || cmpTarget.startsWith(prefix);
 }
 
 export async function addCardOutput(

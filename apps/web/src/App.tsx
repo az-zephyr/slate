@@ -225,7 +225,9 @@ export function App() {
     });
     await loadAll();
     showToast({
-      message: rootPath ? `本机目录已更新：${rootPath.split('/').slice(-2).join('/')}` : '已切换为临时目录',
+      message: rootPath
+        ? `本机目录已更新：${rootPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') || rootPath}`
+        : '已切换为临时目录',
     });
   }
 

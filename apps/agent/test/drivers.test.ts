@@ -20,7 +20,14 @@ import {
   parseCodexDeviceOutput,
   parseCodexLoginStatus,
 } from '../src/drivers/codex.js';
-import { classifyCommandStep, classifyToolStep, detectAuthFailure, findExecutable } from '../src/drivers/types.js';
+import {
+  baseEnv,
+  classifyCommandStep,
+  classifyToolStep,
+  detectAuthFailure,
+  escapeWindowsCmdArg,
+  findExecutable,
+} from '../src/drivers/types.js';
 import { resolveUserPath } from '../src/local.js';
 import { buildPrompt } from '../src/loop.js';
 
@@ -98,6 +105,59 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
       expect(findExecutable([dirCandidate, nonExecFile], [])).toBeNull();
       expect(findExecutable([dirCandidate, nonExecFile, realBin], [])).toBe(realBin);
       expect(findExecutable([dirCandidate, symlinkBin], [])).toBe(symlinkBin);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves Windows .exe/.cmd shims, preserves Windows env vars, and escapes cmd args safely', () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-win-exec-'));
+    try {
+      const npmShim = path.join(tmp, 'codex');
+      const cmdShim = path.join(tmp, 'codex.cmd');
+      writeFileSync(npmShim, '#!/bin/sh\nnode codex.js\n');
+      writeFileSync(cmdShim, '@ECHO OFF\r\nnode codex.js %*\r\n');
+
+      // On Windows, extensionless Unix shims must be ignored in favor of .cmd / .exe
+      expect(findExecutable([npmShim], [], { platform: 'win32', pathEnv: '' })).toBe(cmdShim);
+      expect(findExecutable([], ['codex'], { platform: 'win32', pathEnv: `"${tmp}";C:\\nonexistent` })).toBe(cmdShim);
+
+      const exeBin = path.join(tmp, 'codex.exe');
+      writeFileSync(exeBin, 'MZ');
+      expect(findExecutable([], ['codex'], { platform: 'win32', pathEnv: tmp })).toBe(exeBin);
+
+      const winEnv = baseEnv(
+        'C:\\slate\\bin',
+        ['CODEX_HOME'],
+        {
+          Path: 'C:\\Windows\\System32',
+          USERPROFILE: 'C:\\Users\\Admin',
+          APPDATA: 'C:\\Users\\Admin\\AppData\\Roaming',
+          LOCALAPPDATA: 'C:\\Users\\Admin\\AppData\\Local',
+          SYSTEMROOT: 'C:\\Windows',
+          COMSPEC: 'C:\\Windows\\System32\\cmd.exe',
+          TEMP: 'C:\\Temp',
+          PATHEXT: '.COM;.EXE;.BAT;.CMD',
+          CODEX_HOME: 'C:\\Users\\Admin\\.codex',
+          SLATE_SECRET: 'must-not-leak',
+        },
+        'win32',
+      );
+      expect(winEnv.PATH).toBe('C:\\slate\\bin;C:\\Windows\\System32');
+      expect(winEnv.USERPROFILE).toBe('C:\\Users\\Admin');
+      expect(winEnv.APPDATA).toBe('C:\\Users\\Admin\\AppData\\Roaming');
+      expect(winEnv.LOCALAPPDATA).toBe('C:\\Users\\Admin\\AppData\\Local');
+      expect(winEnv.SystemRoot).toBe('C:\\Windows');
+      expect(winEnv.ComSpec).toBe('C:\\Windows\\System32\\cmd.exe');
+      expect(winEnv.TEMP).toBe('C:\\Temp');
+      expect(winEnv.PATHEXT).toBe('.COM;.EXE;.BAT;.CMD');
+      expect(winEnv.CODEX_HOME).toBe('C:\\Users\\Admin\\.codex');
+      expect(winEnv.SLATE_SECRET).toBeUndefined();
+
+      expect(escapeWindowsCmdArg('model_reasoning_effort="xhigh"')).toBe(
+        '^^^"model_reasoning_effort=\\^^^"xhigh\\^^^"^^^"',
+      );
+      expect(escapeWindowsCmdArg('a & b | c')).toBe('^^^"a ^^^& b ^^^| c^^^"');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

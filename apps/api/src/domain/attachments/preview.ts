@@ -89,7 +89,12 @@ export async function revealLocalFile(filePath: string): Promise<void> {
     if (process.platform === 'darwin') {
       await execFileAsync('open', ['-R', filePath]);
     } else if (process.platform === 'win32') {
-      await execFileAsync('explorer.exe', [`/select,${filePath}`]);
+      try {
+        await execFileAsync('explorer.exe', [`/select,${filePath}`], { windowsHide: true });
+      } catch (err) {
+        // explorer.exe frequently returns exit code 1 even when opening the folder succeeds.
+        if ((err as { code?: number | string } | null)?.code !== 1) throw err;
+      }
     } else {
       await execFileAsync('xdg-open', [path.dirname(filePath)]);
     }

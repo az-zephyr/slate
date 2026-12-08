@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { CardRunStepInput } from '@slate/contracts';
@@ -14,6 +13,8 @@ import {
   type DriverRunResult,
   detectAuthFailure,
   findExecutable,
+  killProcessTree,
+  spawnCli,
   stripAnsi,
 } from './types.js';
 
@@ -231,6 +232,7 @@ export function createCodexDriver(): CliDriver {
         process.env.CODEX_BIN,
         path.join(path.dirname(process.execPath), 'codex'),
         path.join(homedir(), '.local/bin/codex'),
+        ...(process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm', 'codex')] : []),
         '/opt/homebrew/bin/codex',
         '/usr/local/bin/codex',
       ],
@@ -245,22 +247,11 @@ export function createCodexDriver(): CliDriver {
         resolve({ code: null });
         return;
       }
-      const env: NodeJS.ProcessEnv = {};
-      for (const k of ['HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR', 'SHELL', 'LANG', 'TERM', 'CODEX_HOME']) {
-        if (process.env[k]) env[k] = process.env[k];
-      }
-      const child = spawn(bin, args, { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-      let killTimer: NodeJS.Timeout | undefined;
+      const env = baseEnv(undefined, ['CODEX_HOME', 'OPENAI_API_KEY']);
+      const child = spawnCli(bin, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let clearKill: (() => void) | undefined;
       const stop = () => {
-        if (!child.pid) return;
-        try {
-          process.kill(-child.pid, 'SIGTERM');
-        } catch {}
-        killTimer = setTimeout(() => {
-          try {
-            process.kill(-child.pid!, 'SIGKILL');
-          } catch {}
-        }, 3_000);
+        clearKill = killProcessTree(child);
       };
       signal.addEventListener('abort', stop, { once: true });
       for (const s of [child.stdout, child.stderr]) {
@@ -268,7 +259,7 @@ export function createCodexDriver(): CliDriver {
         s.on('data', onOutput);
       }
       const finish = (code: number | null) => {
-        clearTimeout(killTimer);
+        clearKill?.();
         signal.removeEventListener('abort', stop);
         resolve({ code });
       };
@@ -334,26 +325,18 @@ export function createCodexDriver(): CliDriver {
       }
 
       await new Promise<void>(resolve => {
-        const child = spawn(bin, args, { cwd: options.workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+        const child = spawnCli(bin, args, { cwd: options.workDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
         let buf = '';
         let stderr = '';
         let closed = false;
         let spawnFailed = false;
-        let killTimer: NodeJS.Timeout | undefined;
+        let clearKill: (() => void) | undefined;
         const streamState: CodexStreamState = { sessionId: null, completed: false, sawTurn: false, streamedText: '' };
 
         const stop = () => {
           if (closed || result.aborted) return;
           result.aborted = true;
-          if (!child.pid) return;
-          try {
-            process.kill(-child.pid, 'SIGTERM');
-          } catch {}
-          killTimer = setTimeout(() => {
-            try {
-              process.kill(-child.pid!, 'SIGKILL');
-            } catch {}
-          }, 3_000);
+          clearKill = killProcessTree(child);
         };
 
         const handleLine = (line: string) => {
@@ -421,7 +404,7 @@ export function createCodexDriver(): CliDriver {
               result.errorMessage = extractCodexStderrSummary(stderr);
             }
           }
-          clearTimeout(killTimer);
+          clearKill?.();
           options.signal.removeEventListener('abort', stop);
           resolve();
         });

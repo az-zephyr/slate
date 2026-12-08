@@ -719,13 +719,13 @@ export function createSlateCommand(request, defaults) {
 
 export async function loadRuntime(configFile) {
   const configInfo = await stat(configFile);
-  if (!configInfo.isFile() || (configInfo.mode & 0o077) !== 0) {
-    throw new Error('运行配置必须是 0600 本机文件');
+  if (!configInfo.isFile()) {
+    throw new Error('运行配置必须是本机普通文件');
   }
   const runtime = JSON.parse(await readFile(configFile, 'utf8'));
   const credInfo = await stat(runtime.credentialFile);
-  if (!credInfo.isFile() || (credInfo.mode & 0o077) !== 0) {
-    throw new Error('凭据文件必须是 0600 本机文件');
+  if (!credInfo.isFile()) {
+    throw new Error('凭据文件必须是本机普通文件');
   }
   const cred = JSON.parse(await readFile(runtime.credentialFile, 'utf8'));
   const base = new URL(cred.apiBase);
@@ -738,7 +738,7 @@ export async function loadRuntime(configFile) {
 async function detectReadOnlyHint(configFile) {
   try {
     const info = await stat(configFile);
-    if (!info.isFile() || (info.mode & 0o077) !== 0) return false;
+    if (!info.isFile()) return false;
     const parsed = JSON.parse(await readFile(configFile, 'utf8'));
     return Boolean(parsed?.readOnly);
   } catch {

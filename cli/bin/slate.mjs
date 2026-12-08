@@ -69,7 +69,7 @@ Options:
 function resolveHomeDir(homeFlag) {
   const raw = homeFlag || process.env.SLATE_HOME || path.join(homedir(), '.slate');
   if (raw === '~') return homedir();
-  if (raw.startsWith('~/')) return path.join(homedir(), raw.slice(2));
+  if (raw.startsWith('~/') || raw.startsWith('~\\')) return path.join(homedir(), raw.slice(2));
   return path.resolve(raw);
 }
 
@@ -105,7 +105,7 @@ async function waitForHealth(url, timeoutMs = 30_000) {
 function openBrowser(url) {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
-  const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true });
   child.on('error', () => {});
   child.unref();
 }
