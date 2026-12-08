@@ -905,7 +905,7 @@ textarea {
 
 /* =========================================================
    4-Column Breathable Citrus & Cobalt Pop Kanban
-   Centered capped-width tracks with subtle warm lane surfaces
+   Centered capped-width tracks; open canvas by default, semantic highlight only on drag-over
    ========================================================= */
 .kanban-board {
   flex: 1;
@@ -921,13 +921,13 @@ textarea {
 
 .kanban-col {
   border-radius: var(--radius-island);
-  padding: 10px 10px 12px;
+  padding: 8px 7px 10px;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 100%;
-  border: 1.5px solid rgba(239, 230, 213, 0.62);
-  background: rgba(239, 230, 213, 0.24);
+  border: 1.5px dashed transparent;
+  background: transparent;
   transition:
     background 0.16s ease,
     border-color 0.16s ease,
@@ -949,25 +949,21 @@ textarea {
 
 .kanban-col.col-todo.drag-over {
   background: rgba(239, 246, 255, 0.86);
-  border-style: dashed;
   border-color: #93c5fd;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.09);
 }
 .kanban-col.col-doing.drag-over {
   background: rgba(255, 241, 235, 0.86);
-  border-style: dashed;
   border-color: #fdba74;
   box-shadow: 0 0 0 3px rgba(255, 107, 53, 0.09);
 }
 .kanban-col.col-review.drag-over {
   background: rgba(254, 252, 232, 0.9);
-  border-style: dashed;
   border-color: #fde047;
   box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.1);
 }
 .kanban-col.col-done.drag-over {
   background: rgba(236, 253, 245, 0.86);
-  border-style: dashed;
   border-color: #6ee7b7;
   box-shadow: 0 0 0 3px rgba(6, 214, 160, 0.1);
 }
