@@ -49,4 +49,7 @@
 
 > 风险较高、涉及破坏性变更、存在分支合并冲突或需要产品决策的问题记在这里，不在无人值守时擅自修改。
 
-- （暂无）
+- **2026-12-09 01:35 `main` 合并冲突（已 `git merge --abort` 跳过本轮）**：`main` 领先 15 个提交（最新提交 `a9f87c6 chore(release): bump version to 0.2.0`），尝试 `git merge --no-edit main` 在以下 3 个文件发生内容冲突，需人工解决后同步基线：
+  - `apps/agent/src/assistant.ts`
+  - `apps/agent/test/assistant-runner.test.ts`
+  - `apps/agent/test/loop.test.ts`
