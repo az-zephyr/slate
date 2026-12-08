@@ -1,5 +1,5 @@
 import type { CardStatus, CardSummary, ProjectAssistantRun } from '@slate/contracts';
-import { X } from 'lucide-react';
+import { RotateCcw, SearchX, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentDrawer } from './AgentDrawer';
 import { api } from './api';
@@ -295,6 +295,7 @@ export function App() {
   }, [cards]);
 
   const hasActiveFilter = Boolean(debouncedSearch || filterAgentId);
+  const filteredAgentName = filterAgentId ? (agents.find(a => a.id === filterAgentId)?.name ?? null) : null;
   const defaultAgent = currentProject?.defaultAgentId
     ? (agents.find(a => a.id === currentProject.defaultAgentId) ?? null)
     : null;
@@ -348,10 +349,26 @@ export function App() {
         )}
 
         {!initialLoading && !error && cards.length === 0 && hasActiveFilter && (
-          <div className="board-filter-empty mx" role="status">
-            <span>没有匹配的任务</span>
-            <button type="button" className="btn ghost xs" onClick={clearFilters}>
-              清空筛选
+          <div className="board-filter-empty" role="status">
+            <span className="board-filter-empty-icon" aria-hidden="true">
+              <SearchX size={15} />
+            </span>
+            <div className="board-filter-empty-body">
+              <span className="board-filter-empty-title">没有匹配的任务</span>
+              <div className="board-filter-empty-chips">
+                {debouncedSearch && (
+                  <span className="board-filter-empty-chip" title={debouncedSearch}>
+                    “{debouncedSearch}”
+                  </span>
+                )}
+                {filterAgentId && (
+                  <span className="board-filter-empty-chip is-agent">@{filteredAgentName ?? '协作者'}</span>
+                )}
+              </div>
+            </div>
+            <button type="button" className="board-filter-empty-clear" onClick={clearFilters}>
+              <RotateCcw size={12} />
+              <span>清空筛选</span>
             </button>
           </div>
         )}
