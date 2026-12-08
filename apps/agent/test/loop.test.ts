@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CardEvent } from '@slate/contracts';
@@ -342,6 +342,100 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       expect(appendedBatches[0]?.runId).toBe(processingRunIds[0]);
       expect(appendedBatches[0]?.titles).toEqual(['开始执行本轮任务', '调用 slate read（读取卡片）', '执行命令']);
       expect(callOrder.indexOf('appendRunSteps')).toBeLessThan(callOrder.indexOf('processingClear'));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('prunes completed jobs at or below cursor when persisting loop state while retaining active and future jobs', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-loop-prune-'));
+    try {
+      const cursorFile = path.join(tmp, 'cursor.json');
+      const oldDone = makeCommentEvent({
+        id: '55555555-5555-4555-8555-555555555601',
+        serverSeq: '1',
+        text: '@Codex 旧已完成事件',
+      });
+      const recovered = makeCommentEvent({
+        id: '55555555-5555-4555-8555-555555555602',
+        serverSeq: '2',
+        text: '@Codex 中断恢复事件',
+      });
+      const futureDone = makeCommentEvent({
+        id: '55555555-5555-4555-8555-555555555603',
+        serverSeq: '9',
+        text: '@Codex 游标之后已取消事件',
+      });
+      writeFileSync(
+        cursorFile,
+        JSON.stringify({
+          version: 2,
+          agentId: TEST_AGENT_ID,
+          cursor: '5',
+          jobs: [
+            { event: oldDone, phase: 'done' },
+            { event: recovered, phase: 'running' },
+            { event: futureDone, phase: 'done' },
+          ],
+        }),
+      );
+
+      const evNext = makeCommentEvent({
+        id: '55555555-5555-4555-8555-555555555604',
+        serverSeq: '6',
+        text: '@Codex 新任务',
+      });
+      const project = makeTestProject(tmp);
+      const card = makeTestCard({ events: [evNext] });
+      const driver = makeTestDriver(async opts => {
+        await opts.onSessionStarted('sess-prune-1');
+        return makeSuccessResult('codex', 'sess-prune-1');
+      });
+
+      let poll = 0;
+      const loop = new AgentLoop(
+        {
+          events: async () => {
+            poll += 1;
+            return poll === 1
+              ? { events: [evNext], nextCursor: '6', hasMore: false }
+              : { events: [], nextCursor: '6', hasMore: false };
+          },
+          card: async () => card,
+          project: async () => project,
+          comment: async () => evNext,
+          processing: async () => ({ ok: true }),
+          processingClear: async () => ({ ok: true }),
+        },
+        driver,
+        makeLoopOptions(tmp, { cardId: TEST_CARD_ID, cursorFile }),
+      );
+
+      await loop.init();
+      // init() should immediately prune oldDone (seq 1 <= cursor 5), convert running -> recover, and keep futureDone (seq 9 > 5)
+      expect(loop.state.jobs.map(j => [j.event.id, j.phase])).toEqual([
+        [recovered.id, 'recover'],
+        [futureDone.id, 'done'],
+      ]);
+
+      let idleCount = 0;
+      const allSettled = new Promise<void>(resolve => {
+        loop.onIdle = () => {
+          idleCount += 1;
+          if (idleCount >= 2) resolve();
+          else void loop.tick();
+        };
+      });
+      await loop.tick();
+      await allSettled;
+      await loop.stop();
+
+      const persisted = JSON.parse(readFileSync(cursorFile, 'utf8')) as {
+        cursor: string;
+        jobs: Array<{ event: { id: string }; phase: string }>;
+      };
+      expect(persisted.cursor).toBe('6');
+      expect(persisted.jobs.map(j => [j.event.id, j.phase])).toEqual([[futureDone.id, 'done']]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

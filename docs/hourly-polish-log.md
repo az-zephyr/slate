@@ -31,7 +31,7 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- （暂无）
+- [ ] 真实故障与数据一致性：`stopCardAgent`（`apps/api/src/domain/cards/collaboration.ts`）在 Agent 离线或已崩溃时仅将 `card_participants` 置为 `paused`，未同步收口同 `(card_id, agent_id)` 仍处于 `running` 的 `card_agent_runs` 记录，导致离线止停后卡片运行记录长期显示进行中。
 
 ---
 
@@ -40,6 +40,7 @@
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
 | 2026-12-08 01:39 | 真实故障与数据一致性 | 修复 `AssistantRunner` 在准备/执行/上报 `succeeded` 抛未预期异常时仅打日志不回传终态导致项目助手任务永久卡在 `running` 的故障，同时补齐异常路径的临时附件目录清理与准备阶段取消跳过拉起 CLI，并补充对应单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): report terminal status when assistant run throws or aborts during setup` |
+| 2026-12-08 09:39 | 真实故障与数据一致性 | 修复 `AgentLoop` 持久化状态时从未清理已完成任务导致 `agent-cursor-*.json` 与内存 `state.jobs` 无限增长的问题：在 `save()` 前裁剪 `phase === 'done'` 且 `serverSeq <= cursor` 的历史记录，保留活跃与游标之后的任务并补充单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): prune completed jobs at or below cursor when persisting loop state` |
 
 ---
 
