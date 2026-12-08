@@ -8,20 +8,29 @@ const LIST_STATUSES = new Set(['todo', 'doing', 'review', 'done']);
 const READ_ONLY_COMMANDS = new Set(['list', 'read', 'show', 'events', 'agents']);
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const DEFAULT_READ_EVENT_LIMIT = 30;
+const DEFAULT_LIST_LIMIT = 30;
+const MAX_LIST_LIMIT = 200;
+const MAX_READ_CHILDREN = 20;
+const STRIPPED_EVENT_DATA_KEYS = new Set(['mentions', 'targetActorIds', 'routingReason']);
 
 const COMMAND_HELP = {
   list: [
-    '用法：slate list [--status todo|doing|review|done] [--search 关键词] [--tag 标签] [--parent 父卡ID]',
-    '说明：列出当前项目的任务卡片摘要（默认排除已归档卡片）。',
+    '用法：slate list [--status todo|doing|review|done] [--search 关键词] [--tag 标签] [--parent 父卡ID] [--limit <1~200>] [--offset <0+>]',
+    '说明：列出当前项目的精简任务卡片索引与状态分布（默认排除已归档卡片，默认返回前 30 条；查看单卡详情请用 slate read <cardId>）。',
+    '选项：',
+    '  --limit <1~200>  单次最多返回条数（默认 30）',
+    '  --offset <0+>    翻页偏移量（默认 0）',
     '示例：slate list --status doing --tag 后端',
+    '      slate list --limit 50 --offset 50',
   ].join('\n'),
   read: [
-    '用法：slate read [cardId] [--events <1~200>] [--with-revisions]',
-    '说明：读取卡片当前快照（正文、清单、附件、产出、待确认决策、参与者与最近 N 条事件，默认 N=30 且不含全量 revisions 快照）。',
+    '用法：slate read [cardId] [--events <0~200>] [--with-revisions]',
+    '说明：读取卡片精简快照（正文、清单、附件、产出、待确认决策、参与者与最近 N 条事件，默认 N=30 且不含全量 revisions 快照）。',
     '选项：',
-    '  --events <1~200>  返回最近多少条事件（默认 30；更早历史请用 slate events 分页拉取）',
+    '  --events <0~200>  返回最近多少条事件（默认 30；传 0 跳过事件查询，更早历史请用 slate events 分页拉取）',
     '  --with-revisions  附带只读审计快照列表 revisions（默认省略以节省上下文）',
     '示例：slate read',
+    '      slate read --events 0',
     '      slate read <cardId> --events 50',
   ].join('\n'),
   events: [
@@ -221,10 +230,10 @@ function parseReadArgs(argv, defaultCardId) {
       withRevisions = true;
     } else if (token === '--events') {
       const raw = argv[i + 1];
-      if (!raw) throw new Error('参数 --events 缺少值（需为 1~200 的整数）');
+      if (!raw) throw new Error('参数 --events 缺少值（需为 0~200 的整数）');
       const parsed = Number(raw);
-      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 200) {
-        throw new Error('参数 --events 必须是 1~200 之间的整数');
+      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 200) {
+        throw new Error('参数 --events 必须是 0~200 之间的整数');
       }
       eventLimit = parsed;
       i += 1;
@@ -435,6 +444,245 @@ async function uploadLocalFile(request, { filePath, projectId, cardId, filename,
   });
 }
 
+function compactListCard(card) {
+  if (!card || typeof card !== 'object') return card;
+  const out = {
+    id: card.id,
+    title: card.title,
+    status: card.status,
+    priority: card.priority,
+    tags: Array.isArray(card.tags) ? card.tags : [],
+    checklist: `${card.checklistDone ?? 0}/${card.checklistTotal ?? 0}`,
+    updatedAt: card.updatedAt,
+  };
+  if (card.parentId) out.parentId = card.parentId;
+  if (typeof card.bodyPreview === 'string' && card.bodyPreview.trim()) {
+    out.bodyPreview = card.bodyPreview.slice(0, 100);
+  }
+  if (card.pendingDecisionCount > 0) out.pendingDecisionCount = card.pendingDecisionCount;
+  if (card.outputCount > 0) out.outputCount = card.outputCount;
+  if (card.commentCount > 0) out.commentCount = card.commentCount;
+  if (card.attachmentCount > 0) out.attachmentCount = card.attachmentCount;
+  const runningAgents = Array.isArray(card.participants)
+    ? card.participants.filter(p => p?.processing && typeof p.agentName === 'string').map(p => p.agentName)
+    : [];
+  if (runningAgents.length > 0) out.runningAgents = runningAgents;
+  return out;
+}
+
+function compactCardListResponse(cards, { limit, offset }) {
+  if (!Array.isArray(cards)) return cards;
+  const counts = { todo: 0, doing: 0, review: 0, done: 0 };
+  for (const card of cards) {
+    if (card && typeof card.status === 'string' && card.status in counts) {
+      counts[card.status] += 1;
+    }
+  }
+  const total = cards.length;
+  const sliced = cards.slice(offset, offset + limit);
+  const truncated = offset + sliced.length < total;
+  return {
+    total,
+    offset,
+    limit,
+    truncated,
+    counts,
+    cards: sliced.map(compactListCard),
+    ...(truncated
+      ? {
+          hint: `共 ${total} 张匹配卡片，当前展示第 ${offset + 1}~${offset + sliced.length} 张；可用 --status/--search/--tag/--parent 细化筛选，或传 --offset ${offset + sliced.length} --limit ${limit} 翻页，查看单卡详情请用 slate read <cardId>`,
+        }
+      : {}),
+  };
+}
+
+function compactAttachment(a) {
+  if (!a || typeof a !== 'object') return a;
+  return {
+    id: a.id,
+    filename: a.filename,
+    kind: a.kind,
+    mimeType: a.mimeType,
+    sizeBytes: a.sizeBytes,
+    localPath: a.localPath,
+  };
+}
+
+function compactEventData(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const out = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (STRIPPED_EVENT_DATA_KEYS.has(key)) continue;
+    if (value === undefined) continue;
+    if (key === 'mentionNames' && Array.isArray(value) && value.length === 0) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+function compactEventItem(ev, { includeCardId = false } = {}) {
+  if (!ev || typeof ev !== 'object') return ev;
+  const out = {
+    id: ev.id,
+    serverSeq: ev.serverSeq,
+    ...(includeCardId && ev.cardId ? { cardId: ev.cardId } : {}),
+    type: ev.type,
+    actorKind: ev.actorKind,
+    actorName: ev.actorName,
+    data: compactEventData(ev.data),
+    createdAt: ev.createdAt,
+  };
+  if (Array.isArray(ev.attachments) && ev.attachments.length > 0) {
+    out.attachments = ev.attachments.map(compactAttachment);
+  }
+  return out;
+}
+
+function compactReadCard(card, { withRevisions = false } = {}) {
+  if (!card || typeof card !== 'object' || Array.isArray(card) || typeof card.id !== 'string') return card;
+  const out = {
+    id: card.id,
+    ...(card.parentId ? { parentId: card.parentId } : {}),
+    ...(card.defaultAgentId ? { defaultAgentId: card.defaultAgentId } : {}),
+    title: card.title,
+    status: card.status,
+    priority: card.priority,
+    tags: Array.isArray(card.tags) ? card.tags : [],
+    body: card.body ?? '',
+    checklist: Array.isArray(card.checklist)
+      ? card.checklist.map(item => ({ id: item.id, text: item.text, done: Boolean(item.done) }))
+      : [],
+    version: card.version,
+    updatedAt: card.updatedAt,
+  };
+
+  if (Array.isArray(card.outputs) && card.outputs.length > 0) {
+    out.outputs = card.outputs.map(o => ({
+      id: o.id,
+      label: o.label,
+      ...(o.path ? { path: o.path } : {}),
+      ...(o.branch ? { branch: o.branch } : {}),
+      ...(o.summary ? { summary: o.summary } : {}),
+      ...(o.url ? { url: o.url } : {}),
+      ...(o.attachment ? { attachment: compactAttachment(o.attachment) } : {}),
+      actorName: o.actorName,
+      createdAt: o.createdAt,
+    }));
+  }
+
+  if (Array.isArray(card.attachments) && card.attachments.length > 0) {
+    out.attachments = card.attachments.map(compactAttachment);
+  }
+
+  if (Array.isArray(card.decisions)) {
+    const pending = card.decisions
+      .filter(d => d?.status === 'pending')
+      .map(d => ({
+        id: d.id,
+        agentName: d.agentName,
+        question: d.question,
+        ...(d.context ? { context: d.context } : {}),
+        options: d.options,
+        createdAt: d.createdAt,
+      }));
+    if (pending.length > 0) out.decisions = pending;
+  }
+
+  if (Array.isArray(card.participants) && card.participants.length > 0) {
+    out.participants = card.participants.map(p => ({
+      agentName: p.agentName,
+      driver: p.driver,
+      state: p.state,
+      ...(p.processing ? { processing: true } : {}),
+      ...(p.workDir ? { workDir: p.workDir } : {}),
+      ...(p.branch ? { branch: p.branch } : {}),
+      ...(p.activityText ? { activityText: p.activityText } : {}),
+    }));
+  }
+
+  if (Array.isArray(card.children) && card.children.length > 0) {
+    const visibleChildren = card.children.slice(0, MAX_READ_CHILDREN).map(c => ({
+      id: c.id,
+      title: c.title,
+      status: c.status,
+      priority: c.priority,
+      tags: Array.isArray(c.tags) ? c.tags : [],
+      checklist: `${c.checklistDone ?? 0}/${c.checklistTotal ?? 0}`,
+      ...(c.pendingDecisionCount > 0 ? { pendingDecisions: c.pendingDecisionCount } : {}),
+    }));
+    out.children = visibleChildren;
+    if (card.children.length > visibleChildren.length) {
+      out.childrenTotal = card.children.length;
+      out.childrenTruncated = true;
+    }
+  }
+
+  if (Array.isArray(card.events)) {
+    out.events = card.events.map(ev => compactEventItem(ev, { includeCardId: false }));
+  }
+  if (card.eventsTruncated) {
+    out.eventsTruncated = true;
+    if (typeof card.totalEventCount === 'number') out.totalEventCount = card.totalEventCount;
+  }
+  if (withRevisions && Array.isArray(card.revisions)) {
+    out.revisions = card.revisions;
+  } else if (card.revisionsOmitted) {
+    out.revisionsOmitted = true;
+  }
+  return out;
+}
+
+function compactEventsPage(page, { cardScoped }) {
+  if (!page || typeof page !== 'object' || !Array.isArray(page.events)) return page;
+  return {
+    events: page.events.map(ev => compactEventItem(ev, { includeCardId: !cardScoped })),
+    nextCursor: page.nextCursor,
+    hasMore: Boolean(page.hasMore),
+  };
+}
+
+function compactCardMutation(card) {
+  if (!card || typeof card !== 'object' || Array.isArray(card) || typeof card.id !== 'string') return card;
+  const out = {
+    id: card.id,
+    title: card.title,
+    status: card.status,
+    priority: card.priority,
+    tags: Array.isArray(card.tags) ? card.tags : [],
+    version: card.version,
+    updatedAt: card.updatedAt,
+  };
+  if (card.parentId) out.parentId = card.parentId;
+  if (card.defaultAgentId) out.defaultAgentId = card.defaultAgentId;
+  if (Array.isArray(card.checklist)) {
+    out.checklist = card.checklist.map(item => ({
+      id: item.id,
+      text: item.text,
+      done: Boolean(item.done),
+    }));
+  }
+  return out;
+}
+
+function compactOutputMutation(res) {
+  if (!res || typeof res !== 'object' || Array.isArray(res) || !res.output || typeof res.output !== 'object') {
+    return res;
+  }
+  const card =
+    res.card && typeof res.card === 'object'
+      ? {
+          id: res.card.id,
+          status: res.card.status,
+          version: res.card.version,
+          outputCount: Array.isArray(res.card.outputs) ? res.card.outputs.length : res.card.outputCount,
+        }
+      : undefined;
+  return {
+    output: res.output,
+    ...(card ? { card } : {}),
+  };
+}
+
 export function createSlateCommand(request, defaults) {
   return async (command, argv = [], inputObj = undefined) => {
     assertWritable(defaults, command);
@@ -442,6 +690,8 @@ export function createSlateCommand(request, defaults) {
     if (command === 'list') {
       const qs = new URLSearchParams();
       if (defaults.projectId) qs.set('projectId', defaults.projectId);
+      let limit = DEFAULT_LIST_LIMIT;
+      let offset = 0;
       for (let i = 0; i < argv.length; i += 2) {
         const flag = argv[i];
         const val = argv[i + 1];
@@ -454,9 +704,22 @@ export function createSlateCommand(request, defaults) {
         } else if (flag === '--search') qs.set('search', val);
         else if (flag === '--tag') qs.set('tag', val);
         else if (flag === '--parent') qs.set('parentId', val);
-        else throw new Error(`不支持的 list 参数：${flag}`);
+        else if (flag === '--limit') {
+          const parsed = Number(val);
+          if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_LIST_LIMIT) {
+            throw new Error(`list --limit 必须是 1~${MAX_LIST_LIMIT} 之间的整数`);
+          }
+          limit = parsed;
+        } else if (flag === '--offset') {
+          const parsed = Number(val);
+          if (!Number.isInteger(parsed) || parsed < 0) {
+            throw new Error('list --offset 必须是非负整数');
+          }
+          offset = parsed;
+        } else throw new Error(`不支持的 list 参数：${flag}`);
       }
-      return request(`/cards?${qs.toString()}`);
+      const res = await request(`/cards?${qs.toString()}`);
+      return compactCardListResponse(res, { limit, offset });
     }
 
     if (command === 'read' || command === 'show') {
@@ -465,7 +728,7 @@ export function createSlateCommand(request, defaults) {
         includeRevisions: withRevisions ? 'true' : 'false',
         eventLimit: String(eventLimit),
       });
-      return request(`/cards/${cardId}?${qs.toString()}`);
+      return compactReadCard(await request(`/cards/${cardId}?${qs.toString()}`), { withRevisions });
     }
 
     if (command === 'events') {
@@ -478,7 +741,7 @@ export function createSlateCommand(request, defaults) {
       const qs = new URLSearchParams({ cursor, limit: String(limit) });
       if (cardId) qs.set('cardId', cardId);
       else if (defaults.projectId) qs.set('projectId', defaults.projectId);
-      return request(`/events?${qs.toString()}`);
+      return compactEventsPage(await request(`/events?${qs.toString()}`), { cardScoped: Boolean(cardId) });
     }
 
     if (command === 'agents') {
@@ -512,7 +775,7 @@ export function createSlateCommand(request, defaults) {
       }
       const body = { projectId: defaults.projectId, ...inputObj };
       if (!body.projectId) throw new Error('缺少 projectId');
-      return request('/cards', { method: 'POST', body });
+      return compactCardMutation(await request('/cards', { method: 'POST', body }));
     }
 
     if (command === 'update') {
@@ -521,7 +784,7 @@ export function createSlateCommand(request, defaults) {
       if (!inputObj || typeof inputObj !== 'object' || Array.isArray(inputObj)) {
         throw new Error('update 需要从 stdin 传入 JSON 对象');
       }
-      return request(`/cards/${cardId}`, { method: 'PATCH', body: inputObj });
+      return compactCardMutation(await request(`/cards/${cardId}`, { method: 'PATCH', body: inputObj }));
     }
 
     if (command === 'status') {
@@ -572,7 +835,7 @@ export function createSlateCommand(request, defaults) {
           ...(parsed.branch ? { branch: parsed.branch } : {}),
           ...(parsed.url ? { url: parsed.url } : {}),
         };
-        return request(`/cards/${parsed.cardId}/outputs`, { method: 'POST', body });
+        return compactOutputMutation(await request(`/cards/${parsed.cardId}/outputs`, { method: 'POST', body }));
       }
 
       const hasOutputIdentity =
@@ -587,7 +850,9 @@ export function createSlateCommand(request, defaults) {
           'output 需要从 stdin 传入含 filename/label/attachmentId/path/branch/url 之一的 JSON，或使用 --file <本地文件>',
         );
       }
-      return request(`/cards/${parsed.cardId}/outputs`, { method: 'POST', body: inputObj });
+      return compactOutputMutation(
+        await request(`/cards/${parsed.cardId}/outputs`, { method: 'POST', body: inputObj }),
+      );
     }
 
     if (command === 'ask') {
@@ -835,7 +1100,8 @@ export async function main(
 
     const invoke = createSlateCommand(request, defaults);
     const result = await invoke(command, rest, inputObj);
-    stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    const serialized = stdout.isTTY ? JSON.stringify(result, null, 2) : JSON.stringify(result);
+    stdout.write(`${serialized}\n`);
     return 0;
   } catch (error) {
     const code = error.code ?? error.cause?.code;

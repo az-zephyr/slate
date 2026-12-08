@@ -10,7 +10,7 @@ import { local, resolveUserPath } from './local.js';
 import { prepareAssistantReadOnlyCli } from './workspace.js';
 
 export { extractVisibleStreamState, parseAssistantOutput } from './assistant/parser.js';
-export { buildAssistantPrompt } from './assistant/prompt.js';
+export { ASSISTANT_INLINE_CARD_LIMIT, buildAssistantPrompt } from './assistant/prompt.js';
 
 export class AssistantRunner {
   private active?: { runId: string; controller: AbortController };
@@ -153,9 +153,6 @@ export class AssistantRunner {
       .map(a => a.localPath);
     const addDirs = stagedDir && workDir !== fallbackDir ? [stagedDir] : [];
 
-    const prompt = buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments, {
-      hasReadOnlyCli,
-    });
     const recordFile = path.join(this.options.recordsDir, `assistant-${run.id}.json`);
 
     let lastPush = 0;
@@ -216,7 +213,10 @@ export class AssistantRunner {
 
     const runOnce = (sessionId?: string) =>
       this.driver.run({
-        prompt,
+        prompt: buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments, {
+          hasReadOnlyCli,
+          isResume: Boolean(sessionId),
+        }),
         workDir,
         binDir,
         signal,

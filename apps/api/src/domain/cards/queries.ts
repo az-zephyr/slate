@@ -117,20 +117,23 @@ export async function getCardDetail(
           ])
         ).rows[0]!;
         totalEventCount = Number(countRow.count);
-        rawEvents = (
-          await client.query<EventRow>(
-            `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
-             FROM (
-               SELECT id, server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
-               FROM card_events
-               WHERE card_id = $1
-               ORDER BY server_seq DESC
-               LIMIT $2
-             ) AS recent
-             ORDER BY server_seq ASC`,
-            [cardId, eventLimit],
-          )
-        ).rows;
+        rawEvents =
+          eventLimit === 0
+            ? []
+            : (
+                await client.query<EventRow>(
+                  `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+                   FROM (
+                     SELECT id, server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+                     FROM card_events
+                     WHERE card_id = $1
+                     ORDER BY server_seq DESC
+                     LIMIT $2
+                   ) AS recent
+                   ORDER BY server_seq ASC`,
+                  [cardId, eventLimit],
+                )
+              ).rows;
       } else {
         rawEvents = (
           await client.query<EventRow>(

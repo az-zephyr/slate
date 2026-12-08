@@ -327,6 +327,7 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
       bodyPreview: '背景说明',
       status: 'doing',
       priority: 'high',
+      color: null,
       tags: [],
       checklist: [],
       checklistTotal: 0,

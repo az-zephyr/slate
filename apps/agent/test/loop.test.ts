@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CardEvent } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
-import { AgentLoop, isTargetedToAgent } from '../src/loop.js';
+import { AgentLoop, buildPrompt, CARD_FETCH_EVENT_LIMIT, isTargetedToAgent } from '../src/loop.js';
 import {
   makeCommentEvent,
   makeLoopOptions,
@@ -342,6 +342,252 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       expect(appendedBatches[0]?.runId).toBe(processingRunIds[0]);
       expect(appendedBatches[0]?.titles).toEqual(['开始执行本轮任务', '调用 slate read（读取卡片）', '执行命令']);
       expect(callOrder.indexOf('appendRunSteps')).toBeLessThan(callOrder.indexOf('processingClear'));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('deduplicates initial prompt payloads, passes eventLimit to card fetch, and handles resume delta edge cases', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-prompt-p2-'));
+    try {
+      const olderEv = makeCommentEvent({
+        id: '55555555-5555-4555-8555-555555555101',
+        serverSeq: '1',
+        text: '早期历史评论',
+        targetActorIds: [TEST_AGENT_ID],
+      });
+      olderEv.responses = [{ agentId: TEST_AGENT_ID, agentName: 'Codex', status: 'responded' }];
+
+      const triggerEv = makeCommentEvent({
+        id: '55555555-5555-4555-8555-555555555102',
+        serverSeq: '2',
+        text: '本次触发指令',
+        targetActorIds: [TEST_AGENT_ID],
+      });
+
+      const att1 = {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa101',
+        projectId: TEST_PROJECT_ID,
+        cardId: TEST_CARD_ID,
+        filename: 'spec.md',
+        mimeType: 'text/markdown',
+        kind: 'file' as const,
+        sizeBytes: 120,
+        url: '/v1/attachments/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa101/content',
+        localPath: path.join(tmp, 'spec.md'),
+        uploadedByKind: 'human' as const,
+        uploadedByName: '我',
+        createdAt: new Date().toISOString(),
+      };
+
+      const children = Array.from({ length: 22 }, (_, i) => ({
+        id: `33333333-3333-4333-8333-${String(i + 1).padStart(12, '0')}`,
+        projectId: TEST_PROJECT_ID,
+        projectName: '测试项目',
+        parentId: TEST_CARD_ID,
+        defaultAgentId: null,
+        title: `子卡-${i + 1}`,
+        bodyPreview: '预览',
+        status: 'todo' as const,
+        priority: 'medium' as const,
+        color: null,
+        tags: [],
+        checklistTotal: 2,
+        checklistDone: 1,
+        outputCount: 0,
+        attachmentCount: 0,
+        commentCount: 0,
+        pendingDecisionCount: 0,
+        position: i,
+        version: 1,
+        participants: [],
+        archivedAt: null,
+        completedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }));
+
+      const card = makeTestCard({
+        body: '这是一段很长的任务正文_MARKER',
+        attachments: [att1],
+        attachmentCount: 1,
+        decisions: [
+          {
+            id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+            cardId: TEST_CARD_ID,
+            agentId: TEST_AGENT_ID,
+            agentName: 'Codex',
+            driver: 'codex',
+            question: '待确认问题',
+            context: null,
+            options: [],
+            status: 'pending',
+            selectedOptionId: null,
+            selectedOptionLabel: null,
+            responseNote: null,
+            createdAt: new Date().toISOString(),
+            resolvedAt: null,
+          },
+          {
+            id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2',
+            cardId: TEST_CARD_ID,
+            agentId: TEST_AGENT_ID,
+            agentName: 'Codex',
+            driver: 'codex',
+            question: '已结束历史问题',
+            context: null,
+            options: [],
+            status: 'resolved',
+            selectedOptionId: null,
+            selectedOptionLabel: '方案A',
+            responseNote: null,
+            createdAt: new Date().toISOString(),
+            resolvedAt: new Date().toISOString(),
+          },
+        ],
+        children,
+        events: [olderEv, triggerEv],
+        version: 3,
+      });
+
+      const workspace = {
+        workDir: tmp,
+        branch: null,
+        binDir: tmp,
+        skillPath: path.join(tmp, 'SKILL.md'),
+        runtimeConfigFile: path.join(tmp, 'runtime.json'),
+      };
+
+      // 1. Fresh prompt omits duplicate trigger event inside snapshot.events, drops resolved decisions & responses, caps children
+      const fresh = buildPrompt({
+        agentName: 'Codex',
+        driver: 'codex',
+        card,
+        event: triggerEv,
+        workspace,
+        agentId: TEST_AGENT_ID,
+      });
+      expect(fresh).toContain('当前完整卡片数据（JSON）：');
+      expect(fresh.match(/本次触发指令/g)?.length).toBe(1);
+      expect(fresh).toContain('早期历史评论');
+      expect(fresh).toContain('待确认问题');
+      expect(fresh).not.toContain('已结束历史问题');
+      expect(fresh).not.toContain('"responses"');
+      expect(fresh).not.toContain('"bodyPreview"');
+      expect(fresh).toContain('"childrenTotal":22');
+      expect(fresh).toContain('"childrenTruncated":true');
+      expect(fresh).not.toContain('子卡-22');
+
+      // 2. Resume with only self-authored card_updated skips resending body & old attachments
+      const selfUpdateEv: CardEvent = {
+        id: '55555555-5555-4555-8555-555555555103',
+        serverSeq: '3',
+        projectId: TEST_PROJECT_ID,
+        cardId: TEST_CARD_ID,
+        type: 'card_updated',
+        actorKind: 'agent',
+        actorId: TEST_AGENT_ID,
+        actorName: 'Codex',
+        data: { summary: '勾选清单', version: 4 },
+        createdAt: new Date().toISOString(),
+      };
+      const followUpEv = makeCommentEvent({
+        id: '55555555-5555-4555-8555-555555555104',
+        serverSeq: '4',
+        text: '顺便把标题微调下',
+      });
+      const binding = {
+        sessionId: 'sess-1',
+        lastEventId: triggerEv.id,
+        lastEventSeq: '2',
+        workDir: tmp,
+        lastCardVersion: 3,
+        lastAttachmentIds: [att1.id],
+        updatedAt: new Date().toISOString(),
+      };
+
+      const resumeAnchor = buildPrompt({
+        agentName: 'Codex',
+        driver: 'codex',
+        card: { ...card, version: 4, events: [olderEv, triggerEv, selfUpdateEv, followUpEv] },
+        event: followUpEv,
+        workspace,
+        binding,
+        agentId: TEST_AGENT_ID,
+      });
+      expect(resumeAnchor).toContain('卡片状态锚点');
+      expect(resumeAnchor).not.toContain('这是一段很长的任务正文_MARKER');
+      expect(resumeAnchor).not.toContain('spec.md');
+
+      // 3. Resume with external edit OR newly added card attachment (even if version unchanged) resends full content
+      const att2 = { ...att1, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa102', filename: 'new-guide.pdf' };
+      const resumeNewAttachment = buildPrompt({
+        agentName: 'Codex',
+        driver: 'codex',
+        card: { ...card, version: 3, attachments: [att1, att2], events: [olderEv, triggerEv, followUpEv] },
+        event: followUpEv,
+        workspace,
+        binding,
+        agentId: TEST_AGENT_ID,
+      });
+      expect(resumeNewAttachment).toContain('本卡片资料区新增了以下 1 个附件');
+      expect(resumeNewAttachment).toContain('new-guide.pdf');
+      expect(resumeNewAttachment).toContain('卡片最新内容：');
+      expect(resumeNewAttachment).toContain('这是一段很长的任务正文_MARKER');
+
+      // 4. Resume with truncated event gap forces latest card content and shows slate events backfill hint
+      const resumeGap = buildPrompt({
+        agentName: 'Codex',
+        driver: 'codex',
+        card: {
+          ...card,
+          version: 3,
+          events: [{ ...followUpEv, serverSeq: '60' }],
+          eventsTruncated: true,
+          totalEventCount: 60,
+        },
+        event: { ...followUpEv, serverSeq: '60' },
+        workspace,
+        binding,
+        agentId: TEST_AGENT_ID,
+      });
+      expect(resumeGap).toContain('卡片最新内容：');
+      expect(resumeGap).toContain('slate events 2 50');
+
+      // 5. AgentLoop passes eventLimit to api.card()
+      const cardFetchOpts: Array<{ includeRevisions?: boolean; eventLimit?: number } | undefined> = [];
+      let polled = 0;
+      const loop = new AgentLoop(
+        {
+          events: async () => {
+            polled += 1;
+            return polled === 1
+              ? { events: [triggerEv], nextCursor: '2', hasMore: false }
+              : { events: [], nextCursor: '2', hasMore: false };
+          },
+          card: async (_id, opts) => {
+            cardFetchOpts.push(opts);
+            return card;
+          },
+          project: async () => makeTestProject(tmp),
+          comment: async () => triggerEv,
+          processing: async () => ({ ok: true }),
+          processingClear: async () => ({ ok: true }),
+        },
+        makeTestDriver(async opts => {
+          await opts.onSessionStarted('sess-fetch-1');
+          return makeSuccessResult('codex', 'sess-fetch-1');
+        }),
+        makeLoopOptions(tmp, { cardId: TEST_CARD_ID }),
+      );
+      const done = new Promise<void>(resolve => {
+        loop.onIdle = () => resolve();
+      });
+      await loop.init();
+      await loop.tick();
+      await done;
+      await loop.stop();
+      expect(cardFetchOpts).toEqual([{ includeRevisions: false, eventLimit: CARD_FETCH_EVENT_LIMIT }]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

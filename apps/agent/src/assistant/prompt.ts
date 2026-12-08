@@ -1,5 +1,14 @@
-import type { CardAttachment, ClaimedAssistantRunPayload, DriverType } from '@slate/contracts';
+import type { CardAttachment, CardStatus, CardSummary, ClaimedAssistantRunPayload, DriverType } from '@slate/contracts';
 import { resolveUserPath } from '../local.js';
+
+export const ASSISTANT_INLINE_CARD_LIMIT = 30;
+
+const STATUS_DISPLAY_ORDER: Record<CardStatus, number> = {
+  doing: 0,
+  review: 1,
+  todo: 2,
+  done: 3,
+};
 
 function formatAssistantAttachments(attachments: CardAttachment[] | undefined): string[] {
   if (!attachments || attachments.length === 0) return [];
@@ -13,35 +22,112 @@ function formatAssistantAttachments(attachments: CardAttachment[] | undefined): 
   ];
 }
 
+function summarizeBoardOverview(cards: CardSummary[]): string {
+  const counts: Record<CardStatus, number> = { todo: 0, doing: 0, review: 0, done: 0 };
+  let pendingDecisions = 0;
+  for (const c of cards) {
+    counts[c.status] += 1;
+    pendingDecisions += c.pendingDecisionCount;
+  }
+  const decisionSuffix = pendingDecisions > 0 ? `，待确认决策 ${pendingDecisions} 项` : '';
+  return `共 ${cards.length} 张（todo ${counts.todo} / doing ${counts.doing} / review ${counts.review} / done ${counts.done}${decisionSuffix}）`;
+}
+
+function selectPriorityCards(cards: CardSummary[], limit: number): CardSummary[] {
+  return [...cards]
+    .sort((a, b) => {
+      const rankDiff = STATUS_DISPLAY_ORDER[a.status] - STATUS_DISPLAY_ORDER[b.status];
+      if (rankDiff !== 0) return rankDiff;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    })
+    .slice(0, limit);
+}
+
+function formatCardsContext(
+  cards: CardSummary[],
+  options: { includeExistingCards: boolean; hasReadOnlyCli: boolean; isResume: boolean },
+): string {
+  if (!options.includeExistingCards) {
+    return '（用户选择本轮不参考现有卡片）';
+  }
+
+  const overview = summarizeBoardOverview(cards);
+
+  if (options.isResume) {
+    return options.hasReadOnlyCli
+      ? `这是同一助手会话的续跑（不再重复灌入全量卡片列表）。当前看板概览：${overview}。如需核对最新卡片变动、筛选列表或查看单卡详情，请按需使用只读 \`slate list\` / \`slate read <cardId>\`。`
+      : `这是同一助手会话的续跑（沿用上一轮卡片上下文，不再重复灌入全量卡片列表）。当前看板概览：${overview}。`;
+  }
+
+  if (cards.length <= ASSISTANT_INLINE_CARD_LIMIT) {
+    const compactCards = cards.map(c => ({
+      id: c.id,
+      title: c.title,
+      status: c.status,
+      priority: c.priority,
+      tags: c.tags,
+      ...(c.bodyPreview ? { bodyPreview: c.bodyPreview.slice(0, 180) } : {}),
+      checklist: `${c.checklistDone}/${c.checklistTotal}`,
+      ...(c.pendingDecisionCount > 0 ? { pendingDecisions: c.pendingDecisionCount } : {}),
+      ...(c.participants.length > 0
+        ? {
+            participants: c.participants.map(p => ({
+              name: p.agentName,
+              processing: p.processing,
+              activityText: p.activityText,
+            })),
+          }
+        : {}),
+      updatedAt: c.updatedAt,
+    }));
+    return `当前项目看板卡片（${overview}）：${JSON.stringify(compactCards)}`;
+  }
+
+  const indexedCards = selectPriorityCards(cards, ASSISTANT_INLINE_CARD_LIMIT).map(c => {
+    const runningAgents = c.participants.filter(p => p.processing).map(p => p.agentName);
+    return {
+      id: c.id,
+      title: c.title,
+      status: c.status,
+      priority: c.priority,
+      tags: c.tags,
+      checklist: `${c.checklistDone}/${c.checklistTotal}`,
+      ...(c.pendingDecisionCount > 0 ? { pendingDecisions: c.pendingDecisionCount } : {}),
+      ...(runningAgents.length > 0 ? { runningAgents } : {}),
+    };
+  });
+  const omittedCount = cards.length - indexedCards.length;
+  const drilldownHint = options.hasReadOnlyCli
+    ? '请按需使用只读 `slate list --status/--search/--tag/--limit/--offset` 筛选其余卡片，并用 `slate read <cardId>` 查看单卡完整正文、清单与评论。'
+    : '其余卡片已省略；请优先基于概览与优先索引回答，或建议用户缩小范围。';
+  return [
+    `当前项目看板概览：${overview}。为避免一次性塞入过多上下文，以下仅展示优先关注的 ${indexedCards.length} 张精简索引（省略其余 ${omittedCount} 张）；${drilldownHint}`,
+    `优先卡片索引：${JSON.stringify(indexedCards)}`,
+  ].join('\n');
+}
+
 export function buildAssistantPrompt(
   payload: ClaimedAssistantRunPayload,
   agentName: string,
   driver: DriverType,
   attachmentsOverride?: CardAttachment[],
-  options?: { hasReadOnlyCli?: boolean },
+  options?: { hasReadOnlyCli?: boolean; isResume?: boolean },
 ): string {
   const { run, project, cards, agents } = payload;
   const effectiveAttachments = attachmentsOverride ?? payload.attachments ?? [];
-  const compactCards = cards.map(c => ({
-    id: c.id,
-    title: c.title,
-    status: c.status,
-    priority: c.priority,
-    tags: c.tags,
-    bodyPreview: c.bodyPreview.slice(0, 180),
-    checklist: `${c.checklistDone}/${c.checklistTotal}`,
-    participants: c.participants.map(p => ({
-      name: p.agentName,
-      processing: p.processing,
-      activityText: p.activityText,
-    })),
-    updatedAt: c.updatedAt,
-  }));
+  const hasReadOnlyCli = Boolean(options?.hasReadOnlyCli);
+  const isResume = Boolean(options?.isResume);
   const compactAgents = agents.map(a => ({ id: a.id, name: a.name, driver: a.driver, online: a.online }));
 
-  const readOnlyCliRule = options?.hasReadOnlyCli
+  const readOnlyCliRule = hasReadOnlyCli
     ? '1. 绝对不要修改任何本地文件，不要运行 git 写操作，也不要执行任何写入看板的命令。你可以按需使用 PATH 上的只读 `slate` CLI（仅限 `slate list` / `slate read <cardId>` / `slate events [cursor] [limit] [cardId]` / `slate agents`）深入查看卡片完整正文、评论与待确认项；所有看板变更必须通过最终 `proposals` 交给人确认。'
     : '1. 绝对不要修改任何本地文件，不要运行 git 写操作，也不要调用 `slate` CLI 写入看板。';
+
+  const cardsContextLine = formatCardsContext(cards, {
+    includeExistingCards: run.options.includeExistingCards,
+    hasReadOnlyCli,
+    isResume,
+  });
 
   const common = [
     `你是 Slate 看板的项目级助手「${agentName}」（驱动：${driver}）。`,
@@ -50,9 +136,7 @@ export function buildAssistantPrompt(
     '2. 输出分为两段（使用简体中文，简洁克制）：先直接输出给人阅读的中文正文（不要加额外标题前缀），最后紧跟一个 ```slate-json ... ``` 代码块放结构化数据。',
     `项目信息：${JSON.stringify({ id: project.id, name: project.name, description: project.description, hasRootPath: Boolean(project.rootPath) })}`,
     `在线与已注册 Agent：${JSON.stringify(compactAgents)}`,
-    run.options.includeExistingCards
-      ? `当前项目看板卡片（共 ${compactCards.length} 张）：${JSON.stringify(compactCards)}`
-      : '（用户选择本轮不参考现有卡片）',
+    cardsContextLine,
     run.options.readWorkspace && project.rootPath?.trim()
       ? [
           `已开启只读工作区（${resolveUserPath(project.rootPath)}），请按需只读抽查（严禁写入或修改任何文件）：`,

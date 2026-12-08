@@ -34,7 +34,14 @@ const pInfo = { agentId, agentName: 'Codex', driver: 'codex' as const, state: 'r
 const pNil = { activityText: '', branch, lastOutcome: null, lastOutcomeEventId: null, lastOutcomeSummary: null };
 const mkActor = (workDir: string): CardParticipant => ({ ...pInfo, ...pNil, workDir, updatedAt: now });
 const cIds = { id: cardId, projectId, projectName: 'T', parentId: null, defaultAgentId: agentId, title: 'wt' };
-const cBody = { body: '', bodyPreview: '', status: 'doing' as const, priority: 'high' as const, commentCount: 1 };
+const cBody = {
+  body: '',
+  bodyPreview: '',
+  status: 'doing' as const,
+  priority: 'high' as const,
+  color: null,
+  commentCount: 1,
+};
 const cPos = { position: 0, version: 1, events: [ev], ...empty, ...zeros, ...who, ...dates };
 const mkCard = (participants: CardParticipant[] = []): CardDetail => ({ ...cIds, ...cBody, ...cPos, participants });
 const wsBase = { branch: null, gitAvailable: true, skillPath: 'SKILL.md', runtimeConfigFile: 'rt.json' };

@@ -11,8 +11,8 @@ description: Collaborate with the human and sibling CLI agents on Slate cards us
 
 | 命令 | 说明 | 示例 |
 | --- | --- | --- |
-| `slate list [--status todo\|doing\|review\|done] [--search 关键词] [--tag 标签] [--parent 父卡ID]` | 查看当前项目下的任务卡片列表，支持按状态、关键词、标签或父卡筛选 | `slate list --status doing --tag 后端` |
-| `slate read [cardId] [--events <1~200>] [--with-revisions]` | 读取卡片当前快照：正文、清单、输入附件（含本机 `localPath`）、产出、待确认决策、并行参与者与最近 N 条事件（默认 N=30，默认省略全量 `revisions` 快照） | `slate read` |
+| `slate list [--status todo\|doing\|review\|done] [--search 关键词] [--tag 标签] [--parent 父卡ID] [--limit <1~200>] [--offset <0+>]` | 查看当前项目下的精简任务卡片索引与状态分布（默认前 30 条），支持筛选与翻页 | `slate list --status doing --tag 后端` |
+| `slate read [cardId] [--events <0~200>] [--with-revisions]` | 读取卡片精简快照：正文、清单、输入附件（含本机 `localPath`）、产出、待确认决策、并行参与者与最近 N 条事件（默认 N=30，传 `0` 跳过事件查询，默认省略全量 `revisions` 快照） | `slate read` / `slate read --events 0` |
 | `slate events [cursor] [limit] [cardId]` | 按游标分页拉取卡片（默认当前卡，无 `cardId` 时按项目）事件时间线与 `nextCursor`（`limit` 为 `1～200`，默认 `100`） | `slate events 0 50` |
 | `slate agents [--online]` | 只读查看当前项目已注册的协作者 Agent 列表（含 `id`、`driver`、在线状态与正在执行的卡片） | `slate agents --online` |
 | `slate create` | 新建任务卡片或为当前卡**拆分子卡**（传 `parentId`、可选 `defaultAgentId` / `attachmentIds`） | `slate create <<'JSON' ... JSON` |

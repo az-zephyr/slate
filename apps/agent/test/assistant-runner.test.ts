@@ -451,4 +451,103 @@ describe('AssistantRunner', () => {
       rmSync(sandboxProjectDir, { recursive: true, force: true });
     }
   });
+
+  it('uses lightweight resume prompt when sessionId exists and restores full card context on resumeUnavailable fallback', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-resume-'));
+    try {
+      const runPayload = makePayload('66666666-6666-4666-8666-666666666611', '继续分析这张卡');
+      runPayload.run.sessionId = 'old-sess-1';
+      runPayload.run.options.includeExistingCards = true;
+      runPayload.cards = [
+        {
+          id: '33333333-3333-4333-8333-333333333301',
+          projectId: PROJECT_ID,
+          projectName: 'Slate',
+          parentId: null,
+          defaultAgentId: null,
+          title: '待分析卡片标题',
+          bodyPreview: '卡片摘要内容',
+          status: 'doing',
+          priority: 'high',
+          color: null,
+          tags: ['后端'],
+          checklistTotal: 2,
+          checklistDone: 1,
+          outputCount: 0,
+          attachmentCount: 0,
+          commentCount: 0,
+          pendingDecisionCount: 0,
+          position: 0,
+          version: 1,
+          participants: [],
+          archivedAt: null,
+          completedAt: null,
+          createdAt: runPayload.run.createdAt,
+          updatedAt: runPayload.run.updatedAt,
+        },
+      ];
+
+      const queue = [runPayload];
+      const drained = deferred<void>();
+      const prompts: Array<{ sessionId?: string; prompt: string }> = [];
+
+      const driver: CliDriver = {
+        type: 'codex',
+        authMode: 'device_flow',
+        binaryPath: () => '/usr/local/bin/codex',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async opts => {
+          prompts.push({ sessionId: opts.sessionId, prompt: opts.prompt });
+          if (opts.sessionId === 'old-sess-1') {
+            return {
+              driver: 'codex',
+              sessionId: null,
+              outerExit: 1,
+              signal: null,
+              completed: false,
+              aborted: false,
+              resumeUnavailable: true,
+            };
+          }
+          return {
+            driver: 'codex',
+            sessionId: 'fresh-sess-2',
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+            finalOutput: '恢复完成。\n```slate-json\n{"cardRefs":[],"proposals":[]}\n```',
+          };
+        },
+      };
+
+      const runner = new AssistantRunner(
+        {
+          claimAssistantRun: async () => {
+            const next = queue.shift() ?? null;
+            if (!next) drained.resolve();
+            return { claimed: next };
+          },
+          reportAssistantRunProgress: async () => runPayload.run as ProjectAssistantRun,
+        },
+        driver,
+        { agentId: AGENT_ID, agentName: 'Codex', recordsDir: tmp },
+      );
+
+      runner.trigger();
+      await drained.promise;
+      await runner.stop();
+
+      expect(prompts).toHaveLength(2);
+      expect(prompts[0]?.sessionId).toBe('old-sess-1');
+      expect(prompts[0]?.prompt).toContain('这是同一助手会话的续跑');
+      expect(prompts[0]?.prompt).not.toContain('待分析卡片标题');
+
+      expect(prompts[1]?.sessionId).toBeUndefined();
+      expect(prompts[1]?.prompt).not.toContain('这是同一助手会话的续跑');
+      expect(prompts[1]?.prompt).toContain('待分析卡片标题');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

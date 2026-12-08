@@ -9,6 +9,7 @@ import {
 } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  ASSISTANT_INLINE_CARD_LIMIT,
   AssistantRunner,
   buildAssistantPrompt,
   extractVisibleStreamState,
@@ -31,6 +32,7 @@ function makeCard(overrides: Partial<CardSummary> & { id: string; title: string 
     bodyPreview: '',
     status: 'todo',
     priority: 'medium',
+    color: null,
     tags: [],
     checklistTotal: 0,
     checklistDone: 0,
@@ -107,6 +109,7 @@ describe('Assistant Prompt & Output Sanitization', () => {
             bodyPreview: '统一 token 校验',
             status: 'doing',
             priority: 'high',
+            color: null,
             tags: ['鉴权'],
             checklistTotal: 2,
             checklistDone: 1,
@@ -421,5 +424,45 @@ describe('Assistant Prompt & Output Sanitization', () => {
     expect(result.proposals.map(p => p.id)).toEqual(['valid-patch', 'long-archive', 'long-create']);
     expect(result.proposals.every(p => p.summary.length > 0 && p.summary.length <= 200)).toBe(true);
     expect(assistantRunResultSchema.safeParse(result).success).toBe(true);
+  });
+
+  it('progressively loads large boards with priority index and omits full card list on resume', () => {
+    const manyCards = Array.from({ length: ASSISTANT_INLINE_CARD_LIMIT + 5 }, (_, idx) => {
+      const isDoing = idx === ASSISTANT_INLINE_CARD_LIMIT + 3;
+      const isReview = idx === ASSISTANT_INLINE_CARD_LIMIT + 4;
+      const status = isDoing ? 'doing' : isReview ? 'review' : idx < 25 ? 'done' : 'todo';
+      return makeCard({
+        id: `33333333-3333-4333-8333-${String(idx + 1).padStart(12, '0')}`,
+        title: `卡片-${idx + 1}`,
+        bodyPreview: `很长的预览文本-${idx + 1}`,
+        status,
+        updatedAt: `2026-12-08T10:${String(idx).padStart(2, '0')}:00.000Z`,
+      });
+    });
+
+    const payload = makePayload({
+      kind: 'assistant_chat',
+      prompt: '总结目前进行中的风险',
+      cards: manyCards,
+    });
+
+    const largePrompt = buildAssistantPrompt(payload, 'Codex', 'codex', undefined, { hasReadOnlyCli: true });
+    expect(largePrompt).toContain(`共 ${manyCards.length} 张`);
+    expect(largePrompt).toContain(`仅展示优先关注的 ${ASSISTANT_INLINE_CARD_LIMIT} 张精简索引（省略其余 5 张）`);
+    expect(largePrompt).toContain('slate list --status/--search/--tag/--limit/--offset');
+    // High-priority active cards (doing/review) are included, while oldest done cards & bodyPreview are omitted
+    expect(largePrompt).toContain(`卡片-${ASSISTANT_INLINE_CARD_LIMIT + 4}`);
+    expect(largePrompt).toContain(`卡片-${ASSISTANT_INLINE_CARD_LIMIT + 5}`);
+    expect(largePrompt).not.toContain('很长的预览文本-1');
+    expect(largePrompt).not.toContain('"卡片-1"');
+
+    const resumePrompt = buildAssistantPrompt(payload, 'Codex', 'codex', undefined, {
+      hasReadOnlyCli: true,
+      isResume: true,
+    });
+    expect(resumePrompt).toContain('这是同一助手会话的续跑');
+    expect(resumePrompt).toContain(`共 ${manyCards.length} 张`);
+    expect(resumePrompt).not.toContain('优先卡片索引');
+    expect(resumePrompt).not.toContain(`卡片-${ASSISTANT_INLINE_CARD_LIMIT + 4}`);
   });
 });

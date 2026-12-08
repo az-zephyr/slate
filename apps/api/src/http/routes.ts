@@ -132,7 +132,7 @@ const cardListQuery = z
 const cardDetailQuery = z
   .object({
     includeRevisions: optionalQueryBoolean,
-    eventLimit: z.coerce.number().int().min(1).max(200).optional(),
+    eventLimit: z.coerce.number().int().min(0).max(200).optional(),
   })
   .strict();
 

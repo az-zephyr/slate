@@ -5,10 +5,13 @@ import path from 'node:path';
 import {
   CARD_RUN_STEP_BATCH_MAX,
   type CardAttachment,
+  type CardDecision,
   type CardDetail,
   type CardEvent,
+  type CardOutput,
   type CardParticipant,
   type CardRunStepInput,
+  type CardSummary,
   type DriverType,
   type ProcessingClearInput,
   type Project,
@@ -21,6 +24,11 @@ import { type PreparedWorkspace, prepareCardWorkspace } from './workspace.js';
 
 export const DEFAULT_MAX_CONCURRENCY = 5;
 export const MAX_ALLOWED_CONCURRENCY = 16;
+export const CARD_FETCH_EVENT_LIMIT = 50;
+const MAX_INITIAL_HISTORY_EVENTS = 30;
+const MAX_INLINE_CHILDREN = 20;
+const VERSION_MUTATION_EVENT_TYPES = new Set(['card_updated', 'status_changed', 'output_added']);
+const STRIPPED_EVENT_DATA_KEYS = new Set(['mentions', 'targetActorIds', 'routingReason']);
 
 export function parseMaxConcurrency(raw: string | number | undefined): number {
   if (raw === undefined || raw === '') return DEFAULT_MAX_CONCURRENCY;
@@ -115,6 +123,114 @@ function findExistingParticipantWorktree(
   return { workDir: self.workDir, branch: self.branch };
 }
 
+function compactAttachment(a: CardAttachment) {
+  return {
+    id: a.id,
+    filename: a.filename,
+    kind: a.kind,
+    mimeType: a.mimeType,
+    sizeBytes: a.sizeBytes,
+    localPath: a.localPath,
+  };
+}
+
+function compactOutput(o: CardOutput) {
+  return {
+    id: o.id,
+    label: o.label,
+    ...(o.path ? { path: o.path } : {}),
+    ...(o.branch ? { branch: o.branch } : {}),
+    ...(o.summary ? { summary: o.summary } : {}),
+    ...(o.url ? { url: o.url } : {}),
+    ...(o.attachment ? { attachment: compactAttachment(o.attachment) } : {}),
+    actorName: o.actorName,
+    createdAt: o.createdAt,
+  };
+}
+
+function compactPendingDecisions(decisions: CardDecision[]) {
+  return decisions
+    .filter(d => d.status === 'pending')
+    .map(d => ({
+      id: d.id,
+      agentName: d.agentName,
+      question: d.question,
+      ...(d.context ? { context: d.context } : {}),
+      options: d.options,
+      createdAt: d.createdAt,
+    }));
+}
+
+function compactChildCard(c: CardSummary) {
+  return {
+    id: c.id,
+    title: c.title,
+    status: c.status,
+    priority: c.priority,
+    tags: c.tags,
+    checklist: `${c.checklistDone}/${c.checklistTotal}`,
+    ...(c.pendingDecisionCount > 0 ? { pendingDecisions: c.pendingDecisionCount } : {}),
+  };
+}
+
+function compactEventData(data: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (STRIPPED_EVENT_DATA_KEYS.has(key)) continue;
+    if (value === undefined) continue;
+    if (key === 'mentionNames' && Array.isArray(value) && value.length === 0) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+function compactEvent(ev: CardEvent) {
+  return {
+    id: ev.id,
+    serverSeq: ev.serverSeq,
+    type: ev.type,
+    actorKind: ev.actorKind,
+    actorName: ev.actorName,
+    data: compactEventData(ev.data),
+    ...(ev.attachments && ev.attachments.length > 0 ? { attachments: ev.attachments.map(compactAttachment) } : {}),
+    createdAt: ev.createdAt,
+  };
+}
+
+function analyzeResumeDelta(
+  card: CardDetail,
+  binding: SessionBinding,
+  identity: { agentId?: string; agentName: string },
+) {
+  const lastSeq = BigInt(binding.lastEventSeq);
+  const sinceLastEvents = card.events.filter(e => BigInt(e.serverSeq) > lastSeq);
+  const eventsGap = Boolean(
+    card.eventsTruncated && (card.events.length === 0 || BigInt(card.events[0]!.serverSeq) > lastSeq + 1n),
+  );
+
+  const currentAttachments = card.attachments ?? [];
+  const prevAttachmentIds = binding.lastAttachmentIds ? new Set(binding.lastAttachmentIds) : null;
+  const addedCardAttachments = prevAttachmentIds ? currentAttachments.filter(a => !prevAttachmentIds.has(a.id)) : [];
+  const attachmentsChanged =
+    prevAttachmentIds === null ||
+    currentAttachments.length !== prevAttachmentIds.size ||
+    addedCardAttachments.length > 0;
+
+  let hasExternalCardChange = false;
+  if (binding.lastCardVersion === undefined || eventsGap) {
+    hasExternalCardChange = true;
+  } else if (card.version !== binding.lastCardVersion) {
+    const mutationEvents = sinceLastEvents.filter(e => VERSION_MUTATION_EVENT_TYPES.has(e.type));
+    const isSelf = (ev: CardEvent) =>
+      identity.agentId ? ev.actorId === identity.agentId : ev.actorName === identity.agentName;
+    if (mutationEvents.length === 0 || mutationEvents.some(ev => !isSelf(ev))) {
+      hasExternalCardChange = true;
+    }
+  }
+
+  return { sinceLastEvents, eventsGap, addedCardAttachments, attachmentsChanged, hasExternalCardChange };
+}
+
 export function buildPrompt(options: {
   agentName: string;
   driver: DriverType;
@@ -163,15 +279,21 @@ export function buildPrompt(options: {
     );
   }
 
+  const resumeDelta = binding ? analyzeResumeDelta(card, binding, { agentId, agentName }) : null;
   const eventAttachments = resolveEventsAttachments(card, triggerEvents);
   const eventAttachmentLines = formatAttachmentLines(
     eventAttachments,
     `本次触发评论附带以下 ${eventAttachments.length} 个新附件（请务必优先查看这些截图或文件）：`,
   );
-  const cardAttachmentLines = formatAttachmentLines(
-    card.attachments,
-    `本卡片附带以下 ${card.attachments?.length ?? 0} 个输入附件（请优先阅读或查看对应本机文件）：`,
-  );
+  const cardAttachmentLines = binding
+    ? formatAttachmentLines(
+        resumeDelta?.addedCardAttachments,
+        `本卡片资料区新增了以下 ${resumeDelta?.addedCardAttachments.length ?? 0} 个附件（请优先阅读或查看对应本机文件）：`,
+      )
+    : formatAttachmentLines(
+        card.attachments,
+        `本卡片附带以下 ${card.attachments?.length ?? 0} 个输入附件（请优先阅读或查看对应本机文件）：`,
+      );
   const hasStartTransition = triggerEvents.some(e => e.type === 'status_changed');
   const commonHeader = [
     `你是 Slate 看板协作者「${agentName}」（驱动：${driver}）。`,
@@ -188,57 +310,107 @@ export function buildPrompt(options: {
 
   const hydratedEvents = triggerEvents.map(ev => {
     const atts = resolveEventAttachments(card, ev);
-    return atts.length > 0 ? { ...ev, attachments: atts } : ev;
+    return compactEvent(atts.length > 0 ? { ...ev, attachments: atts } : ev);
   });
   const triggerLine =
     hydratedEvents.length > 1
       ? `用户连续发来了 ${hydratedEvents.length} 条触发事件，已自动合并到本轮一次性处理（按时间顺序，JSON）：${JSON.stringify(hydratedEvents)}`
       : `本次触发事件${binding ? '' : '（JSON）'}：${JSON.stringify(hydratedEvents[0])}`;
 
-  if (binding) {
-    const lastSeq = BigInt(binding.lastEventSeq);
-    const addedEvents = card.events.filter(e => !triggerEventIds.has(e.id) && BigInt(e.serverSeq) > lastSeq);
-    return [
+  const compactChecklist = card.checklist.map(item => ({ id: item.id, text: item.text, done: item.done }));
+  const pendingDecisions = compactPendingDecisions(card.decisions);
+
+  if (binding && resumeDelta) {
+    const addedEvents = resumeDelta.sinceLastEvents.filter(e => !triggerEventIds.has(e.id)).map(compactEvent);
+    const lines = [
       ...commonHeader,
       '这是同一张卡片的继续；如记忆与当前卡片正文/状态不一致，以以下最新卡片数据为准。',
       triggerLine,
-      `卡片最新内容：${JSON.stringify({
-        id: card.id,
-        title: card.title,
-        status: card.status,
-        priority: card.priority,
-        tags: card.tags,
-        body: card.body,
-        checklist: card.checklist,
-        outputs: card.outputs,
-        attachments: card.attachments ?? [],
-        version: card.version,
-      })}`,
-      `自上次以来的新增活动：${JSON.stringify(addedEvents)}`,
-    ].join('\n');
+    ];
+
+    if (!resumeDelta.hasExternalCardChange && !resumeDelta.attachmentsChanged) {
+      lines.push(
+        `卡片状态锚点（正文、产出与附件自上次会话以来未发生外部变更；如需核对完整正文/产出/历史请运行 slate read）：${JSON.stringify(
+          {
+            id: card.id,
+            title: card.title,
+            status: card.status,
+            priority: card.priority,
+            version: card.version,
+            checklist: compactChecklist,
+            ...(pendingDecisions.length > 0 ? { decisions: pendingDecisions } : {}),
+          },
+        )}`,
+      );
+    } else {
+      lines.push(
+        `卡片最新内容：${JSON.stringify({
+          id: card.id,
+          title: card.title,
+          status: card.status,
+          priority: card.priority,
+          tags: card.tags,
+          body: card.body,
+          checklist: compactChecklist,
+          outputs: card.outputs.map(compactOutput),
+          attachments: (card.attachments ?? []).map(compactAttachment),
+          ...(pendingDecisions.length > 0 ? { decisions: pendingDecisions } : {}),
+          version: card.version,
+        })}`,
+      );
+    }
+
+    if (resumeDelta.eventsGap) {
+      lines.push(
+        `提示：自上次事件（seq=${binding.lastEventSeq}）以来本卡事件较多，部分较早新增事件已被截断，如需补齐请运行 \`slate events ${binding.lastEventSeq} 50\`。`,
+      );
+    }
+    if (addedEvents.length > 0) {
+      lines.push(`自上次以来的新增活动：${JSON.stringify(addedEvents)}`);
+    }
+    return lines.join('\n');
   }
 
-  const { revisions: _omittedRevisions, events: allEvents, ...cardWithoutRevisions } = card;
-  const maxInitialEvents = 30;
-  let visibleEvents = allEvents;
+  const historyEvents = card.events.filter(e => !triggerEventIds.has(e.id));
+  let visibleHistory = historyEvents;
   let eventsTruncated = Boolean(card.eventsTruncated);
-  if (allEvents.length > maxInitialEvents) {
-    const tail = allEvents.slice(-maxInitialEvents);
-    const tailIds = new Set(tail.map(e => e.id));
-    const missingTriggers = allEvents.filter(e => triggerEventIds.has(e.id) && !tailIds.has(e.id));
-    visibleEvents = [...missingTriggers, ...tail];
+  if (historyEvents.length > MAX_INITIAL_HISTORY_EVENTS) {
+    visibleHistory = historyEvents.slice(-MAX_INITIAL_HISTORY_EVENTS);
     eventsTruncated = true;
   }
+
+  const childrenTotal = card.children.length;
+  const visibleChildren = card.children.slice(0, MAX_INLINE_CHILDREN).map(compactChildCard);
+  const childrenTruncated = childrenTotal > visibleChildren.length;
+
   const initialCardSnapshot = {
-    ...cardWithoutRevisions,
-    events: visibleEvents,
+    id: card.id,
+    ...(card.parentId ? { parentId: card.parentId } : {}),
+    ...(card.defaultAgentId ? { defaultAgentId: card.defaultAgentId } : {}),
+    title: card.title,
+    status: card.status,
+    priority: card.priority,
+    tags: card.tags,
+    body: card.body,
+    checklist: compactChecklist,
+    ...(card.outputs.length > 0 ? { outputs: card.outputs.map(compactOutput) } : {}),
+    ...(pendingDecisions.length > 0 ? { decisions: pendingDecisions } : {}),
+    ...(visibleChildren.length > 0
+      ? {
+          children: visibleChildren,
+          ...(childrenTruncated ? { childrenTotal, childrenTruncated: true } : {}),
+        }
+      : {}),
+    events: visibleHistory.map(compactEvent),
+    version: card.version,
+    updatedAt: card.updatedAt,
     revisionsOmitted: true,
-    ...(eventsTruncated ? { eventsTruncated: true, totalEventCount: card.totalEventCount ?? allEvents.length } : {}),
+    ...(eventsTruncated ? { eventsTruncated: true, totalEventCount: card.totalEventCount ?? card.events.length } : {}),
   };
 
   return [
     ...commonHeader,
-    '说明：以下卡片快照默认不含历史审计 revisions，若需更早事件时间线请使用 `slate events` 分页拉取。',
+    '说明：以下卡片快照已省略历史审计 revisions、已结束决策与触发事件重复内容；若需更早事件请用 `slate events` 分页拉取，若子卡已截断请用 `slate list --parent <cardId>` 查看。',
     `当前完整卡片数据（JSON）：${JSON.stringify(initialCardSnapshot)}`,
     triggerLine,
   ].join('\n');
@@ -446,7 +618,10 @@ export class AgentLoop {
   private async handle(run: ActiveCardRun, signal: AbortSignal): Promise<'completed' | 'deferred'> {
     const jobs = run.jobs;
     const firstJob = jobs[0]!;
-    const card = await this.api.card(firstJob.event.cardId, { includeRevisions: false });
+    const card = await this.api.card(firstJob.event.cardId, {
+      includeRevisions: false,
+      eventLimit: CARD_FETCH_EVENT_LIMIT,
+    });
     if (firstJob.phase === 'recover') {
       await this.api.comment(
         card.id,
@@ -606,6 +781,8 @@ export class AgentLoop {
           lastEventId: latestJob.event.id,
           lastEventSeq: latestJob.event.serverSeq,
           workDir: workspace.workDir,
+          lastCardVersion: card.version,
+          lastAttachmentIds: (card.attachments ?? []).map(a => a.id),
           updatedAt: new Date().toISOString(),
         });
 
@@ -625,13 +802,17 @@ export class AgentLoop {
       const eventAttachments = resolveEventsAttachments(card, coalescedEvents);
 
       const runOnce = (prev?: SessionBinding) => {
+        const prevAttachmentIds = prev?.lastAttachmentIds ? new Set(prev.lastAttachmentIds) : null;
+        const addedCardAttachments = prevAttachmentIds
+          ? (card.attachments ?? []).filter(a => !prevAttachmentIds.has(a.id))
+          : [];
         const addedEventAttachments = prev
           ? card.events
               .filter(e => !coalescedEventIds.has(e.id) && BigInt(e.serverSeq) > BigInt(prev.lastEventSeq))
               .flatMap(e => e.attachments ?? [])
           : [];
         const imagePaths = prev
-          ? collectImagePaths([...addedEventAttachments, ...eventAttachments])
+          ? collectImagePaths([...addedCardAttachments, ...addedEventAttachments, ...eventAttachments])
           : collectImagePaths([...(card.attachments ?? []), ...eventAttachments]);
         return this.driver.run({
           prompt: buildPrompt({
