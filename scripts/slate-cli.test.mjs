@@ -828,6 +828,7 @@ test('slate worktree creates/reuses git worktrees idempotently, reports processi
   assert.deepEqual(JSON.parse(created.out), { ok: true, workDir, branch, created: true, projectRoot: repoDir });
   assert.equal(existsSync(workDir), true);
   assert.equal(String(execGit(['-C', workDir, 'branch', '--show-current'], { encoding: 'utf8' })).trim(), branch);
+  assert.equal(String(execGit(['-C', repoDir, 'status', '--porcelain'], { encoding: 'utf8' })).trim(), '');
   assert.deepEqual(reqs.find(r => r.method === 'POST')?.body, {
     workDir,
     branch,

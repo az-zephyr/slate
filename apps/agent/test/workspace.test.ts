@@ -251,7 +251,7 @@ describe('Workspace & On-Demand Worktree', () => {
       expect(excludeText.match(/\.agents\/skills\/slate-card\//g)?.length).toBe(1);
       expect(excludeText.match(/\.claude\/skills\/slate-card\//g)?.length).toBe(1);
 
-      // Worktree mode also installs native skill cleanly without dirtying worktree git status
+      // Worktree mode also installs native skill cleanly without dirtying worktree or root repo git status
       const wtRes = await prepareCardWorkspace({
         project: proj('worktree', repoDir),
         cardId,
@@ -265,6 +265,24 @@ describe('Workspace & On-Demand Worktree', () => {
       expect(wtRes.skillPath).toBe(path.join(wtRes.workDir, '.agents/skills/slate-card/SKILL.md'));
       expect(existsSync(wtRes.skillPath)).toBe(true);
       expect(String(execGit(['-C', wtRes.workDir, 'status', '--porcelain'], { encoding: 'utf8' })).trim()).toBe('');
+      expect(String(execGit(['-C', repoDir, 'status', '--porcelain'], { encoding: 'utf8' })).trim()).toBe('');
+
+      // Auto mode creates .slate-actors inside the repo while keeping root repo git status clean
+      const autoRes = await prepareCardWorkspace({
+        project: proj('auto', repoDir),
+        cardId,
+        agentId,
+        driver: 'codex',
+        credentialFile: credFile,
+        runId: 'auto-codex',
+        localDir,
+        sandboxDir,
+      });
+      expect(existsSync(autoRes.workDir)).toBe(true);
+      expect(String(execGit(['-C', repoDir, 'status', '--porcelain'], { encoding: 'utf8' })).trim()).toBe('');
+      const updatedExclude = readFileSync(path.join(repoDir, '.git/info/exclude'), 'utf8');
+      expect(updatedExclude.match(/\.slate-worktrees\//g)?.length).toBe(1);
+      expect(updatedExclude.match(/\.slate-actors\//g)?.length).toBe(1);
 
       // Non-git shared directory installs skill without failing on git exclude
       const plainShared = await prepareCardWorkspace({

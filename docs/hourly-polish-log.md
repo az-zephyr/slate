@@ -31,7 +31,7 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- （暂无）
+- [ ] 定向减法体检：将 `scripts/slate-cli.mjs`（1117 行）按业务职责扁平拆分为帮助文本 / 精简投影 / 命令分发模块，并同步拆分超千行的 `scripts/slate-cli.test.mjs`（1145 行）
 
 ---
 
@@ -39,8 +39,7 @@
 
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
-| 2026-12-09 09:38 | 定向减法体检与文档同步 | 将 `packages/contracts/src/index.ts`（943 行）按业务域扁平拆分为 `shared.ts` / `projects.ts` / `attachments.ts` / `runs.ts` / `cards.ts` / `assistant.ts` 并由 `index.ts` 统一重导出，清理未引用的 `IMAGE_ATTACHMENT_ACCEPT` 死导出，同时在 `tsconfig.base.json` 开启 `allowImportingTsExtensions` 与 `noEmit` 以兼容 Node 22 原生 TS 单测 | `pnpm check` / `pnpm build` 全通过 | `refactor(contracts): split schemas and types into domain modules` |
-| 2026-12-09 17:38 | 定向减法体检与文档同步 | 将 `apps/agent/src/loop.ts`（844 行）中独立的 Prompt 构造与格式化逻辑扁平拆分为 `apps/agent/src/prompt.ts`（333 行），`loop.ts` 瘦身至 521 行；清理 `DEFAULT_MAX_CONCURRENCY` / `MAX_ALLOWED_CONCURRENCY` 未引用死导出并同步更新单测导入路径 | `pnpm check` / `pnpm build` 全通过 | `refactor(agent): extract prompt construction from loop into prompt module` |
+| 2026-12-10 01:38 | 真实故障与数据一致性 | 修复绑定 Git 仓库在 `auto` / `worktree` 模式及 `slate worktree` 下创建的 `.slate-actors/` 与 `.slate-worktrees/` 未写入 `.git/info/exclude` 导致宿主仓库 `git status` 被未跟踪目录污染的问题，并补充工作区与 CLI 单测验证宿主仓库保持干净 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): exclude managed .slate-actors and .slate-worktrees via git info/exclude` |
 
 ---
 
