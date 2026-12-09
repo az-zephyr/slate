@@ -31,7 +31,7 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- （暂无）
+- [ ] 定向减法体检：`packages/contracts/src/index.ts`（902 行）已超 ~800 行阈值，按业务域（项目与 Agent、卡片与协作、运行步骤流、项目助手等）扁平拆分并由 `index.ts` 统一重导出，同时顺带清理未引用的死代码或冗余导出。
 
 ---
 
@@ -39,9 +39,9 @@
 
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
-| 2026-12-07 01:39 | 定向减法与拆分 | 按业务域拆分 1003 行的 `apps/agent/test/loop.test.ts` 为路由/会话/步骤（`loop.test.ts` 349 行）与附件注入/沙箱隔离（`loop-attachments.test.ts` 308 行），并提取 `apps/agent/test/loop-fixtures.ts`（142 行）复用 `Project`/`CardDetail`/`CliDriver`/事件构造工厂，净减 204 行重复样板且断言全覆盖 | `pnpm check` / `pnpm build` 全通过 | `test(agent): split loop tests by domain and extract shared fixtures` |
-| 2026-12-07 09:39 | 定向减法与拆分 | 按独立职责拆分 900 行的 `apps/web/src/card-drawer/CardCommentsSection.tsx` 为评论流/附件预览与灯箱（`CardCommentsSection.tsx` 481 行）和评论输入/@提及/草稿上传（`CardCommentComposer.tsx` 488 行），移除 `CardCommentsHandle` 未使用的 `insertMention` 死接口并隔离评论区预览报错与输入区上传报错 | `pnpm check` / `pnpm build` 全通过 | `refactor(web): split CardCommentsSection into feed and composer` |
-| 2026-12-07 17:39 | 定向减法与拆分 | 按独立职责扁平拆分 860 行的 `apps/web/src/App.tsx` 为顶层编排（`App.tsx` 489 行）、数据加载与 SSE 同步（`useBoardData.ts` 281 行）、顶部导航栏（`BoardTopbar.tsx` 151 行）与底部状态栏（`BoardStatusBar.tsx` 113 行），收口项目持久化/流式订阅与状态计数派生逻辑 | `pnpm check` / `pnpm build` 全通过 | `refactor(web): split App into board data hook, topbar, and status bar` |
+| 2026-12-08 01:39 | 真实故障与数据一致性 | 修复 `AssistantRunner` 在准备/执行/上报 `succeeded` 抛未预期异常时仅打日志不回传终态导致项目助手任务永久卡在 `running` 的故障，同时补齐异常路径的临时附件目录清理与准备阶段取消跳过拉起 CLI，并补充对应单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): report terminal status when assistant run throws or aborts during setup` |
+| 2026-12-08 09:39 | 真实故障与数据一致性 | 修复 `AgentLoop` 持久化状态时从未清理已完成任务导致 `agent-cursor-*.json` 与内存 `state.jobs` 无限增长的问题：在 `save()` 前裁剪 `phase === 'done'` 且 `serverSeq <= cursor` 的历史记录，保留活跃与游标之后的任务并补充单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): prune completed jobs at or below cursor when persisting loop state` |
+| 2026-12-08 17:40 | 真实故障与数据一致性 | 修复 `stopCardAgent` 及卡片移回 `todo` 自动止停时仅将 `card_participants` 置为 `paused`、未同步收口 `card_agent_runs` 导致离线/崩溃止停后运行记录长期卡在 `running` 的问题：新增 `stopRunningCardRuns` 同步置为 `stopped` 并推送 `card_run_step` SSE，同时补充对应单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): close running card_agent_runs when stopping an agent` |
 
 ---
 

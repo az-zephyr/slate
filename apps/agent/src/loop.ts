@@ -418,7 +418,13 @@ export class AgentLoop {
     this.options.log?.(`[${this.options.agentName}] ${msg}`);
   }
 
+  private pruneDoneJobs() {
+    const cursor = BigInt(this.state.cursor);
+    this.state.jobs = this.state.jobs.filter(job => job.phase !== 'done' || BigInt(job.event.serverSeq) > cursor);
+  }
+
   async save() {
+    this.pruneDoneJobs();
     const snapshot = structuredClone(this.state);
     this.saves = this.saves.catch(() => {}).then(() => atomicJson(this.options.cursorFile, snapshot));
     await this.saves;

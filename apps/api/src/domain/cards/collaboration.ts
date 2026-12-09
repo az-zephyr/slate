@@ -14,7 +14,7 @@ import { type Pool, transaction } from '../../db/pool.js';
 import { HttpError } from '../../http/errors.js';
 import { bindAttachmentsToComment, fetchAttachmentsByEventIds, validateCommentAttachments } from '../attachments.js';
 import { notifyAfterCommit, type PublishNotification } from '../notifications.js';
-import { finalizeCardRun, upsertCardRunStart } from './runs.js';
+import { finalizeCardRun, stopRunningCardRuns, upsertCardRunStart } from './runs.js';
 import {
   appendEvent,
   assertAgentProjectAccess,
@@ -180,6 +180,7 @@ export async function stopCardAgent(
          updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
       [cardId, agentId],
     );
+    await stopRunningCardRuns(client, { cardId, agentId, summary: '已请求停止' }, publish);
 
     const event = await appendEvent(
       client,
