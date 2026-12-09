@@ -31,7 +31,7 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- [ ] 定向减法体检：`apps/agent/src/loop.ts`（845 行）已超 ~800 行阈值，按独立业务职责（状态持久化、事件分发与任务执行等）做扁平拆分并顺带排查死代码。
+- （暂无）
 
 ---
 
@@ -40,6 +40,7 @@
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
 | 2026-12-09 09:38 | 定向减法体检与文档同步 | 将 `packages/contracts/src/index.ts`（943 行）按业务域扁平拆分为 `shared.ts` / `projects.ts` / `attachments.ts` / `runs.ts` / `cards.ts` / `assistant.ts` 并由 `index.ts` 统一重导出，清理未引用的 `IMAGE_ATTACHMENT_ACCEPT` 死导出，同时在 `tsconfig.base.json` 开启 `allowImportingTsExtensions` 与 `noEmit` 以兼容 Node 22 原生 TS 单测 | `pnpm check` / `pnpm build` 全通过 | `refactor(contracts): split schemas and types into domain modules` |
+| 2026-12-09 17:38 | 定向减法体检与文档同步 | 将 `apps/agent/src/loop.ts`（844 行）中独立的 Prompt 构造与格式化逻辑扁平拆分为 `apps/agent/src/prompt.ts`（333 行），`loop.ts` 瘦身至 521 行；清理 `DEFAULT_MAX_CONCURRENCY` / `MAX_ALLOWED_CONCURRENCY` 未引用死导出并同步更新单测导入路径 | `pnpm check` / `pnpm build` 全通过 | `refactor(agent): extract prompt construction from loop into prompt module` |
 
 ---
 

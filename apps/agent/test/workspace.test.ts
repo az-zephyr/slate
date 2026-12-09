@@ -5,7 +5,8 @@ import type { CardDetail, CardEvent, CardParticipant, Project } from '@slate/con
 import { describe, expect, it } from 'vitest';
 import { execGit } from '../../../scripts/git-worktree.mjs';
 import type { CliDriver } from '../src/drivers/index.js';
-import { AgentLoop, buildPrompt } from '../src/loop.js';
+import { AgentLoop } from '../src/loop.js';
+import { buildPrompt } from '../src/prompt.js';
 import { prepareCardWorkspace } from '../src/workspace.js';
 
 const agentId = '11111111-1111-4111-8111-111111111111';

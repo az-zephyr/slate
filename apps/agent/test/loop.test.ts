@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CardEvent } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
-import { AgentLoop, buildPrompt, CARD_FETCH_EVENT_LIMIT, isTargetedToAgent } from '../src/loop.js';
+import { AgentLoop, CARD_FETCH_EVENT_LIMIT, isTargetedToAgent } from '../src/loop.js';
+import { buildPrompt } from '../src/prompt.js';
 import {
   makeCommentEvent,
   makeLoopOptions,
