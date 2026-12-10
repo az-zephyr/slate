@@ -9,6 +9,7 @@ import { buildCardUrl, SEARCH_DEBOUNCE_MS } from './board-state';
 import { CardDrawer } from './CardDrawer';
 import { CreateCardModal } from './CreateCardModal';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
+import { useI18n } from './i18n';
 import { BOARD_COLUMNS, KanbanBoard, type QuickCardCreatedInfo } from './KanbanBoard';
 import { ProjectAssistantPanel } from './ProjectAssistantPanel';
 import { ProjectModal } from './ProjectModal';
@@ -21,6 +22,7 @@ interface FloatingToastState {
 }
 
 export function App() {
+  const { t } = useI18n();
   const [selectedCardId, setSelectedCardId] = useState<string | null>(() =>
     /^#card=[0-9a-f-]{36}$/.test(location.hash) ? location.hash.slice(6) : null,
   );
@@ -175,8 +177,8 @@ export function App() {
         Boolean(activeSearch) || createdList.some(c => filterAgentId && c.defaultAgentId !== filterAgentId);
       if (hiddenLikely) {
         showToast({
-          message: `已创建 ${createdList.length} 张卡片（可能被当前筛选隐藏）`,
-          actionLabel: '清空筛选查看',
+          message: t('app.cardsCreatedHidden', { count: createdList.length }),
+          actionLabel: t('app.clearFiltersToView'),
           onAction: clearFilters,
         });
         return;
@@ -185,7 +187,7 @@ export function App() {
     if (createdList.length === 1) {
       openCard(createdList[0]!.id);
     } else if (createdList.length > 1) {
-      showToast({ message: `已创建 ${createdList.length} 张任务卡片` });
+      showToast({ message: t('app.cardsCreated', { count: createdList.length }) });
     }
   }
 
@@ -197,13 +199,13 @@ export function App() {
       const hiddenByAgent = Boolean(filterAgentId);
       if (hiddenBySearch || hiddenByAgent) {
         showToast({
-          message: '已创建卡片（可能被当前筛选隐藏）',
-          actionLabel: '清空筛选查看',
+          message: t('app.cardCreatedHidden'),
+          actionLabel: t('app.clearFiltersToView'),
           onAction: clearFilters,
         });
       }
     },
-    [loadAll, debouncedSearch, filterAgentId, showToast, clearFilters],
+    [loadAll, debouncedSearch, filterAgentId, showToast, clearFilters, t],
   );
 
   const handleProjectSaved = useCallback(
@@ -226,8 +228,10 @@ export function App() {
     await loadAll();
     showToast({
       message: rootPath
-        ? `本机目录已更新：${rootPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') || rootPath}`
-        : '已切换为临时目录',
+        ? t('app.rootPathUpdated', {
+            path: rootPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') || rootPath,
+          })
+        : t('app.rootPathTemp'),
     });
   }
 
@@ -240,7 +244,7 @@ export function App() {
     await loadAll();
     const picked = agents.find(a => a.id === agentId);
     if (picked) {
-      showToast({ message: `默认 Agent 已切换为 ${picked.name}` });
+      showToast({ message: t('app.defaultAgentSwitched', { name: picked.name }) });
     }
   }
 
@@ -272,17 +276,17 @@ export function App() {
         await loadAll();
         if (startingFromTodo) {
           showToast({
-            message: effectiveAgent ? `已开始执行，正在唤醒 ${effectiveAgent.name}` : '已移入进行中',
+            message: effectiveAgent ? t('app.cardStartedWake', { name: effectiveAgent.name }) : t('app.cardMovedDoing'),
           });
         } else if (stoppingToTodo) {
-          showToast({ message: '已移回待办，并自动停止正在执行的 Agent' });
+          showToast({ message: t('app.cardStoppedToTodo') });
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : '移动卡片失败');
+        setError(err instanceof Error ? err.message : t('app.moveCardFailed'));
         await loadAll();
       }
     },
-    [cards, currentProject, agents, setCards, setError, loadAll, showToast],
+    [cards, currentProject, agents, setCards, setError, loadAll, showToast, t],
   );
 
   const cardsByColumn = useMemo(() => {
@@ -339,9 +343,14 @@ export function App() {
                 aria-busy={retrying}
                 onClick={() => void handleRetryLoad()}
               >
-                {retrying ? '重试中…' : '重试'}
+                {retrying ? t('app.retrying') : t('common.retry')}
               </button>
-              <button type="button" className="icon-btn xs" aria-label="关闭错误提示" onClick={() => setError('')}>
+              <button
+                type="button"
+                className="icon-btn xs"
+                aria-label={t('app.dismissError')}
+                onClick={() => setError('')}
+              >
                 <X size={13} />
               </button>
             </div>
@@ -354,7 +363,7 @@ export function App() {
               <SearchX size={15} />
             </span>
             <div className="board-filter-empty-body">
-              <span className="board-filter-empty-title">没有匹配的任务</span>
+              <span className="board-filter-empty-title">{t('app.noMatchingTasks')}</span>
               <div className="board-filter-empty-chips">
                 {debouncedSearch && (
                   <span className="board-filter-empty-chip" title={debouncedSearch}>
@@ -362,13 +371,15 @@ export function App() {
                   </span>
                 )}
                 {filterAgentId && (
-                  <span className="board-filter-empty-chip is-agent">@{filteredAgentName ?? '协作者'}</span>
+                  <span className="board-filter-empty-chip is-agent">
+                    @{filteredAgentName ?? t('app.collaborator')}
+                  </span>
                 )}
               </div>
             </div>
             <button type="button" className="board-filter-empty-clear" onClick={clearFilters}>
               <RotateCcw size={12} />
-              <span>清空筛选</span>
+              <span>{t('app.clearFilters')}</span>
             </button>
           </div>
         )}
@@ -465,7 +476,12 @@ export function App() {
               {toast.actionLabel}
             </button>
           )}
-          <button type="button" className="icon-btn xs" aria-label="关闭提示" onClick={() => setToast(null)}>
+          <button
+            type="button"
+            className="icon-btn xs"
+            aria-label={t('app.dismissToast')}
+            onClick={() => setToast(null)}
+          >
             <X size={13} />
           </button>
         </div>

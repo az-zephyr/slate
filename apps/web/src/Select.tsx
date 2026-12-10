@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useI18n } from './i18n';
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -24,10 +25,12 @@ export function Select<T extends string = string>({
   options,
   onChange,
   className = '',
-  placeholder = '请选择',
+  placeholder,
   disabled = false,
   'aria-label': ariaLabel,
 }: SelectProps<T>) {
+  const { t } = useI18n();
+  const resolvedPlaceholder = placeholder ?? t('select.placeholder');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number; placeAbove: boolean } | null>(
@@ -137,7 +140,7 @@ export function Select<T extends string = string>({
       >
         <span className="ui-select-value">
           {selected?.dotColor && <span className="ui-select-dot" style={{ backgroundColor: selected.dotColor }} />}
-          <span className="ui-select-text">{selected ? selected.label : placeholder}</span>
+          <span className="ui-select-text">{selected ? selected.label : resolvedPlaceholder}</span>
         </span>
         <ChevronDown size={14} className="ui-select-chevron" />
       </button>

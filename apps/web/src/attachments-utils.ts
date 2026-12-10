@@ -65,35 +65,52 @@ export function validateAttachmentFiles(
   existingCount: number,
   maxCount = CARD_MAX_ATTACHMENTS,
   maxBytes = ATTACHMENT_MAX_BYTES,
-  options: { imagesOnly?: boolean } = {},
+  options: { imagesOnly?: boolean; locale?: 'zh-CN' | 'en' } = {},
 ): { valid: File[]; error?: string } {
   const imagesOnly = options.imagesOnly ?? false;
+  const isEn = options.locale === 'en';
   const valid: File[] = [];
   const errors: string[] = [];
   let remaining = Math.max(0, maxCount - existingCount);
 
   for (const file of files) {
+    const fallbackName = file.name || (isEn ? 'file' : '文件');
     if (file.size === 0) {
-      errors.push(`「${file.name || '文件'}」内容为空，已跳过`);
+      errors.push(isEn ? `"${fallbackName}" is empty and was skipped` : `「${fallbackName}」内容为空，已跳过`);
       continue;
     }
     if (imagesOnly && !isSupportedImageFile(file)) {
-      errors.push(`「${file.name || '文件'}」不是图片（仅支持 PNG / JPG / WebP / GIF）`);
+      errors.push(
+        isEn
+          ? `"${fallbackName}" is not a supported image (PNG / JPG / WebP / GIF only)`
+          : `「${fallbackName}」不是图片（仅支持 PNG / JPG / WebP / GIF）`,
+      );
       continue;
     }
     if (file.size > maxBytes) {
-      errors.push(`「${file.name || '文件'}」超过 ${Math.round(maxBytes / (1024 * 1024))}MB 限制`);
+      const limitMb = Math.round(maxBytes / (1024 * 1024));
+      errors.push(
+        isEn ? `"${fallbackName}" exceeds the ${limitMb}MB limit` : `「${fallbackName}」超过 ${limitMb}MB 限制`,
+      );
       continue;
     }
     if (remaining <= 0) {
-      errors.push(imagesOnly ? `最多支持 ${maxCount} 张图片` : `最多支持 ${maxCount} 个附件`);
+      errors.push(
+        imagesOnly
+          ? isEn
+            ? `Up to ${maxCount} images allowed`
+            : `最多支持 ${maxCount} 张图片`
+          : isEn
+            ? `Up to ${maxCount} attachments allowed`
+            : `最多支持 ${maxCount} 个附件`,
+      );
       break;
     }
     valid.push(file);
     remaining -= 1;
   }
 
-  return { valid, ...(errors.length > 0 ? { error: errors.join('；') } : {}) };
+  return { valid, ...(errors.length > 0 ? { error: errors.join(isEn ? '; ' : '；') } : {}) };
 }
 
 export function extractClipboardFiles(clipboardData: DataTransfer | null | undefined): File[] {

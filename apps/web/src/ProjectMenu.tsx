@@ -1,6 +1,7 @@
 import type { Project } from '@slate/contracts';
 import { Check, ChevronDown, Folder, Plus, Settings } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from './i18n';
 
 interface ProjectMenuProps {
   projects: Project[];
@@ -18,6 +19,7 @@ export function ProjectMenu({
   onCreateProject,
   onEditProject,
 }: ProjectMenuProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -52,16 +54,21 @@ export function ProjectMenu({
         className={`project-trigger ${open ? 'open' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="切换或管理工作空间"
+        aria-label={t('projectMenu.triggerAria')}
         onClick={() => setOpen(v => !v)}
       >
-        <span className="project-trigger-name">{currentProject?.name ?? '看板'}</span>
+        <span className="project-trigger-name">{currentProject?.name ?? t('projectMenu.fallbackName')}</span>
         <ChevronDown size={14} className="ui-select-chevron" />
       </button>
 
       {open && (
-        <div ref={menuRef} role="menu" aria-label="工作空间菜单" className="dropdown-panel project-menu-panel">
-          <div className="dropdown-section-label">切换工作空间</div>
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={t('projectMenu.menuAria')}
+          className="dropdown-panel project-menu-panel"
+        >
+          <div className="dropdown-section-label">{t('projectMenu.switchSection')}</div>
           <div className="dropdown-list">
             {projects.map(p => {
               const isSelected = currentProject?.id === p.id;
@@ -100,7 +107,7 @@ export function ProjectMenu({
           >
             <span className="dropdown-item-left">
               <Plus size={14} className="dropdown-item-icon" />
-              <span>新建工作空间</span>
+              <span>{t('projectMenu.newProject')}</span>
             </span>
           </button>
 
@@ -116,7 +123,7 @@ export function ProjectMenu({
             >
               <span className="dropdown-item-left">
                 <Settings size={14} className="dropdown-item-icon" />
-                <span>工作空间设置</span>
+                <span>{t('projectMenu.settings')}</span>
               </span>
             </button>
           )}

@@ -15,6 +15,7 @@ export default defineConfig({
   use: {
     ...devices['Desktop Chrome'],
     channel: 'chrome',
+    locale: 'zh-CN',
     launchOptions: { chromiumSandbox: true },
     baseURL: webOrigin,
     trace: 'off',

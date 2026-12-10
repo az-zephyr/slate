@@ -85,7 +85,7 @@ function mapRun(row: AssistantRunRow): ProjectAssistantRun {
 
 async function readRunRow(db: Pool | Client, id: string): Promise<AssistantRunRow> {
   const row = (await db.query<AssistantRunRow>(`${RUN_SELECT} WHERE r.id = $1`, [id])).rows[0];
-  if (!row) throw new HttpError(404, '助手任务不存在');
+  if (!row) throw new HttpError(404, 'Assistant run not found');
   return row;
 }
 
@@ -101,7 +101,7 @@ export async function createAssistantRun(
   await transaction(pool, async client => {
     const project = (await client.query<{ id: string }>('SELECT id FROM projects WHERE id = $1', [input.projectId]))
       .rows[0];
-    if (!project) throw new HttpError(404, '项目不存在');
+    if (!project) throw new HttpError(404, 'Project not found');
 
     const agent = (
       await client.query<{ id: string; project_id: string | null; enabled: number }>(
@@ -109,10 +109,10 @@ export async function createAssistantRun(
         [input.agentId],
       )
     ).rows[0];
-    if (!agent) throw new HttpError(404, '指定的 Agent 不存在');
-    if (!agent.enabled) throw new HttpError(400, '指定的 Agent 已停用');
+    if (!agent) throw new HttpError(404, 'Specified agent not found');
+    if (!agent.enabled) throw new HttpError(400, 'Specified agent is disabled');
     if (agent.project_id && agent.project_id !== input.projectId) {
-      throw new HttpError(403, '该 Agent 未绑定到此项目');
+      throw new HttpError(403, 'This agent is not bound to this project');
     }
 
     const attachmentIds = await validateAssistantRunAttachments(client, input.projectId, input.attachmentIds ?? []);
@@ -320,13 +320,13 @@ export async function streamAssistantRunDelta(
         status: AssistantRunStatus;
       }>('SELECT project_id, thread_id, kind, agent_id, status FROM project_assistant_runs WHERE id = $1', [runId])
     ).rows[0];
-    if (!row) throw new HttpError(404, '助手任务不存在');
-    if (row.agent_id !== agent.id) throw new HttpError(403, '无权推送其他 Agent 的流式输出');
+    if (!row) throw new HttpError(404, 'Assistant run not found');
+    if (row.agent_id !== agent.id) throw new HttpError(403, 'Not allowed to push stream output for another agent');
     if (row.status !== 'running' && row.status !== 'queued') return { ok: true as const };
     meta = { projectId: row.project_id, threadId: row.thread_id, kind: row.kind, agentId: row.agent_id };
     activeRunMeta.set(runId, meta);
   } else if (meta.agentId !== agent.id) {
-    throw new HttpError(403, '无权推送其他 Agent 的流式输出');
+    throw new HttpError(403, 'Not allowed to push stream output for another agent');
   }
 
   publish?.({
@@ -351,7 +351,7 @@ export async function reportAssistantRunProgress(
 ): Promise<ProjectAssistantRun> {
   await transaction(pool, async client => {
     const current = await readRunRow(client, runId);
-    if (current.agent_id !== agent.id) throw new HttpError(403, '无权更新其他 Agent 的助手任务');
+    if (current.agent_id !== agent.id) throw new HttpError(403, "Not allowed to update another agent's assistant run");
     if (['succeeded', 'failed', 'cancelled'].includes(current.status)) {
       activeRunMeta.delete(runId);
       return;
@@ -472,12 +472,13 @@ export async function applyAssistantProposals(
     for (const action of pendingActions) {
       if (action.type === 'update_card' || action.type === 'archive_card') {
         const projectId = cardProjects.get(action.cardId);
-        if (!projectId) throw new HttpError(404, '提案目标卡片不存在');
-        if (projectId !== run.projectId) throw new HttpError(400, '提案目标卡片不属于当前项目');
+        if (!projectId) throw new HttpError(404, 'Proposal target card not found');
+        if (projectId !== run.projectId)
+          throw new HttpError(400, 'Proposal target card does not belong to this project');
       } else if (action.type === 'create_card' && action.draft.parentId) {
         const projectId = cardProjects.get(action.draft.parentId);
-        if (!projectId) throw new HttpError(404, '父卡片不存在');
-        if (projectId !== run.projectId) throw new HttpError(400, '父卡片必须属于同一项目');
+        if (!projectId) throw new HttpError(404, 'Parent card not found');
+        if (projectId !== run.projectId) throw new HttpError(400, 'Parent card must belong to the same project');
       }
     }
   }

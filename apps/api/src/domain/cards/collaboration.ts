@@ -50,7 +50,7 @@ export async function addComment(
           [cardId, input.replyTo],
         )
       ).rows[0];
-      if (!replyEvent) throw new HttpError(400, '回复的目标事件不存在');
+      if (!replyEvent) throw new HttpError(400, 'Reply target event not found');
     }
 
     let mentionAgents: Array<{ id: string; name: string; driver: DriverType }> = [];
@@ -167,9 +167,9 @@ export async function stopCardAgent(
         [agentId],
       )
     ).rows[0];
-    if (!agent) throw new HttpError(404, 'Agent 不存在');
+    if (!agent) throw new HttpError(404, 'Agent not found');
     if (agent.project_id && agent.project_id !== current.project_id) {
-      throw new HttpError(403, `Agent「${agent.name}」不属于当前项目`);
+      throw new HttpError(403, `Agent "${agent.name}" does not belong to this project`);
     }
 
     await client.query(

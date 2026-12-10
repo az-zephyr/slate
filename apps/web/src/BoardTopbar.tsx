@@ -1,6 +1,7 @@
 import type { AgentInfo, Project } from '@slate/contracts';
-import { Plus, Search, SquareTerminal, X } from 'lucide-react';
+import { Globe, Plus, Search, SquareTerminal, X } from 'lucide-react';
 import { FilterPopover } from './FilterPopover';
+import { useI18n } from './i18n';
 import { ProjectMenu } from './ProjectMenu';
 
 export interface BoardTopbarProps {
@@ -46,6 +47,7 @@ export function BoardTopbar({
   onToggleAssistant,
   onCreateCard,
 }: BoardTopbarProps) {
+  const { locale, toggleLocale, t } = useI18n();
   const onlineAgents = agents.filter(a => a.online);
   const authIssueAgents = agents.filter(a => a.online && ['expired', 'logged_out', 'error'].includes(a.loginState));
   const runningAgents = agents.filter(a => a.activeCards.length > 0);
@@ -89,11 +91,16 @@ export function BoardTopbar({
                   e.currentTarget.blur();
                 }
               }}
-              placeholder="搜索任务…"
-              aria-label="搜索标题、正文或标签"
+              placeholder={t('topbar.searchPlaceholder')}
+              aria-label={t('topbar.searchAriaLabel')}
             />
             {search && (
-              <button type="button" className="search-clear" aria-label="清空搜索" onClick={onClearSearch}>
+              <button
+                type="button"
+                className="search-clear"
+                aria-label={t('topbar.clearSearch')}
+                onClick={onClearSearch}
+              >
                 <X size={12} />
               </button>
             )}
@@ -114,8 +121,18 @@ export function BoardTopbar({
         <div className="topbar-actions">
           <button
             type="button"
+            className="assistant-trigger has-tooltip"
+            data-tooltip={locale === 'zh-CN' ? t('locale.switchToEn') : t('locale.switchToZh')}
+            aria-label={locale === 'zh-CN' ? t('locale.switchToEn') : t('locale.switchToZh')}
+            onClick={toggleLocale}
+          >
+            <Globe size={13} />
+            <span className="assistant-trigger-label">{t('locale.buttonLabel')}</span>
+          </button>
+          <button
+            type="button"
             className={`agent-pill has-tooltip ${authIssueAgents.length ? 'danger' : runningAgents.length ? 'accent' : onlineAgents.length ? 'success' : 'neutral'}`}
-            data-tooltip="管理本机 Agent"
+            data-tooltip={t('topbar.manageAgentsTooltip')}
             onClick={onOpenAgents}
           >
             <span
@@ -126,23 +143,23 @@ export function BoardTopbar({
               }
             />
             {authIssueAgents.length > 0
-              ? `${authIssueAgents.length} 个 Agent 登录失效`
+              ? t('topbar.agentsAuthIssue', { count: authIssueAgents.length })
               : runningAgents.length > 0
-                ? `${runningAgents.length} 个 Agent 执行中`
-                : `${onlineAgents.length} 个 Agent 在线`}
+                ? t('topbar.agentsRunning', { count: runningAgents.length })
+                : t('topbar.agentsOnline', { count: onlineAgents.length })}
           </button>
           <button
             type="button"
             className={`assistant-trigger has-tooltip ${assistantOpen ? 'active' : ''}`}
-            data-tooltip="空间助手 (⌘K)"
+            data-tooltip={t('topbar.assistantTooltip')}
             aria-pressed={assistantOpen}
             onClick={onToggleAssistant}
           >
             <SquareTerminal size={14} />
-            <span className="assistant-trigger-label">助手</span>
+            <span className="assistant-trigger-label">{t('topbar.assistantLabel')}</span>
           </button>
           <button type="button" className="btn primary small" onClick={onCreateCard}>
-            <Plus size={15} /> 新建任务
+            <Plus size={15} /> {t('topbar.newCard')}
           </button>
         </div>
       </div>

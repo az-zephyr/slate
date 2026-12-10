@@ -206,7 +206,7 @@ describe('Card Decisions & Mention Guards API', () => {
       },
     });
     expect(createWithDisabledMention.statusCode).toBe(400);
-    expect(createWithDisabledMention.json().message).toContain('已停用');
+    expect(createWithDisabledMention.json().message).toContain('disabled');
 
     const commentWithMixedDisabledMention = await app.inject({
       method: 'POST',
@@ -217,7 +217,7 @@ describe('Card Decisions & Mention Guards API', () => {
       },
     });
     expect(commentWithMixedDisabledMention.statusCode).toBe(400);
-    expect(commentWithMixedDisabledMention.json().message).toContain('已停用');
+    expect(commentWithMixedDisabledMention.json().message).toContain('disabled');
 
     // Cross-project mention remains 403
     const commentWithCrossProjectMention = await app.inject({
@@ -229,7 +229,7 @@ describe('Card Decisions & Mention Guards API', () => {
       },
     });
     expect(commentWithCrossProjectMention.statusCode).toBe(403);
-    expect(commentWithCrossProjectMention.json().message).toContain('不属于当前项目');
+    expect(commentWithCrossProjectMention.json().message).toContain('does not belong to this project');
 
     // 2. Resolving a decision whose asking agent is now disabled still resolves cleanly without waking it
     const resolveDisabledRes = await app.inject({

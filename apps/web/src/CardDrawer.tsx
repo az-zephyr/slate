@@ -1,13 +1,11 @@
-import {
-  type AgentInfo,
-  type CardDetail,
-  type CardEvent,
-  type CardRunStepStreamEvent,
-  type CardStatus,
-  cardStatusLabels,
-  type Priority,
-  type Project,
-  priorityLabels,
+import type {
+  AgentInfo,
+  CardDetail,
+  CardEvent,
+  CardRunStepStreamEvent,
+  CardStatus,
+  Priority,
+  Project,
 } from '@slate/contracts';
 import { Archive, ArchiveRestore, History, MessageSquare, Play, Trash2, X } from 'lucide-react';
 import { type ClipboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +24,7 @@ import { type CardOutputsHandle, CardOutputsSection } from './card-drawer/CardOu
 import { type CardSubcardsHandle, CardSubcardsSection } from './card-drawer/CardSubcardsSection';
 import { CardTagsSection } from './card-drawer/CardTagsSection';
 import { getEffectiveDefaultAgent, type PatchCardFn } from './card-drawer/utils';
+import { getCardStatusLabel, getPriorityLabel, useI18n } from './i18n';
 import { Select } from './Select';
 
 const STATUS_DOTS: Record<CardStatus, string> = {
@@ -62,6 +61,7 @@ export function CardDrawer({
   onChanged,
   onSelectCard,
 }: CardDrawerProps) {
+  const { t } = useI18n();
   const [card, setCard] = useState<CardDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -87,24 +87,27 @@ export function CardDrawer({
   const skipTitleBlurRef = useRef(false);
   const savingTitleRef = useRef(false);
 
-  const load = useCallback(async (id: string, showLoader = false) => {
-    const seq = ++loadSeqRef.current;
-    if (showLoader) {
-      setLoading(true);
-      setError('');
-    }
-    try {
-      const detail = await api<CardDetail>(`/cards/${id}`);
-      if (!mountedRef.current || seq !== loadSeqRef.current) return;
-      setCard(detail);
-      setError('');
-    } catch (err) {
-      if (!mountedRef.current || seq !== loadSeqRef.current) return;
-      setError(err instanceof Error ? err.message : '加载卡片失败');
-    } finally {
-      if (mountedRef.current && seq === loadSeqRef.current) setLoading(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (id: string, showLoader = false) => {
+      const seq = ++loadSeqRef.current;
+      if (showLoader) {
+        setLoading(true);
+        setError('');
+      }
+      try {
+        const detail = await api<CardDetail>(`/cards/${id}`);
+        if (!mountedRef.current || seq !== loadSeqRef.current) return;
+        setCard(detail);
+        setError('');
+      } catch (err) {
+        if (!mountedRef.current || seq !== loadSeqRef.current) return;
+        setError(err instanceof Error ? err.message : t('card.loadFailed'));
+      } finally {
+        if (mountedRef.current && seq === loadSeqRef.current) setLoading(false);
+      }
+    },
+    [t],
+  );
 
   async function runCardMutation(
     action: (targetCardId: string) => Promise<void>,
@@ -246,7 +249,7 @@ export function CardDrawer({
         await onChanged().catch(() => {});
       }
       if (mountedRef.current) {
-        const message = err instanceof Error ? err.message : '更新卡片失败';
+        const message = err instanceof Error ? err.message : t('card.updateFailed');
         if (options?.onError) options.onError(message, err);
         else setError(message);
       }
@@ -259,7 +262,7 @@ export function CardDrawer({
   function changeStatus(status: CardStatus) {
     return runCardMutation(
       id => api(`/cards/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }).then(() => undefined),
-      '切换状态失败',
+      t('card.changeStatusFailed'),
     );
   }
 
@@ -270,7 +273,7 @@ export function CardDrawer({
           method: 'POST',
           body: JSON.stringify({ ...payload, wakeAgent: true }),
         }).then(() => undefined),
-      '提交确认失败',
+      t('card.resolveDecisionFailed'),
     );
   }
 
@@ -281,7 +284,7 @@ export function CardDrawer({
           method: 'POST',
           body: JSON.stringify({}),
         }).then(() => undefined),
-      '忽略失败',
+      t('card.dismissDecisionFailed'),
     );
   }
 
@@ -292,7 +295,7 @@ export function CardDrawer({
           method: 'POST',
           body: JSON.stringify(payload),
         }).then(() => undefined),
-      '发表评论失败',
+      t('card.submitCommentFailed'),
     );
   }
 
@@ -308,7 +311,10 @@ export function CardDrawer({
     setSavingTitle(true);
     setTitleError('');
     try {
-      const ok = await patchCard({ title }, { onError: message => setTitleError(message || '更新标题失败') });
+      const ok = await patchCard(
+        { title },
+        { onError: message => setTitleError(message || t('card.updateTitleFailed')) },
+      );
       if (ok && mountedRef.current) {
         setTitleError('');
         setEditingTitle(false);
@@ -329,7 +335,7 @@ export function CardDrawer({
           body: JSON.stringify({ projectId, parentId: id, title }),
         });
       },
-      '创建子任务失败',
+      t('card.createSubcardFailed'),
       { onError },
     );
   }
@@ -338,7 +344,7 @@ export function CardDrawer({
     await runCardMutation(
       id =>
         api(`/cards/${id}/agents/${agentId}/stop`, { method: 'POST', body: JSON.stringify({}) }).then(() => undefined),
-      '停止失败',
+      t('card.stopAgentFailed'),
     );
   }
 
@@ -353,7 +359,7 @@ export function CardDrawer({
       await onChanged();
       if (mountedRef.current) onClose();
     } catch (err) {
-      if (mountedRef.current) setError(err instanceof Error ? err.message : '归档操作失败');
+      if (mountedRef.current) setError(err instanceof Error ? err.message : t('card.archiveFailed'));
     } finally {
       if (mountedRef.current) setPending(false);
     }
@@ -376,7 +382,7 @@ export function CardDrawer({
       if (mountedRef.current) onClose();
     } catch (err) {
       if (mountedRef.current) {
-        setError(err instanceof Error ? err.message : '删除卡片失败');
+        setError(err instanceof Error ? err.message : t('card.deleteFailed'));
         setConfirmDeleteOpen(false);
       }
     } finally {
@@ -398,7 +404,7 @@ export function CardDrawer({
         className="drawer-panel issue-drawer"
         role="dialog"
         aria-modal="true"
-        aria-label="任务卡片详情"
+        aria-label={t('card.drawerAria')}
         onClick={e => e.stopPropagation()}
         onPaste={handleDrawerPaste}
       >
@@ -407,40 +413,42 @@ export function CardDrawer({
             {card && (
               <>
                 <Select
-                  aria-label="卡片状态"
+                  aria-label={t('card.statusAria')}
                   className={`status-select ${card.status}`}
                   value={card.status}
                   disabled={pending}
                   onChange={s => void changeStatus(s)}
                   options={(['todo', 'doing', 'review', 'done'] as const).map(s => ({
                     value: s,
-                    label: cardStatusLabels[s],
+                    label: getCardStatusLabel(t, s),
                     dotColor: STATUS_DOTS[s],
                   }))}
                 />
                 <Select
-                  aria-label="优先级"
+                  aria-label={t('createCard.priority')}
                   className="meta-select priority-select"
                   value={card.priority}
                   disabled={pending}
                   onChange={p => void patchCard({ priority: p })}
                   options={(['high', 'medium', 'low'] as const).map(p => ({
                     value: p,
-                    label: priorityLabels[p],
+                    label: getPriorityLabel(t, p),
                     dotColor: PRIORITY_DOTS[p],
                   }))}
                 />
                 {(selectableDefaultAgents.length > 0 || Boolean(card.defaultAgentId)) && (
                   <Select
-                    aria-label="卡片默认 Agent"
+                    aria-label={t('createCard.cardDefaultAgent')}
                     className="meta-select agent-select"
                     value={card.defaultAgentId ?? defaultAgent?.id ?? ''}
-                    placeholder="默认：未设置"
+                    placeholder={t('card.defaultAgentUnset')}
                     disabled={pending}
                     onChange={v => void patchCard({ defaultAgentId: v || null })}
                     options={selectableDefaultAgents.map(a => ({
                       value: a.id,
-                      label: a.enabled ? `默认：${a.name}` : `默认：${a.name}（已暂停）`,
+                      label: a.enabled
+                        ? t('card.defaultAgentLabel', { name: a.name })
+                        : t('card.defaultAgentPausedLabel', { name: a.name }),
                       dotColor: !a.enabled ? '#a8b0c4' : a.online ? '#06d6a0' : '#eab308',
                     }))}
                   />
@@ -456,21 +464,23 @@ export function CardDrawer({
                     type="button"
                     className="btn primary xs has-tooltip"
                     data-tooltip={
-                      effectiveDefaultAgent ? `移入进行中并唤醒 ${effectiveDefaultAgent.name}` : '移入进行中开始执行'
+                      effectiveDefaultAgent
+                        ? t('board.startCardWakeTooltip', { name: effectiveDefaultAgent.name })
+                        : t('board.startCardTooltip')
                     }
                     disabled={pending}
                     onClick={() => void changeStatus('doing')}
                   >
-                    <Play size={12} fill="currentColor" /> 执行
+                    <Play size={12} fill="currentColor" /> {t('board.startAction')}
                   </button>
                 )}
                 <button
                   type="button"
                   className="btn ghost xs has-tooltip"
-                  data-tooltip="跳转到下方评论区"
+                  data-tooltip={t('card.jumpToCommentsTooltip')}
                   onClick={() => commentsRef.current?.jumpToComposer()}
                 >
-                  <MessageSquare size={14} /> {comments.length > 0 ? comments.length : '评论'}
+                  <MessageSquare size={14} /> {comments.length > 0 ? comments.length : t('card.commentsLabel')}
                 </button>
                 <CardColorPopover
                   key={`color-${card.id}`}
@@ -481,8 +491,8 @@ export function CardDrawer({
                 <button
                   type="button"
                   className={`icon-btn has-tooltip ${auditOpen ? 'active' : ''}`}
-                  data-tooltip={`审计记录 (${auditEvents.length})`}
-                  aria-label="审计记录"
+                  data-tooltip={t('card.auditTooltip', { count: auditEvents.length })}
+                  aria-label={t('card.auditAria')}
                   onClick={() => setAuditOpen(true)}
                 >
                   <History size={15} />
@@ -490,8 +500,8 @@ export function CardDrawer({
                 <button
                   type="button"
                   className={`icon-btn has-tooltip ${card.archivedAt ? 'active' : ''}`}
-                  data-tooltip={card.archivedAt ? '取消归档' : '归档卡片'}
-                  aria-label={card.archivedAt ? '取消归档' : '归档卡片'}
+                  data-tooltip={card.archivedAt ? t('card.unarchive') : t('card.archive')}
+                  aria-label={card.archivedAt ? t('card.unarchive') : t('card.archive')}
                   disabled={pending}
                   onClick={() => void toggleArchive()}
                 >
@@ -500,8 +510,8 @@ export function CardDrawer({
                 <button
                   type="button"
                   className="icon-btn danger has-tooltip"
-                  data-tooltip="删除卡片"
-                  aria-label="删除卡片"
+                  data-tooltip={t('card.deleteCard')}
+                  aria-label={t('card.deleteCard')}
                   disabled={pending}
                   onClick={() => void handleDelete()}
                 >
@@ -512,8 +522,8 @@ export function CardDrawer({
             <button
               type="button"
               className="icon-btn has-tooltip tooltip-right"
-              data-tooltip="关闭 (Esc)"
-              aria-label="关闭"
+              data-tooltip={t('agent.closeTooltip')}
+              aria-label={t('common.close')}
               onClick={onClose}
             >
               <X size={16} />
@@ -527,25 +537,25 @@ export function CardDrawer({
             <div className="archived-card-banner" role="status">
               <div className="archived-card-banner-text">
                 <Archive size={14} aria-hidden="true" />
-                <span>此任务已归档</span>
+                <span>{t('card.archivedBanner')}</span>
               </div>
               <button type="button" className="btn ghost xs" disabled={pending} onClick={() => void toggleArchive()}>
-                <ArchiveRestore size={13} /> 取消归档
+                <ArchiveRestore size={13} /> {t('card.unarchive')}
               </button>
             </div>
           )}
           {!card ? (
             error && !loading ? (
               <div className="empty-state">
-                <p>未能加载卡片详情。</p>
+                <p>{t('card.loadDetailEmpty')}</p>
                 {cardId && (
                   <button type="button" className="btn ghost xs" onClick={() => void load(cardId, true)}>
-                    重试
+                    {t('common.retry')}
                   </button>
                 )}
               </div>
             ) : (
-              <div className="drawer-skeleton" role="status" aria-busy="true" aria-label="正在加载卡片详情">
+              <div className="drawer-skeleton" role="status" aria-busy="true" aria-label={t('card.loadingDetailAria')}>
                 <span className="skeleton-line h-lg w-60" />
                 <div className="drawer-skeleton-pills">
                   <span className="skeleton-pill" />
@@ -569,7 +579,7 @@ export function CardDrawer({
                 <div className="card-title-block">
                   {card.parentId && (
                     <button type="button" className="text-link xs" onClick={() => onSelectCard(card.parentId!)}>
-                      ← 返回父卡片
+                      {t('card.backToParent')}
                     </button>
                   )}
                   {editingTitle ? (
@@ -580,7 +590,7 @@ export function CardDrawer({
                         maxLength={200}
                         readOnly={savingTitle}
                         autoFocus
-                        aria-label="卡片标题"
+                        aria-label={t('card.titleInputAria')}
                         aria-busy={savingTitle}
                         aria-invalid={Boolean(titleError)}
                         aria-describedby={titleError ? 'title-inline-error' : undefined}
@@ -741,9 +751,9 @@ export function CardDrawer({
 
         <ConfirmDialog
           open={confirmDeleteOpen && Boolean(card)}
-          title="永久删除卡片"
-          description={card ? `删除后「${card.title}」及其评论、清单均无法恢复。` : ''}
-          confirmLabel="永久删除卡片"
+          title={t('card.deleteConfirmTitle')}
+          description={card ? t('card.deleteConfirmDesc', { title: card.title }) : ''}
+          confirmLabel={t('card.deleteConfirmTitle')}
           tone="danger"
           pending={pending}
           onConfirm={() => void confirmDelete()}

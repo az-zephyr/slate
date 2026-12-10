@@ -27,6 +27,7 @@ import {
   validateAttachmentFiles,
 } from '../attachments-utils';
 import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
+import { useI18n } from '../i18n';
 import { filterMentionCandidates, getCommentRoutingHint, isAgentEligibleForProject } from './utils';
 
 export interface CardCommentComposerHandle {
@@ -68,6 +69,7 @@ export function CardCommentComposer({
   onClearReply,
   onSubmitComment,
 }: CardCommentComposerProps) {
+  const { locale, t } = useI18n();
   const [commentText, setCommentText] = useState('');
   const [mentions, setMentions] = useState<string[]>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -141,7 +143,13 @@ export function CardCommentComposer({
   const uploadCommentFiles = useCallback(
     async (files: readonly File[]) => {
       if (pending || files.length === 0) return;
-      const { valid, error: validationErr } = validateAttachmentFiles(files, countRef.current, COMMENT_MAX_ATTACHMENTS);
+      const { valid, error: validationErr } = validateAttachmentFiles(
+        files,
+        countRef.current,
+        COMMENT_MAX_ATTACHMENTS,
+        undefined,
+        { locale },
+      );
       setAttachError(validationErr ?? '');
       if (valid.length === 0) return;
 
@@ -167,17 +175,19 @@ export function CardCommentComposer({
           });
           setDraftAttachments(prev => [...prev, uploaded]);
         } catch (err) {
-          uploadErrors.push(`${item.filename}：${err instanceof Error ? err.message : '添加失败'}`);
+          uploadErrors.push(
+            `${item.filename}${locale === 'en' ? ': ' : '：'}${err instanceof Error ? err.message : t('attachment.addFailed')}`,
+          );
         } finally {
           setUploading(prev => prev.filter(u => u.tempId !== item.tempId));
         }
       }
 
       if (uploadErrors.length > 0) {
-        setAttachError(prev => [prev, ...uploadErrors].filter(Boolean).join('；'));
+        setAttachError(prev => [prev, ...uploadErrors].filter(Boolean).join(locale === 'en' ? '; ' : '；'));
       }
     },
-    [pending, projectId],
+    [pending, projectId, locale, t],
   );
 
   async function handleRemoveDraftAttachment(att: CardAttachment) {
@@ -188,7 +198,7 @@ export function CardCommentComposer({
       await deleteAttachment(att.id);
       setDraftAttachments(prev => prev.filter(item => item.id !== att.id));
     } catch (err) {
-      setAttachError(err instanceof Error ? err.message : '移除附件失败');
+      setAttachError(err instanceof Error ? err.message : t('attachment.removeFailed'));
     } finally {
       setRemovingIds(prev => {
         const next = new Set(prev);
@@ -271,6 +281,7 @@ export function CardCommentComposer({
     hasEnabledAgent: enabledProjectAgents.length > 0,
     projectId,
     agentById,
+    locale,
   });
 
   const canSubmit =
@@ -325,8 +336,13 @@ export function CardCommentComposer({
           {replyTo && (
             <div className="reply-pill">
               <Reply size={11} aria-hidden="true" />
-              <span>回复 {replyTo.actorName}</span>
-              <button type="button" className="icon-btn xs" onClick={onClearReply} aria-label="取消回复">
+              <span>{t('card.comments.replyingTo', { name: replyTo.actorName })}</span>
+              <button
+                type="button"
+                className="icon-btn xs"
+                onClick={onClearReply}
+                aria-label={t('card.comments.cancelReplyAria')}
+              >
                 <X size={11} />
               </button>
             </div>
@@ -337,10 +353,10 @@ export function CardCommentComposer({
             return (
               <span key={id} className={`mention-chip removable ${unavailable ? 'is-disabled' : ''}`}>
                 @{ag?.name ?? id.slice(0, 6)}
-                {unavailable ? '（已暂停）' : ''}
+                {unavailable ? t('card.comments.pausedSuffix') : ''}
                 <button
                   type="button"
-                  aria-label={`取消指派 ${ag?.name ?? 'Agent'}`}
+                  aria-label={t('card.comments.removeMentionAria', { name: ag?.name ?? 'Agent' })}
                   onClick={() => setMentions(prev => prev.filter(x => x !== id))}
                 >
                   <X size={11} aria-hidden="true" />
@@ -353,7 +369,7 @@ export function CardCommentComposer({
 
       <div className="composer-input-wrap">
         {mentionQuery !== null && mentionCandidates.length > 0 && (
-          <div className="mention-popover" role="listbox" aria-label="选择要指派的 Agent">
+          <div className="mention-popover" role="listbox" aria-label={t('card.comments.mentionListAria')}>
             {mentionCandidates.map((a, idx) => (
               <button
                 key={a.id}
@@ -370,7 +386,13 @@ export function CardCommentComposer({
                 {shouldShowDriverBadge(a.name, a.driver) && (
                   <span className="driver-badge xs">{driverLabels[a.driver]}</span>
                 )}
-                <span className="muted xs">{a.online ? (a.activeCards.length ? '忙碌中' : '空闲') : '离线'}</span>
+                <span className="muted xs">
+                  {a.online
+                    ? a.activeCards.length
+                      ? t('card.comments.agentBusy')
+                      : t('card.comments.agentIdle')
+                    : t('common.offline')}
+                </span>
               </button>
             ))}
           </div>
@@ -381,7 +403,7 @@ export function CardCommentComposer({
           value={commentText}
           onChange={e => handleComposerChange(e.target.value)}
           onKeyDown={handleComposerKeyDown}
-          placeholder="写下评论（⌘↵ 发送）"
+          placeholder={t('card.comments.placeholder')}
           disabled={pending}
         />
       </div>
@@ -422,7 +444,7 @@ export function CardCommentComposer({
                 <button
                   type="button"
                   className="icon-btn xs attachment-chip-remove"
-                  aria-label={`移除附件 ${att.filename}`}
+                  aria-label={t('attachment.removeAria', { filename: att.filename })}
                   disabled={pending || removing}
                   onClick={() => void handleRemoveDraftAttachment(att)}
                 >
@@ -438,7 +460,7 @@ export function CardCommentComposer({
               </span>
               <div className="attachment-chip-meta">
                 <span className="attachment-chip-name">{item.filename}</span>
-                <small className="muted xs">添加中…</small>
+                <small className="muted xs">{t('attachment.uploading')}</small>
               </div>
             </div>
           ))}
@@ -457,7 +479,7 @@ export function CardCommentComposer({
             type="button"
             className={`btn ghost xs has-tooltip ${mentionQuery !== null ? 'active' : ''}`}
             data-tooltip={
-              enabledProjectAgents.length > 0 ? '指派 Agent 处理此评论（也可输入 @ 呼出）' : '暂无可指派的启用中 Agent'
+              enabledProjectAgents.length > 0 ? t('card.comments.assignTooltip') : t('card.comments.noAssignableAgent')
             }
             aria-expanded={mentionQuery !== null}
             disabled={pending || enabledProjectAgents.length === 0}
@@ -467,20 +489,23 @@ export function CardCommentComposer({
               textareaRef.current?.focus();
             }}
           >
-            <AtSign size={12} /> 指派 Agent
+            <AtSign size={12} /> {t('card.comments.assignAgent')}
           </button>
           <button
             type="button"
             className="btn ghost xs has-tooltip"
             data-tooltip={
               totalDraftCount >= COMMENT_MAX_ATTACHMENTS
-                ? `单条评论最多 ${COMMENT_MAX_ATTACHMENTS} 个附件`
-                : '添加截图或文件（支持 ⌘V 粘贴或拖拽）'
+                ? t('card.comments.attachLimitTooltip', { max: COMMENT_MAX_ATTACHMENTS })
+                : t('card.comments.attachTooltip')
             }
             disabled={pending || totalDraftCount >= COMMENT_MAX_ATTACHMENTS}
             onClick={() => fileInputRef.current?.click()}
           >
-            <Paperclip size={12} /> {totalDraftCount > 0 ? `附件 (${totalDraftCount})` : '附件'}
+            <Paperclip size={12} />{' '}
+            {totalDraftCount > 0
+              ? t('card.comments.attachWithCount', { count: totalDraftCount })
+              : t('card.comments.attach')}
           </button>
           {routing.text && (
             <span
@@ -493,7 +518,7 @@ export function CardCommentComposer({
           )}
         </div>
         <button type="submit" className="btn primary small composer-submit" disabled={!canSubmit}>
-          {uploading.length > 0 ? '添加中…' : '发表评论'}
+          {uploading.length > 0 ? t('attachment.uploading') : t('card.comments.submit')}
         </button>
       </div>
     </form>

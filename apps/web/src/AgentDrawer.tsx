@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api';
 import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
 import { ConfirmDialog } from './ConfirmDialog';
+import { joinLocaleList, type Locale, type TranslateFn, useI18n } from './i18n';
 
 interface AgentDrawerProps {
   open: boolean;
@@ -20,44 +21,46 @@ interface AgentDrawerProps {
   onOpenCard: (cardId: string) => void;
 }
 
-const LOGIN_LABELS: Record<AgentInfo['loginState'], string> = {
-  logged_in: '已登录',
-  logged_out: '未登录',
-  expired: '登录已失效',
-  error: '认证异常',
-  unknown: '待检测',
-};
-
-function formatDriverList(drivers: DriverType[]): string {
-  return drivers.map(d => driverLabels[d]).join('、');
+function formatDriverList(drivers: DriverType[], locale: Locale): string {
+  return joinLocaleList(
+    drivers.map(d => driverLabels[d]),
+    locale,
+  );
 }
 
-function summarizeRedetect(result: AgentRedetectResult): { notice: string; error: string } {
+function summarizeRedetect(
+  result: AgentRedetectResult,
+  t: TranslateFn,
+  locale: Locale,
+): { notice: string; error: string } {
   if (result.detected.length === 0) {
     return {
-      notice: '未检测到已安装的 Codex / Claude Code / Antigravity CLI，安装后可再次点击重新探测。',
+      notice: t('agent.redetectNone'),
       error: '',
     };
   }
   const parts: string[] = [];
   if (result.started.length > 0) {
-    parts.push(`已新接入：${formatDriverList(result.started)}`);
+    parts.push(t('agent.redetectStarted', { drivers: formatDriverList(result.started, locale) }));
   }
   if (result.pending.length > 0) {
-    parts.push(`正在接入：${formatDriverList(result.pending)}`);
+    parts.push(t('agent.redetectPending', { drivers: formatDriverList(result.pending, locale) }));
   }
   if (result.alreadyRunning.length > 0) {
     if (parts.length === 0 && result.failed.length === 0) {
-      parts.push(`已探测到 ${formatDriverList(result.alreadyRunning)}，均已在运行`);
+      parts.push(t('agent.redetectAllRunning', { drivers: formatDriverList(result.alreadyRunning, locale) }));
     } else {
-      parts.push(`${formatDriverList(result.alreadyRunning)} 已在运行`);
+      parts.push(t('agent.redetectRunning', { drivers: formatDriverList(result.alreadyRunning, locale) }));
     }
   }
-  const error = result.failed.map(f => `${driverLabels[f.driver]}：${f.message}`).join('；');
-  return { notice: parts.join('；'), error };
+  const sep = locale === 'en' ? '; ' : '；';
+  const colon = locale === 'en' ? ': ' : '：';
+  const error = result.failed.map(f => `${driverLabels[f.driver]}${colon}${f.message}`).join(sep);
+  return { notice: parts.join(sep), error };
 }
 
 export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, onOpenCard }: AgentDrawerProps) {
+  const { locale, t } = useI18n();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
@@ -87,12 +90,12 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
         method: 'POST',
         body: JSON.stringify({}),
       });
-      const summary = summarizeRedetect(result);
+      const summary = summarizeRedetect(result, t, locale);
       setNotice(summary.notice);
       setError(summary.error);
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '重新探测失败');
+      setError(err instanceof Error ? err.message : t('agent.redetectFailed'));
     } finally {
       setRedetecting(false);
     }
@@ -108,7 +111,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       });
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '更新失败');
+      setError(err instanceof Error ? err.message : t('agent.updateFailed'));
     } finally {
       setPending(false);
     }
@@ -125,7 +128,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       });
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '设置默认 Agent 失败');
+      setError(err instanceof Error ? err.message : t('agent.setDefaultFailed'));
     } finally {
       setPending(false);
     }
@@ -144,7 +147,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       setRemovingAgent(null);
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '移除失败');
+      setError(err instanceof Error ? err.message : t('agent.removeFailed'));
       setRemovingAgent(null);
     } finally {
       setPending(false);
@@ -158,7 +161,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       await api(`/agents/${agent.id}/login`, { method: 'POST', body: JSON.stringify({}) });
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '发起登录失败');
+      setError(err instanceof Error ? err.message : t('agent.startLoginFailed'));
     } finally {
       setPending(false);
     }
@@ -175,7 +178,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       });
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '取消失败');
+      setError(err instanceof Error ? err.message : t('agent.cancelFailed'));
     } finally {
       setPending(false);
     }
@@ -192,32 +195,32 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
         className="drawer-panel narrow"
         role="dialog"
         aria-modal="true"
-        aria-label="本机 CLI Agent 管理"
+        aria-label={t('agent.drawerAria')}
         onClick={e => e.stopPropagation()}
       >
         <header className="drawer-header">
           <div className="drawer-header-title">
             <DriverGlyph variant="agents" size={17} />
-            <h2>本机 Agent</h2>
+            <h2>{t('agent.drawerTitle')}</h2>
             <span className="pill-count">{agents.length}</span>
           </div>
           <div className="drawer-header-actions">
             <button
               type="button"
               className="btn ghost xs has-tooltip"
-              data-tooltip="重新探测并接入本机已安装的 CLI"
+              data-tooltip={t('agent.redetectTooltip')}
               disabled={pending || redetecting}
               onClick={() => void redetect()}
             >
               <RefreshCw size={14} className={redetecting ? 'spin' : undefined} />
-              {redetecting ? '探测中…' : '重新探测'}
+              {redetecting ? t('agent.redetecting') : t('agent.redetect')}
             </button>
             <button
               type="button"
               className="icon-btn has-tooltip tooltip-right"
-              data-tooltip="关闭 (Esc)"
+              data-tooltip={t('agent.closeTooltip')}
               onClick={onClose}
-              aria-label="关闭"
+              aria-label={t('common.close')}
             >
               <X size={16} />
             </button>
@@ -230,8 +233,8 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
 
           {agents.length === 0 ? (
             <div className="empty-state">
-              <p>还没有已接入的本机 Agent。</p>
-              <p className="muted xs">安装 Codex / Claude Code / Antigravity CLI 后，点击重新探测即可自动接入。</p>
+              <p>{t('agent.emptyTitle')}</p>
+              <p className="muted xs">{t('agent.emptyDesc')}</p>
               <div className="empty-state-actions">
                 <button
                   type="button"
@@ -240,7 +243,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                   onClick={() => void redetect()}
                 >
                   <RefreshCw size={13} className={redetecting ? 'spin' : undefined} />
-                  {redetecting ? '探测中…' : '重新探测'}
+                  {redetecting ? t('agent.redetecting') : t('agent.redetect')}
                 </button>
               </div>
             </div>
@@ -253,10 +256,10 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                 const authBad = agent.online && ['expired', 'logged_out', 'error'].includes(agent.loginState);
                 const authModeLabel =
                   agent.authMode === 'device_flow'
-                    ? '设备授权'
+                    ? t('agent.authDeviceFlow')
                     : agent.authMode === 'api_key'
-                      ? 'API Key'
-                      : '本机登录态';
+                      ? t('agent.authApiKey')
+                      : t('agent.authLocalSession');
                 const dotClass = !agent.enabled
                   ? 'muted'
                   : !agent.online
@@ -279,7 +282,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                         <strong className="agent-name">{agent.name}</strong>
                         {isDefault && (
                           <span className="default-badge">
-                            <Star size={10} fill="currentColor" /> 默认 Agent
+                            <Star size={10} fill="currentColor" /> {t('agent.defaultBadge')}
                           </span>
                         )}
                       </div>
@@ -288,8 +291,8 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                           <button
                             type="button"
                             className={`icon-btn agent-action-btn has-tooltip ${isDefault ? 'star-active' : ''}`}
-                            data-tooltip={isDefault ? '当前工作空间默认 Agent' : '设为工作空间默认 Agent'}
-                            aria-label={isDefault ? '当前默认 Agent' : '设为默认 Agent'}
+                            data-tooltip={isDefault ? t('agent.defaultTooltipCurrent') : t('agent.defaultTooltipSet')}
+                            aria-label={isDefault ? t('agent.defaultAriaCurrent') : t('agent.defaultAriaSet')}
                             disabled={pending || isDefault}
                             onClick={() => void setAsDefault(agent)}
                           >
@@ -299,8 +302,8 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                         <button
                           type="button"
                           className="icon-btn agent-action-btn has-tooltip"
-                          data-tooltip={agent.enabled ? '暂停接单' : '恢复接单'}
-                          aria-label={agent.enabled ? '暂停接单' : '恢复接单'}
+                          data-tooltip={agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')}
+                          aria-label={agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')}
                           disabled={pending}
                           onClick={() => void toggleEnabled(agent)}
                         >
@@ -309,8 +312,8 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                         <button
                           type="button"
                           className="icon-btn agent-action-btn danger has-tooltip tooltip-right"
-                          data-tooltip="移除 Agent"
-                          aria-label="移除 Agent"
+                          data-tooltip={t('agent.removeAgent')}
+                          aria-label={t('agent.removeAgent')}
                           disabled={pending}
                           onClick={() => void remove(agent)}
                         >
@@ -321,19 +324,21 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
 
                     <div className="agent-status-line">
                       <span className={`status-chip ${agent.online ? 'ok' : 'warn'}`}>
-                        {agent.online ? '在线' : '离线'}
+                        {agent.online ? t('common.online') : t('common.offline')}
                       </span>
                       <span
                         className={`status-chip ${authBad ? 'err' : agent.loginState === 'logged_in' ? 'ok' : 'neutral'}`}
                       >
-                        {LOGIN_LABELS[agent.loginState]}
+                        {t(`agent.login.${agent.loginState}`)}
                       </span>
                       {!agent.enabled ? (
-                        <span className="status-chip neutral">已暂停接单</span>
+                        <span className="status-chip neutral">{t('agent.statusPaused')}</span>
                       ) : agent.activeCards.length > 0 ? (
-                        <span className="status-chip busy">执行中 ({agent.activeCards.length})</span>
+                        <span className="status-chip busy">
+                          {t('agent.statusBusy', { count: agent.activeCards.length })}
+                        </span>
                       ) : (
-                        <span className="status-chip neutral">空闲可接单</span>
+                        <span className="status-chip neutral">{t('agent.statusIdle')}</span>
                       )}
                     </div>
 
@@ -374,7 +379,11 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
 
                     {waitingLogin && loginReq && (
                       <div className="device-login-box">
-                        <p>{loginReq.status === 'waiting_user' ? '请打开链接并输入验证码：' : '正在准备登录…'}</p>
+                        <p>
+                          {loginReq.status === 'waiting_user'
+                            ? t('agent.deviceLoginWaiting')
+                            : t('agent.deviceLoginPreparing')}
+                        </p>
                         {loginReq.verificationUri && (
                           <a href={loginReq.verificationUri} target="_blank" rel="noreferrer">
                             {loginReq.verificationUri}
@@ -387,7 +396,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                           disabled={pending}
                           onClick={() => void cancelDeviceLogin(agent)}
                         >
-                          取消登录
+                          {t('agent.cancelLogin')}
                         </button>
                       </div>
                     )}
@@ -403,7 +412,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                             disabled={pending}
                             onClick={() => void startDeviceLogin(agent)}
                           >
-                            <KeyRound size={12} /> 发起设备登录
+                            <KeyRound size={12} /> {t('agent.startDeviceLogin')}
                           </button>
                         </div>
                       )}
@@ -413,14 +422,14 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
             </div>
           )}
 
-          <p className="drawer-foot-hint">启动时自动识别已装 CLI；新装或离线后可点击「重新探测」立即接入。</p>
+          <p className="drawer-foot-hint">{t('agent.footHint')}</p>
         </div>
 
         <ConfirmDialog
           open={Boolean(removingAgent)}
-          title="移除 Agent"
-          description={removingAgent ? `移除「${removingAgent.name}」后将不再响应 @ 提及，需重新接入。` : ''}
-          confirmLabel="移除 Agent"
+          title={t('agent.removeAgent')}
+          description={removingAgent ? t('agent.removeConfirmDesc', { name: removingAgent.name }) : ''}
+          confirmLabel={t('agent.removeAgent')}
           tone="danger"
           pending={pending}
           onConfirm={() => void confirmRemove()}

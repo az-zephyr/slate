@@ -1,6 +1,7 @@
 import { AlertTriangle, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useI18n } from './i18n';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -19,12 +20,14 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  cancelLabel = '取消',
+  cancelLabel,
   tone = 'danger',
   pending = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { t } = useI18n();
+  const resolvedCancelLabel = cancelLabel ?? t('common.cancel');
   useEffect(() => {
     if (!open) return;
     function onKeyDown(e: KeyboardEvent) {
@@ -57,14 +60,20 @@ export function ConfirmDialog({
             <h2 id="confirm-dialog-title">{title}</h2>
             <p id="confirm-dialog-desc">{description}</p>
           </div>
-          <button type="button" className="icon-btn" aria-label="关闭确认窗口" disabled={pending} onClick={onCancel}>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={t('confirm.closeAria')}
+            disabled={pending}
+            onClick={onCancel}
+          >
             <X size={16} />
           </button>
         </div>
 
         <div className="modal-actions">
           <button type="button" className="btn ghost" disabled={pending} onClick={onCancel}>
-            {cancelLabel}
+            {resolvedCancelLabel}
           </button>
           <button
             type="button"
@@ -72,7 +81,7 @@ export function ConfirmDialog({
             disabled={pending}
             onClick={onConfirm}
           >
-            {pending ? '处理中…' : confirmLabel}
+            {pending ? t('confirm.processing') : confirmLabel}
           </button>
         </div>
       </div>

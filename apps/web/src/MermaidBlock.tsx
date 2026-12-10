@@ -1,6 +1,7 @@
 import { Code2, Eye, Maximize2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useI18n } from './i18n';
 
 type MermaidModule = typeof import('mermaid')['default'];
 
@@ -67,6 +68,7 @@ interface MermaidBlockProps {
 }
 
 export function MermaidBlock({ code }: MermaidBlockProps) {
+  const { t } = useI18n();
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [loading, setLoading] = useState(true);
@@ -92,7 +94,7 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
         setSvg(rendered);
       } catch (err) {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : '流程图渲染失败');
+        setError(err instanceof Error ? err.message : t('mermaid.renderFailed'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -101,7 +103,7 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
     return () => {
       cancelled = true;
     };
-  }, [code]);
+  }, [code, t]);
 
   useEffect(() => {
     if (!showSource && svg) {
@@ -134,8 +136,13 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
         <span className="mermaid-label">Mermaid</span>
         <div className="mermaid-actions">
           {svg && !showSource && (
-            <button type="button" className="btn ghost xs" onClick={() => setZoomed(true)} aria-label="放大查看图表">
-              <Maximize2 size={12} /> 放大
+            <button
+              type="button"
+              className="btn ghost xs"
+              onClick={() => setZoomed(true)}
+              aria-label={t('mermaid.zoomAria')}
+            >
+              <Maximize2 size={12} /> {t('mermaid.zoom')}
             </button>
           )}
           {svg && (
@@ -143,15 +150,15 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
               type="button"
               className="btn ghost xs"
               onClick={() => setShowSource(v => !v)}
-              aria-label={showSource ? '查看图表' : '查看源码'}
+              aria-label={showSource ? t('mermaid.viewDiagramAria') : t('mermaid.viewSourceAria')}
             >
               {showSource ? (
                 <>
-                  <Eye size={12} /> 图表
+                  <Eye size={12} /> {t('mermaid.diagram')}
                 </>
               ) : (
                 <>
-                  <Code2 size={12} /> 源码
+                  <Code2 size={12} /> {t('mermaid.source')}
                 </>
               )}
             </button>
@@ -161,11 +168,11 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
 
       {loading ? (
         <div className="mermaid-loading" role="status">
-          正在渲染图表…
+          {t('mermaid.rendering')}
         </div>
       ) : error ? (
         <div className="mermaid-fallback">
-          <p className="mermaid-fallback-hint">图表语法暂无法解析，已显示源码</p>
+          <p className="mermaid-fallback-hint">{t('mermaid.fallbackHint')}</p>
           <pre>
             <code>{code}</code>
           </pre>
@@ -185,7 +192,7 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
             className="lightbox-overlay"
             role="dialog"
             aria-modal="true"
-            aria-label="Mermaid 图表放大预览"
+            aria-label={t('mermaid.lightboxAria')}
             onClick={e => {
               e.stopPropagation();
               setZoomed(false);
@@ -194,13 +201,13 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
             <div className="lightbox-shell mermaid-lightbox-shell" onClick={e => e.stopPropagation()}>
               <div className="lightbox-bar">
                 <div className="lightbox-meta">
-                  <strong>Mermaid 图表</strong>
+                  <strong>{t('mermaid.lightboxTitle')}</strong>
                 </div>
                 <div className="lightbox-actions">
                   <button
                     type="button"
                     className="lightbox-btn icon"
-                    aria-label="关闭图表预览"
+                    aria-label={t('mermaid.closePreviewAria')}
                     onClick={() => setZoomed(false)}
                   >
                     <X size={16} />

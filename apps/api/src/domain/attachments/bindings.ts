@@ -33,7 +33,7 @@ export async function bindAttachmentsToCard(
   const unique = [...new Set(attachmentIds)];
   if (unique.length === 0) return;
   if (unique.length > CARD_MAX_ATTACHMENTS) {
-    throw new HttpError(400, `单张卡片最多支持 ${CARD_MAX_ATTACHMENTS} 个附件`);
+    throw new HttpError(400, `A card can have at most ${CARD_MAX_ATTACHMENTS} attachments`);
   }
 
   const placeholders = unique.map((_, i) => `$${i + 1}`).join(', ');
@@ -52,10 +52,10 @@ export async function bindAttachmentsToCard(
 
   for (const id of unique) {
     const row = byId.get(id);
-    if (!row) throw new HttpError(400, `附件不存在或已过期：${id}`);
-    if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
+    if (!row) throw new HttpError(400, `Attachment not found or expired: ${id}`);
+    if (row.project_id !== projectId) throw new HttpError(400, 'Attachment does not belong to this project');
     if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
-      throw new HttpError(400, '附件已绑定到其他卡片');
+      throw new HttpError(400, 'Attachment is already bound to another card');
     }
   }
 
@@ -76,7 +76,7 @@ export async function validateAssistantRunAttachments(
   const unique = [...new Set(attachmentIds)];
   if (unique.length === 0) return [];
   if (unique.length > CARD_MAX_ATTACHMENTS) {
-    throw new HttpError(400, `单次最多支持附加 ${CARD_MAX_ATTACHMENTS} 个附件`);
+    throw new HttpError(400, `Cannot attach more than ${CARD_MAX_ATTACHMENTS} files at once`);
   }
 
   const placeholders = unique.map((_, i) => `$${i + 1}`).join(', ');
@@ -87,8 +87,8 @@ export async function validateAssistantRunAttachments(
   const byId = new Map(rows.map(r => [r.id, r]));
   for (const id of unique) {
     const row = byId.get(id);
-    if (!row) throw new HttpError(400, `附件不存在或已过期：${id}`);
-    if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
+    if (!row) throw new HttpError(400, `Attachment not found or expired: ${id}`);
+    if (row.project_id !== projectId) throw new HttpError(400, 'Attachment does not belong to this project');
   }
   return unique;
 }
@@ -101,7 +101,7 @@ export async function validateCommentAttachments(
   const unique = [...new Set(attachmentIds)];
   if (unique.length === 0) return [];
   if (unique.length > COMMENT_MAX_ATTACHMENTS) {
-    throw new HttpError(400, `单条评论最多支持 ${COMMENT_MAX_ATTACHMENTS} 个附件`);
+    throw new HttpError(400, `A comment can have at most ${COMMENT_MAX_ATTACHMENTS} attachments`);
   }
 
   const placeholders = unique.map((_, i) => `$${i + 1}`).join(', ');
@@ -119,10 +119,10 @@ export async function validateCommentAttachments(
   const byId = new Map(rows.map(r => [r.id, r]));
   for (const id of unique) {
     const row = byId.get(id);
-    if (!row) throw new HttpError(400, `附件不存在或已过期：${id}`);
-    if (row.project_id !== projectId) throw new HttpError(400, '附件不属于当前项目');
+    if (!row) throw new HttpError(400, `Attachment not found or expired: ${id}`);
+    if (row.project_id !== projectId) throw new HttpError(400, 'Attachment does not belong to this project');
     if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
-      throw new HttpError(400, '附件已绑定到其他卡片或评论');
+      throw new HttpError(400, 'Attachment is already bound to another card or comment');
     }
   }
   return unique;
@@ -187,9 +187,9 @@ export async function stageManagedOutputText(
   const storagePath = `${projectId}/${ym}/${id}${ext}`;
   const diskPath = resolveSafeStoragePath(uploadsRoot, storagePath);
   const buf = Buffer.from(content, 'utf8');
-  if (buf.byteLength === 0) throw new HttpError(400, '产出文档内容不能为空');
+  if (buf.byteLength === 0) throw new HttpError(400, 'Output document content cannot be empty');
   if (buf.byteLength > ATTACHMENT_MAX_BYTES) {
-    throw new HttpError(413, `单个产出文件不能超过 ${Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024))}MB`);
+    throw new HttpError(413, `Output file size cannot exceed ${Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024))}MB`);
   }
   await mkdir(path.dirname(diskPath), { recursive: true, mode: 0o700 });
   await writeFile(diskPath, buf, { mode: 0o600 });
@@ -247,10 +247,10 @@ export async function bindAttachmentToOutput(
   const row = (
     await client.query<AttachmentRow>(`SELECT ${ATTACHMENT_COLS} FROM card_attachments WHERE id = $1`, [attachmentId])
   ).rows[0];
-  if (!row) throw new HttpError(400, `产出附件不存在或已过期：${attachmentId}`);
-  if (row.project_id !== projectId) throw new HttpError(400, '产出附件不属于当前项目');
+  if (!row) throw new HttpError(400, `Output attachment not found or expired: ${attachmentId}`);
+  if (row.project_id !== projectId) throw new HttpError(400, 'Output attachment does not belong to this project');
   if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
-    throw new HttpError(400, '产出附件已绑定到其他卡片、评论或产出');
+    throw new HttpError(400, 'Output attachment is already bound to another card, comment, or output');
   }
   const updated = (
     await client.query<AttachmentRow>(
@@ -261,7 +261,7 @@ export async function bindAttachmentToOutput(
       [cardId, outputId, attachmentId, projectId],
     )
   ).rows[0];
-  if (!updated) throw new HttpError(409, '产出附件绑定冲突，请重试');
+  if (!updated) throw new HttpError(409, 'Output attachment binding conflict; please retry');
   return mapAttachment(updated, uploadsRoot);
 }
 

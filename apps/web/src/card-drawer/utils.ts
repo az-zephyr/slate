@@ -12,13 +12,17 @@ export type PatchCardFn = (
  * Format an ISO timestamp for compact display in card drawer timelines,
  * decisions, and comments (HH:MM on the current day, M/D HH:MM otherwise).
  */
-export function formatEventTime(isoStr: string): string {
+export function formatEventTime(isoStr: string, locale: 'zh-CN' | 'en' = 'zh-CN'): string {
   const d = new Date(isoStr);
   const now = new Date();
   const sameDay =
     d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-  const time = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
   if (sameDay) return time;
+  if (locale === 'en') {
+    const date = d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
+    return `${date} ${time}`;
+  }
   return `${d.getMonth() + 1}/${d.getDate()} ${time}`;
 }
 
@@ -50,10 +54,17 @@ export function isVersionConflictError(err: unknown): boolean {
   return err instanceof Error && 'status' in err && (err as { status?: unknown }).status === 409;
 }
 
-export function formatChecklistMutationError(err: unknown, fallback: string): ChecklistMutationNotice {
+export function formatChecklistMutationError(
+  err: unknown,
+  fallback: string,
+  locale: 'zh-CN' | 'en' = 'zh-CN',
+): ChecklistMutationNotice {
   if (isVersionConflictError(err)) {
     return {
-      message: '清单已被其他协作者更新，已为你刷新最新内容，请核对后再操作',
+      message:
+        locale === 'en'
+          ? 'The checklist was updated by another collaborator. Refreshed to the latest version—please review and retry.'
+          : '清单已被其他协作者更新，已为你刷新最新内容，请核对后再操作',
       isConflict: true,
     };
   }
@@ -105,8 +116,11 @@ export function getCommentRoutingHint(params: {
   hasEnabledAgent: boolean;
   projectId: string;
   agentById: ReadonlyMap<string, AgentInfo>;
+  locale?: 'zh-CN' | 'en';
 }): CommentRoutingHint {
-  const { mentions, replyTo, effectiveDefaultAgent, hasEnabledAgent, projectId, agentById } = params;
+  const { mentions, replyTo, effectiveDefaultAgent, hasEnabledAgent, projectId, agentById, locale = 'zh-CN' } = params;
+  const isEn = locale === 'en';
+  const sep = isEn ? ', ' : '、';
 
   if (mentions.length > 0) {
     const blocked: string[] = [];
@@ -117,25 +131,48 @@ export function getCommentRoutingHint(params: {
       else if (ag && !names.includes(ag.name)) names.push(ag.name);
     }
     if (blocked.length > 0) {
-      return { text: `${blocked.join('、')} 已暂停或不可用，请先移除再发表`, blockedByDisabledMention: true };
+      return {
+        text: isEn
+          ? `${blocked.join(sep)} paused or unavailable — remove before posting`
+          : `${blocked.join(sep)} 已暂停或不可用，请先移除再发表`,
+        blockedByDisabledMention: true,
+      };
     }
-    return { text: `将唤醒 ${names.join('、')}`, blockedByDisabledMention: false };
+    return {
+      text: isEn ? `Will wake ${names.join(sep)}` : `将唤醒 ${names.join(sep)}`,
+      blockedByDisabledMention: false,
+    };
   }
 
   if (replyTo?.actorKind === 'agent') {
     const eligible = isAgentEligibleForProject(agentById.get(replyTo.actorId), projectId);
     return {
-      text: eligible ? `将回复 ${replyTo.actorName}` : `仅记录评论（${replyTo.actorName} 已暂停）`,
+      text: eligible
+        ? isEn
+          ? `Replying to ${replyTo.actorName}`
+          : `将回复 ${replyTo.actorName}`
+        : isEn
+          ? `Comment only (${replyTo.actorName} paused)`
+          : `仅记录评论（${replyTo.actorName} 已暂停）`,
       blockedByDisabledMention: false,
     };
   }
 
   if (effectiveDefaultAgent) {
-    return { text: `默认唤醒 ${effectiveDefaultAgent.name}`, blockedByDisabledMention: false };
+    return {
+      text: isEn ? `Default wake: ${effectiveDefaultAgent.name}` : `默认唤醒 ${effectiveDefaultAgent.name}`,
+      blockedByDisabledMention: false,
+    };
   }
 
   return {
-    text: hasEnabledAgent ? '输入 @ 可指派 Agent' : '暂无启用中的 Agent，评论将仅作记录',
+    text: hasEnabledAgent
+      ? isEn
+        ? 'Type @ to assign an agent'
+        : '输入 @ 可指派 Agent'
+      : isEn
+        ? 'No enabled agents; comment will be recorded only'
+        : '暂无启用中的 Agent，评论将仅作记录',
     blockedByDisabledMention: false,
   };
 }

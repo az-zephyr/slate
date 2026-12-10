@@ -11,20 +11,8 @@ import {
   useState,
 } from 'react';
 import { api, pickLocalDirectory } from './api';
+import { useI18n } from './i18n';
 import { Select } from './Select';
-
-const PARALLEL_MODE_OPTIONS: { value: ParallelMode; label: string; description: string }[] = [
-  {
-    value: 'auto',
-    label: '按需隔离（默认推荐）',
-    description: '先给轻量独立工作目录，Agent 需要改 Git 代码时自动按需申请独立分支',
-  },
-  {
-    value: 'shared',
-    label: '直接改原目录',
-    description: '直接在当前目录修改文件，多 Agent 并行时可能冲突',
-  },
-];
 
 export interface ProjectModalProps {
   mode: 'create' | 'edit' | null;
@@ -56,6 +44,7 @@ interface ProjectModalDialogProps {
 }
 
 function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: ProjectModalDialogProps) {
+  const { t } = useI18n();
   const [name, setName] = useState(() => (mode === 'edit' && project ? project.name : ''));
   const [desc, setDesc] = useState(() => (mode === 'edit' && project ? project.description : ''));
   const [rootPath, setRootPath] = useState(() => (mode === 'edit' && project ? project.rootPath : ''));
@@ -81,6 +70,21 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
   const busy = saving || picking;
 
   const eligibleAgents = useMemo(() => getEligibleAgents(mode, project, agents), [agents, mode, project]);
+  const parallelModeOptions = useMemo<{ value: ParallelMode; label: string; description: string }[]>(
+    () => [
+      {
+        value: 'auto',
+        label: t('projectModal.isolationAutoLabel'),
+        description: t('projectModal.isolationAutoDesc'),
+      },
+      {
+        value: 'shared',
+        label: t('projectModal.isolationSharedLabel'),
+        description: t('projectModal.isolationSharedDesc'),
+      },
+    ],
+    [t],
+  );
 
   const closeModal = useCallback(() => {
     if (busy) return;
@@ -110,7 +114,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
         setRootPath(res.path);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '选择本机目录失败');
+      setError(err instanceof Error ? err.message : t('projectModal.pickDirFailed'));
     } finally {
       setPicking(false);
     }
@@ -120,7 +124,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
     e.preventDefault();
     if (busy) return;
     if (!name.trim()) {
-      setError('请输入工作空间名称');
+      setError(t('projectModal.nameRequired'));
       return;
     }
     setSaving(true);
@@ -141,7 +145,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
         onSaved(created.id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '保存工作空间失败');
+      setError(err instanceof Error ? err.message : t('projectModal.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -153,12 +157,18 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label={mode === 'edit' ? '工作空间设置' : '新建工作空间'}
+        aria-label={mode === 'edit' ? t('projectModal.editTitle') : t('projectModal.createTitle')}
         onSubmit={e => void submitProject(e)}
       >
         <div className="modal-head">
-          <h2>{mode === 'edit' ? '工作空间设置' : '新建工作空间'}</h2>
-          <button type="button" className="icon-btn" aria-label="关闭窗口" disabled={busy} onClick={closeModal}>
+          <h2>{mode === 'edit' ? t('projectModal.editTitle') : t('projectModal.createTitle')}</h2>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={t('projectModal.closeAria')}
+            disabled={busy}
+            onClick={closeModal}
+          >
             <X size={16} />
           </button>
         </div>
@@ -168,7 +178,7 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
           </div>
         )}
         <label className="field">
-          <span>工作空间名称 *</span>
+          <span>{t('projectModal.nameLabel')}</span>
           <input
             autoFocus
             required
@@ -179,21 +189,21 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
               if (error) setError('');
             }}
             onKeyDown={preventImeEnterSubmit}
-            placeholder="例如：产品研发 / 知识整理"
+            placeholder={t('projectModal.namePlaceholder')}
           />
         </label>
         <label className="field">
-          <span>工作空间说明</span>
+          <span>{t('projectModal.descLabel')}</span>
           <input
             disabled={saving}
             value={desc}
             onChange={e => setDesc(e.target.value)}
             onKeyDown={preventImeEnterSubmit}
-            placeholder="一句话描述协作范围"
+            placeholder={t('projectModal.descPlaceholder')}
           />
         </label>
         <div className="field">
-          <label htmlFor={rootPathInputId}>本机目录（可选）</label>
+          <label htmlFor={rootPathInputId}>{t('projectModal.rootPathLabel')}</label>
           <div className="path-input-row">
             <input
               id={rootPathInputId}
@@ -213,21 +223,23 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
               onClick={() => void handlePickDirectory()}
             >
               <FolderOpen size={14} />
-              {picking ? '选择中…' : '选择目录'}
+              {picking ? t('projectModal.picking') : t('projectModal.pickDir')}
             </button>
           </div>
         </div>
         <div className="form-row">
           <div className="field">
-            <span>默认 Agent</span>
+            <span>{t('projectModal.defaultAgentLabel')}</span>
             <Select
-              aria-label="默认 Agent"
+              aria-label={t('projectModal.defaultAgentLabel')}
               value={defaultAgent}
               onChange={v => {
                 setDefaultAgent(v);
                 if (error) setError('');
               }}
-              placeholder={eligibleAgents.length > 0 ? '选择默认 Agent' : '暂无可用 Agent'}
+              placeholder={
+                eligibleAgents.length > 0 ? t('projectModal.selectDefaultAgent') : t('projectModal.noAvailableAgents')
+              }
               disabled={saving || eligibleAgents.length === 0}
               options={eligibleAgents.map(a => {
                 const driverLabel = driverLabels[a.driver];
@@ -238,22 +250,28 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
             />
           </div>
           <div className="field">
-            <span>目录隔离</span>
+            <span>{t('projectModal.isolationLabel')}</span>
             <Select
-              aria-label="目录隔离"
+              aria-label={t('projectModal.isolationLabel')}
               value={parallelMode}
               onChange={setParallelMode}
               disabled={saving}
-              options={PARALLEL_MODE_OPTIONS}
+              options={parallelModeOptions}
             />
           </div>
         </div>
         <div className="modal-actions">
           <button type="button" className="btn ghost" disabled={busy} onClick={closeModal}>
-            取消
+            {t('common.cancel')}
           </button>
           <button type="submit" className="btn primary" disabled={busy || !name.trim()}>
-            {saving ? (mode === 'edit' ? '保存中…' : '创建中…') : mode === 'edit' ? '保存更改' : '创建工作空间'}
+            {saving
+              ? mode === 'edit'
+                ? t('common.saving')
+                : t('common.creating')
+              : mode === 'edit'
+                ? t('projectModal.saveChanges')
+                : t('projectModal.createSubmit')}
           </button>
         </div>
       </form>

@@ -137,11 +137,11 @@ const cardDetailQuery = z
   .strict();
 
 function requireHuman(req: FastifyRequest, action: string) {
-  if (req.actor.kind !== 'human') throw new HttpError(403, `仅本机操作者可以${action}`);
+  if (req.actor.kind !== 'human') throw new HttpError(403, `Only the local human operator can ${action}`);
 }
 
 function requireAgent(req: FastifyRequest) {
-  if (!req.agent || req.actor.kind !== 'agent') throw new HttpError(403, '需要有效的 Agent 凭据');
+  if (!req.agent || req.actor.kind !== 'agent') throw new HttpError(403, 'Valid agent credentials are required');
   return { agent: req.agent, actor: req.actor };
 }
 
@@ -198,7 +198,7 @@ export function registerRoutes(
 
   // ---- Local Desktop Helpers ----
   app.post('/v1/local/pick-directory', async request => {
-    requireHuman(request, '选择本机目录');
+    requireHuman(request, 'pick a local directory');
     const data = localDirectoryPickSchema.parse(request.body ?? {});
     return pickDirectory(data.initialPath);
   });
@@ -215,7 +215,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/projects', async (request, reply) => {
-    requireHuman(request, '创建项目');
+    requireHuman(request, 'create projects');
     const data = projectCreateSchema.parse(request.body);
     const id = randomUUID();
     const project = await transaction(pool, async client => {
@@ -225,8 +225,8 @@ export function registerRoutes(
             data.defaultAgentId,
           ])
         ).rows[0];
-        if (!ag) throw new HttpError(400, '默认主 Agent 不存在');
-        if (ag.project_id) throw new HttpError(400, '该 Agent 已绑定其他项目');
+        if (!ag) throw new HttpError(400, 'Default agent not found');
+        if (ag.project_id) throw new HttpError(400, 'This agent is already bound to another project');
       }
       const resolvedDefaultAgentId = data.defaultAgentId ?? (await pickFallbackProjectDefaultAgent(client, id));
       const row = (
@@ -245,7 +245,8 @@ export function registerRoutes(
 
   app.get('/v1/projects/:id', async request => {
     const id = idParam(request);
-    if (request.agent?.projectId && request.agent.projectId !== id) throw new HttpError(403, '该 Agent 无权访问此项目');
+    if (request.agent?.projectId && request.agent.projectId !== id)
+      throw new HttpError(403, 'This agent does not have access to this project');
     const row = (
       await pool.query<Parameters<typeof mapProject>[0]>(
         `SELECT id, name, description, root_path, default_agent_id, parallel_mode, created_at
@@ -253,25 +254,26 @@ export function registerRoutes(
         [id],
       )
     ).rows[0];
-    if (!row) throw new HttpError(404, '项目不存在');
+    if (!row) throw new HttpError(404, 'Project not found');
     return mapProject(row);
   });
 
   app.patch('/v1/projects/:id', async request => {
-    requireHuman(request, '修改项目设置');
+    requireHuman(request, 'update project settings');
     const id = idParam(request);
     const data = projectUpdateSchema.parse(request.body);
     return transaction(pool, async client => {
       const existing = await client.query('SELECT 1 FROM projects WHERE id = $1', [id]);
-      if (!existing.rowCount) throw new HttpError(404, '项目不存在');
+      if (!existing.rowCount) throw new HttpError(404, 'Project not found');
       if (data.defaultAgentId) {
         const ag = (
           await client.query<{ project_id: string | null }>('SELECT project_id FROM agents WHERE id = $1', [
             data.defaultAgentId,
           ])
         ).rows[0];
-        if (!ag) throw new HttpError(400, '默认主 Agent 不存在');
-        if (ag.project_id && ag.project_id !== id) throw new HttpError(400, '该 Agent 不属于此项目');
+        if (!ag) throw new HttpError(400, 'Default agent not found');
+        if (ag.project_id && ag.project_id !== id)
+          throw new HttpError(400, 'This agent does not belong to this project');
       }
       const row = (
         await client.query<Parameters<typeof mapProject>[0]>(
@@ -300,14 +302,14 @@ export function registerRoutes(
   });
 
   app.delete('/v1/projects/:id', async request => {
-    requireHuman(request, '删除项目');
+    requireHuman(request, 'delete projects');
     const id = idParam(request);
     let attachmentPaths: string[] = [];
     await transaction(pool, async client => {
       const existing = await client.query('SELECT 1 FROM projects WHERE id = $1', [id]);
-      if (!existing.rowCount) throw new HttpError(404, '项目不存在');
+      if (!existing.rowCount) throw new HttpError(404, 'Project not found');
       const count = (await client.query<{ c: number }>('SELECT COUNT(*) AS c FROM projects')).rows[0]!.c;
-      if (count <= 1) throw new HttpError(422, '至少需要保留一个项目');
+      if (count <= 1) throw new HttpError(422, 'At least one project must be kept');
       attachmentPaths = await collectStoragePathsForProject(client, id);
       await client.query('DELETE FROM projects WHERE id = $1', [id]);
       notifyAfterCommit(client, streams.publish, { type: 'board_updated', reason: 'project_deleted' });
@@ -351,7 +353,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/attachments/clone', async (request, reply) => {
-    requireHuman(request, '复制附件');
+    requireHuman(request, 'clone attachments');
     const data = attachmentCloneSchema.parse(request.body);
     const attachments = await cloneAttachments(pool, request.actor, data, options.uploadsRoot);
     return reply.code(201).send({ attachments });
@@ -362,7 +364,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/attachments/:id/reveal', async request => {
-    requireHuman(request, '在访达中显示文件');
+    requireHuman(request, 'reveal files in Finder');
     const localPath = await getAttachmentLocalPath(pool, request.actor, idParam(request), options.uploadsRoot);
     await revealFile(localPath);
     return { ok: true as const, localPath };
@@ -384,7 +386,7 @@ export function registerRoutes(
   });
 
   app.delete('/v1/attachments/:id', async request => {
-    requireHuman(request, '删除附件');
+    requireHuman(request, 'delete attachments');
     return deleteAttachment(pool, request.actor, idParam(request), options.uploadsRoot, streams.publish);
   });
 
@@ -435,7 +437,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/cards/:id/decisions/:decisionId/resolve', async request => {
-    requireHuman(request, '确认决策');
+    requireHuman(request, 'resolve decisions');
     const data = cardDecisionResolveSchema.parse(request.body);
     return resolveCardDecision(
       pool,
@@ -448,7 +450,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/cards/:id/decisions/:decisionId/dismiss', async request => {
-    requireHuman(request, '忽略待确认项');
+    requireHuman(request, 'dismiss pending decisions');
     return dismissCardDecision(pool, idParam(request), idParam(request, 'decisionId'), streams.publish);
   });
 
@@ -464,7 +466,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/cards/:id/outputs/:outputId/reveal', async request => {
-    requireHuman(request, '在访达中显示产出文件');
+    requireHuman(request, 'reveal output files in Finder');
     const localPath = await getOutputLocalPath(
       pool,
       request.actor,
@@ -478,7 +480,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/cards/:id/archive', async request => {
-    requireHuman(request, '归档卡片');
+    requireHuman(request, 'archive cards');
     const body = z
       .object({ archived: z.boolean().default(true) })
       .strict()
@@ -487,12 +489,12 @@ export function registerRoutes(
   });
 
   app.delete('/v1/cards/:id', async request => {
-    requireHuman(request, '删除卡片');
+    requireHuman(request, 'delete cards');
     return deleteCard(pool, idParam(request), streams.publish, options.uploadsRoot);
   });
 
   app.post('/v1/cards/:id/agents/:agentId/stop', async (request, reply) => {
-    requireHuman(request, '停止 Agent');
+    requireHuman(request, 'stop agents');
     return reply
       .code(201)
       .send(await stopCardAgent(pool, request.actor, idParam(request), idParam(request, 'agentId'), streams.publish));
@@ -534,7 +536,7 @@ export function registerRoutes(
     const { projectId } = z.object({ projectId: uuid.optional() }).strict().parse(request.query);
     const effectiveProject = projectId ?? request.agent?.projectId ?? undefined;
     if (request.agent?.projectId && effectiveProject && request.agent.projectId !== effectiveProject) {
-      throw new HttpError(403, '该 Agent 无权订阅此项目事件流');
+      throw new HttpError(403, 'This agent is not allowed to subscribe to this project event stream');
     }
     reply.hijack();
     reply.raw.writeHead(200, {
@@ -553,7 +555,7 @@ export function registerRoutes(
     const { projectId } = z.object({ projectId: uuid.optional() }).strict().parse(request.query);
     const effectiveProjectId = projectId ?? request.agent?.projectId ?? undefined;
     if (request.agent?.projectId && effectiveProjectId !== request.agent.projectId) {
-      throw new HttpError(403, '该 Agent 无权访问此项目');
+      throw new HttpError(403, 'This agent does not have access to this project');
     }
     return { agents: await listAgents(pool, effectiveProjectId) };
   });
@@ -564,27 +566,27 @@ export function registerRoutes(
   });
 
   app.post('/v1/agents', async (request, reply) => {
-    requireHuman(request, '注册 Agent');
+    requireHuman(request, 'register agents');
     const data = agentRegisterSchema.parse(request.body);
     return reply.code(201).send(await registerAgent(pool, data, streams.publish));
   });
 
   app.post('/v1/agents/redetect', async request => {
-    requireHuman(request, '重新探测本机 Agent');
+    requireHuman(request, 'redetect local agents');
     if (!options.redetectAgents) {
-      throw new HttpError(500, '当前环境不支持自动探测本机 Agent');
+      throw new HttpError(500, 'Automatic local agent detection is not supported in this environment');
     }
     return options.redetectAgents();
   });
 
   app.patch('/v1/agents/:id', async request => {
-    requireHuman(request, '更新 Agent 设置');
+    requireHuman(request, 'update agent settings');
     const data = agentUpdateSchema.parse(request.body);
     return updateAgent(pool, idParam(request), data, streams.publish);
   });
 
   app.delete('/v1/agents/:id', async request => {
-    requireHuman(request, '删除 Agent');
+    requireHuman(request, 'delete agents');
     return deleteAgent(pool, idParam(request), streams.publish);
   });
 
@@ -595,13 +597,13 @@ export function registerRoutes(
   });
 
   app.post('/v1/agents/:id/login', async (request, reply) => {
-    requireHuman(request, '发起设备登录');
+    requireHuman(request, 'start device login');
     const res = await requestAgentLogin(pool, idParam(request), streams.publish);
     return reply.code(res.created ? 201 : 200).send(res.request);
   });
 
   app.post('/v1/agents/:id/login/:requestId/cancel', async request => {
-    requireHuman(request, '取消设备登录');
+    requireHuman(request, 'cancel device login');
     return cancelAgentLogin(pool, idParam(request), idParam(request, 'requestId'), streams.publish);
   });
 
@@ -613,7 +615,7 @@ export function registerRoutes(
 
   // ---- Project Assistant & AI Card Drafting ----
   app.get('/v1/assistant/runs', async request => {
-    requireHuman(request, '查看项目助手记录');
+    requireHuman(request, 'view project assistant history');
     const query = z
       .object({
         projectId: uuid,
@@ -627,23 +629,23 @@ export function registerRoutes(
   });
 
   app.post('/v1/assistant/runs', async (request, reply) => {
-    requireHuman(request, '发起项目助手任务');
+    requireHuman(request, 'start project assistant runs');
     const data = assistantRunCreateSchema.parse(request.body);
     return reply.code(201).send(await createAssistantRun(pool, data, streams.publish));
   });
 
   app.get('/v1/assistant/runs/:id', async request => {
-    requireHuman(request, '查看助手任务详情');
+    requireHuman(request, 'view assistant run details');
     return getAssistantRun(pool, idParam(request));
   });
 
   app.post('/v1/assistant/runs/:id/cancel', async request => {
-    requireHuman(request, '取消助手任务');
+    requireHuman(request, 'cancel assistant runs');
     return cancelAssistantRun(pool, idParam(request), streams.publish);
   });
 
   app.post('/v1/assistant/runs/:id/apply', async request => {
-    requireHuman(request, '执行助手提案');
+    requireHuman(request, 'apply assistant proposals');
     const data = assistantProposalApplySchema.parse(request.body);
     return applyAssistantProposals(pool, request.actor, idParam(request), data.actions, streams.publish);
   });

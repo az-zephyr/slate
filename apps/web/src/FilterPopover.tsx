@@ -1,6 +1,7 @@
 import { type AgentInfo, driverLabels } from '@slate/contracts';
 import { Archive, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from './i18n';
 import { Select } from './Select';
 
 interface FilterPopoverProps {
@@ -21,6 +22,7 @@ export function FilterPopover({
   onToggleArchived,
   onReset,
 }: FilterPopoverProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -34,10 +36,10 @@ export function FilterPopover({
 
   const activeSummary = useMemo(() => {
     const parts: string[] = [];
-    if (filterAgentId) parts.push(`@${selectedAgent?.name ?? '协作者'}`);
-    if (includeArchived) parts.push('含归档');
+    if (filterAgentId) parts.push(`@${selectedAgent?.name ?? t('app.collaborator')}`);
+    if (includeArchived) parts.push(t('filter.includeArchivedShort'));
     return parts.join(' · ');
-  }, [filterAgentId, selectedAgent, includeArchived]);
+  }, [filterAgentId, selectedAgent, includeArchived, t]);
 
   useEffect(() => {
     if (!open) return;
@@ -73,14 +75,16 @@ export function FilterPopover({
         ref={triggerRef}
         type="button"
         className={`filter-trigger ${open ? 'open' : ''} ${activeCount > 0 ? 'has-active has-tooltip' : ''}`}
-        data-tooltip={activeCount > 0 ? `已启用筛选：${activeSummary}` : undefined}
+        data-tooltip={activeCount > 0 ? t('filter.activeTooltip', { summary: activeSummary }) : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={activeCount > 0 ? `筛选（已启用 ${activeCount} 项：${activeSummary}）` : '筛选'}
+        aria-label={
+          activeCount > 0 ? t('filter.activeAria', { count: activeCount, summary: activeSummary }) : t('filter.label')
+        }
         onClick={() => setOpen(v => !v)}
       >
         <SlidersHorizontal size={13} />
-        <span>筛选</span>
+        <span>{t('filter.label')}</span>
         {activeCount > 0 && (
           <>
             <span className="filter-active-summary">{activeSummary}</span>
@@ -90,24 +94,24 @@ export function FilterPopover({
       </button>
 
       {open && (
-        <div ref={panelRef} role="dialog" aria-label="筛选条件" className="filter-popover-panel">
+        <div ref={panelRef} role="dialog" aria-label={t('filter.dialogAria')} className="filter-popover-panel">
           <div className="filter-popover-head">
-            <span>筛选条件</span>
+            <span>{t('filter.dialogAria')}</span>
             {activeCount > 0 && (
               <button type="button" className="text-link xs" onClick={onReset}>
-                重置筛选
+                {t('filter.reset')}
               </button>
             )}
           </div>
 
           <div className="field">
-            <span>协作者</span>
+            <span>{t('filter.collaborator')}</span>
             <Select
-              aria-label="按协作者筛选"
+              aria-label={t('filter.byCollaboratorAria')}
               value={filterAgentId}
               onChange={onChangeAgentId}
               options={[
-                { value: '', label: '全部协作者' },
+                { value: '', label: t('filter.allCollaborators') },
                 ...agents.map(a => ({ value: a.id, label: `${a.name} (${driverLabels[a.driver]})` })),
               ]}
             />
@@ -122,7 +126,7 @@ export function FilterPopover({
           >
             <span className="filter-switch-label">
               <Archive size={14} />
-              <span>显示归档任务</span>
+              <span>{t('filter.showArchived')}</span>
             </span>
             <span className="ui-switch" aria-hidden="true">
               <span className="ui-switch-thumb" />

@@ -10,19 +10,11 @@ import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } f
 import { previewAttachment, revealAttachment } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
 import { ActorMark, shouldShowDriverBadge } from '../BrandMarks';
+import { type TranslateFn, useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
 import { CardCommentComposer, type CardCommentComposerHandle } from './CardCommentComposer';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
 import { formatEventTime, isAgentEligibleForProject } from './utils';
-
-const RESPONSE_LABELS: Record<ActorResponseStatus, string> = {
-  pending: '等待响应',
-  processing: '正在处理',
-  responded: '已响应',
-  no_write: '已结束 · 未写入卡片',
-  failed: '执行失败',
-  stopped: '已停止',
-};
 
 function responseDotClass(status: ActorResponseStatus): string {
   if (status === 'processing') return 'pulse-dot';
@@ -32,11 +24,11 @@ function responseDotClass(status: ActorResponseStatus): string {
   return 'dot tiny warning';
 }
 
-function responseTooltip(status: ActorResponseStatus, summary?: string): string | undefined {
+function responseTooltip(status: ActorResponseStatus, t: TranslateFn, summary?: string): string | undefined {
   if (summary) return summary;
-  if (status === 'no_write') return '执行已结束但未写入更新，可重新 @ 重试';
-  if (status === 'failed') return '本轮执行未正常完成';
-  if (status === 'stopped') return '本轮执行已停止';
+  if (status === 'no_write') return t('card.comments.tooltip.no_write');
+  if (status === 'failed') return t('card.comments.tooltip.failed');
+  if (status === 'stopped') return t('card.comments.tooltip.stopped');
   return undefined;
 }
 
@@ -76,6 +68,7 @@ export function CardCommentsSection({
   pending,
   onSubmitComment,
 }: CardCommentsSectionProps) {
+  const { locale, t } = useI18n();
   const [replyTo, setReplyTo] = useState<CardEvent | null>(null);
   const [feedError, setFeedError] = useState('');
   const [lightbox, setLightbox] = useState<{ images: CardAttachment[]; index: number } | null>(null);
@@ -158,7 +151,7 @@ export function CardCommentsSection({
     try {
       await revealAttachment(att.id);
     } catch (err) {
-      const message = err instanceof Error ? err.message : '无法在访达中显示该文件';
+      const message = err instanceof Error ? err.message : t('card.attachments.revealFailed');
       if (inLightbox) setLightboxError(message);
       else setFeedError(message);
     } finally {
@@ -185,7 +178,7 @@ export function CardCommentsSection({
         },
       });
     } catch (err) {
-      setFeedError(err instanceof Error ? err.message : '无法预览文件内容');
+      setFeedError(err instanceof Error ? err.message : t('card.attachments.previewFailed'));
     } finally {
       setPreviewLoadingId(prev => (prev === file.id ? null : prev));
     }
@@ -194,10 +187,10 @@ export function CardCommentsSection({
   const activeLightboxImage = lightbox ? (lightbox.images[lightbox.index] ?? null) : null;
 
   return (
-    <section className="issue-comments-area" aria-label="评论区">
+    <section className="issue-comments-area" aria-label={t('card.comments.areaAria')}>
       <div className="issue-comments-head">
         <div className="issue-comments-title">
-          <h3>评论</h3>
+          <h3>{t('card.commentsLabel')}</h3>
           <span className="pill-count">{comments.length}</span>
         </div>
       </div>
@@ -222,13 +215,13 @@ export function CardCommentsSection({
                     {shouldShowDriverBadge(ev.actorName, driver) && (
                       <span className="driver-badge xs">{driverLabels[driver]}</span>
                     )}
-                    <time className="comment-time">{formatEventTime(ev.createdAt)}</time>
+                    <time className="comment-time">{formatEventTime(ev.createdAt, locale)}</time>
                   </div>
                   <div className="issue-comment-head-right">
                     {ev.responses && ev.responses.length > 0 && (
                       <div className="response-pills">
                         {ev.responses.map(r => {
-                          const tooltip = responseTooltip(r.status, r.summary);
+                          const tooltip = responseTooltip(r.status, t, r.summary);
                           return (
                             <span
                               key={r.agentId}
@@ -237,7 +230,7 @@ export function CardCommentsSection({
                             >
                               <span className={responseDotClass(r.status)} />
                               <span>
-                                {r.agentName} · {RESPONSE_LABELS[r.status]}
+                                {r.agentName} · {t(`card.comments.response.${r.status}`)}
                               </span>
                             </span>
                           );
@@ -250,15 +243,15 @@ export function CardCommentsSection({
                         className="reply-btn has-tooltip tooltip-right"
                         data-tooltip={
                           isAgentEligibleForProject(agentById.get(ev.actorId), projectId)
-                            ? `定向回复 ${ev.actorName}`
-                            : `回复 ${ev.actorName}（已暂停，仅记录评论）`
+                            ? t('card.comments.replyDirectTooltip', { name: ev.actorName })
+                            : t('card.comments.replyPausedTooltip', { name: ev.actorName })
                         }
                         onClick={() => {
                           setReplyTo(ev);
                           composerRef.current?.jumpToComposer();
                         }}
                       >
-                        <Reply size={12} /> 回复
+                        <Reply size={12} /> {t('card.comments.reply')}
                       </button>
                     )}
                   </div>
@@ -287,7 +280,7 @@ export function CardCommentsSection({
                             setLightboxError('');
                             setLightbox({ images: evImages, index: idx });
                           }}
-                          aria-label={`预览图片 ${img.filename}`}
+                          aria-label={t('card.attachments.previewImageAria', { filename: img.filename })}
                           title={`${img.filename} (${formatFileSize(img.sizeBytes)})`}
                         >
                           <img src={img.url} alt={img.filename} loading="lazy" />
@@ -309,7 +302,11 @@ export function CardCommentsSection({
                               type="button"
                               className="comment-file-main"
                               disabled={previewLoadingId === file.id || revealingId === file.id}
-                              title={canPreview ? `预览 ${file.filename}` : `在访达中显示 ${file.filename}`}
+                              title={
+                                canPreview
+                                  ? t('card.attachments.previewTitle', { filename: file.filename })
+                                  : t('card.comments.revealFileTitle', { filename: file.filename })
+                              }
                               onClick={() => {
                                 if (canPreview) void openCommentFilePreview(file);
                                 else void handleReveal(file);
@@ -317,7 +314,7 @@ export function CardCommentsSection({
                             >
                               <FileText size={13} aria-hidden="true" />
                               <span className="comment-file-name">
-                                {previewLoadingId === file.id ? '加载中…' : file.filename}
+                                {previewLoadingId === file.id ? t('common.loading') : file.filename}
                               </span>
                               <small className="muted xs">{formatFileSize(file.sizeBytes)}</small>
                             </button>
@@ -326,8 +323,8 @@ export function CardCommentsSection({
                                 type="button"
                                 className="comment-file-tool"
                                 disabled={revealingId === file.id}
-                                title={`在访达中显示：${file.localPath}`}
-                                aria-label={`在访达中显示 ${file.filename}`}
+                                title={t('card.attachments.revealTooltip', { path: file.localPath })}
+                                aria-label={t('card.comments.revealFileTitle', { filename: file.filename })}
                                 onClick={() => void handleReveal(file)}
                               >
                                 <FolderOpen size={12} />
@@ -335,8 +332,12 @@ export function CardCommentsSection({
                               <button
                                 type="button"
                                 className="comment-file-tool"
-                                title={isCopied ? '已复制路径' : `复制路径：${file.localPath}`}
-                                aria-label={`复制路径 ${file.filename}`}
+                                title={
+                                  isCopied
+                                    ? t('card.attachments.copiedPath')
+                                    : t('card.comments.copyPathTooltip', { path: file.localPath })
+                                }
+                                aria-label={t('card.attachments.copyPathAria', { filename: file.filename })}
                                 onClick={() => void copyLocalPath(file)}
                               >
                                 {isCopied ? <Check size={12} /> : <Copy size={12} />}
@@ -377,7 +378,7 @@ export function CardCommentsSection({
           className="lightbox-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label={`预览图片 ${activeLightboxImage.filename}`}
+          aria-label={t('card.attachments.previewImageAria', { filename: activeLightboxImage.filename })}
           onClick={() => {
             setLightbox(null);
             setLightboxError('');
@@ -399,23 +400,26 @@ export function CardCommentsSection({
                   disabled={revealingId === activeLightboxImage.id}
                   onClick={() => void handleReveal(activeLightboxImage, true)}
                 >
-                  <FolderOpen size={14} /> {revealingId === activeLightboxImage.id ? '打开中…' : '在访达中显示'}
+                  <FolderOpen size={14} />{' '}
+                  {revealingId === activeLightboxImage.id
+                    ? t('card.attachments.opening')
+                    : t('card.attachments.revealFull')}
                 </button>
                 <button type="button" className="lightbox-btn" onClick={() => void copyLocalPath(activeLightboxImage)}>
                   {copiedId === activeLightboxImage.id ? (
                     <>
-                      <Check size={14} /> 已复制路径
+                      <Check size={14} /> {t('card.attachments.copiedPath')}
                     </>
                   ) : (
                     <>
-                      <Copy size={14} /> 复制路径
+                      <Copy size={14} /> {t('card.attachments.copyPath')}
                     </>
                   )}
                 </button>
                 <button
                   type="button"
                   className="lightbox-btn icon"
-                  aria-label="关闭大图预览"
+                  aria-label={t('card.attachments.closeLightboxAria')}
                   onClick={() => {
                     setLightbox(null);
                     setLightboxError('');
@@ -435,7 +439,7 @@ export function CardCommentsSection({
                 <button
                   type="button"
                   className="lightbox-nav prev"
-                  aria-label="上一张"
+                  aria-label={t('card.attachments.prevImageAria')}
                   onClick={() => {
                     setLightbox(prev =>
                       prev ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length } : null,
@@ -451,7 +455,7 @@ export function CardCommentsSection({
                 <button
                   type="button"
                   className="lightbox-nav next"
-                  aria-label="下一张"
+                  aria-label={t('card.attachments.nextImageAria')}
                   onClick={() => {
                     setLightbox(prev => (prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null));
                     setLightboxError('');

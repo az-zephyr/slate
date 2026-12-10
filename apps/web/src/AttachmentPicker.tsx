@@ -3,6 +3,7 @@ import { FileText, Loader2, Paperclip, X } from 'lucide-react';
 import { type DragEvent, forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react';
 import { deleteAttachment, uploadAttachment } from './api';
 import { formatFileSize, normalizeUploadFilename, validateAttachmentFiles } from './attachments-utils';
+import { useI18n } from './i18n';
 
 export interface AttachmentPickerHandle {
   uploadFiles: (files: readonly File[]) => Promise<void>;
@@ -27,6 +28,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
   { projectId, attachments, onChange, disabled = false, maxCount = CARD_MAX_ATTACHMENTS },
   ref,
 ) {
+  const { locale, t } = useI18n();
   const [uploading, setUploading] = useState<UploadingItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState('');
@@ -38,7 +40,9 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
   const uploadFiles = useCallback(
     async (files: readonly File[]) => {
       if (!projectId || disabled || files.length === 0) return;
-      const { valid, error: validationErr } = validateAttachmentFiles(files, countRef.current, maxCount);
+      const { valid, error: validationErr } = validateAttachmentFiles(files, countRef.current, maxCount, undefined, {
+        locale,
+      });
       setError(validationErr ?? '');
       if (valid.length === 0) return;
 
@@ -64,17 +68,19 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
           });
           onChange(prev => [...prev, uploaded]);
         } catch (err) {
-          uploadErrors.push(`${item.filename}：${err instanceof Error ? err.message : '添加失败'}`);
+          uploadErrors.push(
+            `${item.filename}${locale === 'en' ? ': ' : '：'}${err instanceof Error ? err.message : t('attachment.addFailed')}`,
+          );
         } finally {
           setUploading(prev => prev.filter(u => u.tempId !== item.tempId));
         }
       }
 
       if (uploadErrors.length > 0) {
-        setError(prev => [prev, ...uploadErrors].filter(Boolean).join('；'));
+        setError(prev => [prev, ...uploadErrors].filter(Boolean).join(locale === 'en' ? '; ' : '；'));
       }
     },
-    [projectId, disabled, maxCount, onChange],
+    [projectId, disabled, maxCount, onChange, locale, t],
   );
 
   useImperativeHandle(ref, () => ({ uploadFiles }), [uploadFiles]);
@@ -87,7 +93,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
       await deleteAttachment(att.id);
       onChange(prev => prev.filter(item => item.id !== att.id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : '移除附件失败');
+      setError(err instanceof Error ? err.message : t('attachment.removeFailed'));
     } finally {
       setRemovingIds(prev => {
         const next = new Set(prev);
@@ -112,14 +118,18 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
   return (
     <div className="field attachment-picker-field">
       <div className="attachment-picker-head">
-        <span>附件{totalCount > 0 ? ` (${totalCount}/${maxCount})` : '（可选）'}</span>
+        <span>
+          {totalCount > 0
+            ? t('attachment.labelWithCount', { count: totalCount, max: maxCount })
+            : t('attachment.labelOptional')}
+        </span>
         <button
           type="button"
           className="btn ghost xs"
           disabled={disabled || !projectId || atLimit}
           onClick={() => fileInputRef.current?.click()}
         >
-          <Paperclip size={12} /> 添加附件
+          <Paperclip size={12} /> {t('attachment.addButton')}
         </button>
       </div>
 
@@ -157,7 +167,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
             onClick={() => fileInputRef.current?.click()}
           >
             <Paperclip size={13} />
-            <span>拖拽或粘贴文件（≤ 20MB）</span>
+            <span>{t('attachment.dropzoneHint')}</span>
           </button>
         ) : (
           <div className="attachment-chips">
@@ -183,7 +193,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
                   <button
                     type="button"
                     className="icon-btn xs attachment-chip-remove"
-                    aria-label={`移除附件 ${att.filename}`}
+                    aria-label={t('attachment.removeAria', { filename: att.filename })}
                     disabled={disabled || removing}
                     onClick={() => void handleRemove(att)}
                   >
@@ -199,7 +209,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
                 </span>
                 <div className="attachment-chip-meta">
                   <span className="attachment-chip-name">{item.filename}</span>
-                  <small className="muted xs">添加中…</small>
+                  <small className="muted xs">{t('attachment.uploading')}</small>
                 </div>
               </div>
             ))}

@@ -1,6 +1,7 @@
 import { Check, Code2, Copy, Eye, FileText, FolderOpen, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
 
 export interface PreviewDocument {
@@ -26,6 +27,7 @@ interface OutputPreviewModalProps {
 }
 
 export function OutputPreviewModal({ preview, localPath, onReveal, onClose }: OutputPreviewModalProps) {
+  const { t } = useI18n();
   const isMarkdown = isMarkdownPreview(preview);
   const [raw, setRaw] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -75,7 +77,7 @@ export function OutputPreviewModal({ preview, localPath, onReveal, onClose }: Ou
     try {
       await onReveal();
     } catch (err) {
-      setRevealError(err instanceof Error ? err.message : '无法在访达中显示该文件');
+      setRevealError(err instanceof Error ? err.message : t('card.attachments.revealFailed'));
     } finally {
       setRevealing(false);
     }
@@ -93,7 +95,7 @@ export function OutputPreviewModal({ preview, localPath, onReveal, onClose }: Ou
         className="output-preview-modal"
         role="dialog"
         aria-modal="true"
-        aria-label={`预览 ${title}`}
+        aria-label={t('preview.dialogAria', { title })}
         onClick={e => e.stopPropagation()}
       >
         <header className="output-preview-head">
@@ -114,21 +116,21 @@ export function OutputPreviewModal({ preview, localPath, onReveal, onClose }: Ou
                     <button
                       type="button"
                       className="output-preview-path-btn"
-                      title={`点击复制本机路径：${effectiveLocalPath}`}
+                      title={t('preview.copyPathTitle', { path: effectiveLocalPath })}
                       onClick={() => void copyLocalPath()}
                     >
                       {copiedPath ? (
                         <>
-                          <Check size={11} /> 已复制路径
+                          <Check size={11} /> {t('card.attachments.copiedPath')}
                         </>
                       ) : (
                         <>
-                          <Copy size={11} /> 复制路径
+                          <Copy size={11} /> {t('card.attachments.copyPath')}
                         </>
                       )}
                     </button>
                   )}
-                  {preview.truncated && <span className="output-preview-badge">内容过长已截断</span>}
+                  {preview.truncated && <span className="output-preview-badge">{t('preview.truncatedBadge')}</span>}
                 </div>
               )}
             </div>
@@ -136,14 +138,14 @@ export function OutputPreviewModal({ preview, localPath, onReveal, onClose }: Ou
 
           <div className="output-preview-actions">
             {isMarkdown && (
-              <div className="output-preview-switch" role="group" aria-label="视图模式">
+              <div className="output-preview-switch" role="group" aria-label={t('preview.viewModeAria')}>
                 <button
                   type="button"
                   className={`output-preview-switch-btn${!raw ? ' active' : ''}`}
                   aria-pressed={!raw}
                   onClick={() => setRaw(false)}
                 >
-                  <Eye size={12} /> 渲染
+                  <Eye size={12} /> {t('preview.rendered')}
                 </button>
                 <button
                   type="button"
@@ -151,18 +153,18 @@ export function OutputPreviewModal({ preview, localPath, onReveal, onClose }: Ou
                   aria-pressed={raw}
                   onClick={() => setRaw(true)}
                 >
-                  <Code2 size={12} /> 原文
+                  <Code2 size={12} /> {t('preview.raw')}
                 </button>
               </div>
             )}
             <button type="button" className="btn ghost xs" onClick={() => void copyContent()}>
               {copied ? (
                 <>
-                  <Check size={12} /> 已复制
+                  <Check size={12} /> {t('common.copied')}
                 </>
               ) : (
                 <>
-                  <Copy size={12} /> 复制
+                  <Copy size={12} /> {t('common.copy')}
                 </>
               )}
             </button>
@@ -172,16 +174,20 @@ export function OutputPreviewModal({ preview, localPath, onReveal, onClose }: Ou
                 className="btn ghost xs"
                 disabled={revealing}
                 onClick={() => void handleReveal()}
-                title={effectiveLocalPath ? `在访达中显示：${effectiveLocalPath}` : '在访达中显示'}
+                title={
+                  effectiveLocalPath
+                    ? t('card.attachments.revealTooltip', { path: effectiveLocalPath })
+                    : t('card.attachments.revealFull')
+                }
               >
-                <FolderOpen size={12} /> {revealing ? '打开中…' : '在访达中显示'}
+                <FolderOpen size={12} /> {revealing ? t('card.attachments.opening') : t('card.attachments.revealFull')}
               </button>
             )}
             <button
               type="button"
               className="icon-btn sm has-tooltip tooltip-right"
-              data-tooltip="关闭预览 (Esc)"
-              aria-label="关闭预览"
+              data-tooltip={t('preview.closeTooltip')}
+              aria-label={t('preview.closeAria')}
               onClick={onClose}
             >
               <X size={16} />

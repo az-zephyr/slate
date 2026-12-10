@@ -2,6 +2,7 @@ import type { AgentInfo, CardAttachment, CardSummary } from '@slate/contracts';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { AttachmentPicker, type AttachmentPickerHandle } from '../AttachmentPicker';
 import { CardColorPicker } from '../CardColorPicker';
+import { useI18n } from '../i18n';
 import { Select } from '../Select';
 import { type EditableDraft, formatAgentChipLabel, parseTagsText } from './shared';
 
@@ -36,6 +37,7 @@ export function MultiDraftReview({
   onMinimize,
   onCommit,
 }: MultiDraftReviewProps) {
+  const { t } = useI18n();
   const selectedDraftCount = drafts.filter(d => d.checked && d.title.trim()).length;
 
   return (
@@ -56,7 +58,7 @@ export function MultiDraftReview({
                   value={d.title}
                   onChange={e => onUpdateDraft(idx, { title: e.target.value })}
                 />
-                {d.priority === 'high' && <span className="prio-pill high">高优</span>}
+                {d.priority === 'high' && <span className="prio-pill high">{t('board.priorityHighShort')}</span>}
               </div>
               {d.body && <p className="draft-body">{d.body}</p>}
               {d.checklist.length > 0 && (
@@ -69,22 +71,24 @@ export function MultiDraftReview({
               {dupCard && (
                 <div className="draft-dup compact">
                   <span>
-                    {d.parentId === dupCard.id ? `已转为《${dupCard.title}》子卡` : `与《${dupCard.title}》较相似`}
+                    {d.parentId === dupCard.id
+                      ? t('createCard.convertedToSubcard', { title: dupCard.title })
+                      : t('createCard.similarToCard', { title: dupCard.title })}
                   </span>
                   <button
                     type="button"
                     className="text-link xs"
                     onClick={() => onUpdateDraft(idx, { parentId: d.parentId === dupCard.id ? null : dupCard.id })}
                   >
-                    {d.parentId === dupCard.id ? '改为独立卡' : '转为子卡'}
+                    {d.parentId === dupCard.id ? t('createCard.convertToStandalone') : t('createCard.convertToSubcard')}
                   </button>
                 </div>
               )}
               <div className="draft-meta-row">
                 <div className="draft-tags">
-                  {parseTagsText(d.tagsText).map(t => (
-                    <span key={t} className="tag-chip">
-                      {t}
+                  {parseTagsText(d.tagsText).map(tag => (
+                    <span key={tag} className="tag-chip">
+                      {tag}
                     </span>
                   ))}
                 </div>
@@ -93,11 +97,11 @@ export function MultiDraftReview({
                   value={d.color}
                   onChange={color => onUpdateDraft(idx, { color })}
                   disabled={submitting}
-                  aria-label={`第 ${idx + 1} 张草稿颜色`}
+                  aria-label={t('createCard.draftColorAria', { index: idx + 1 })}
                 />
                 {agents.length > 0 && (
                   <Select
-                    aria-label="卡片默认 Agent"
+                    aria-label={t('createCard.cardDefaultAgent')}
                     value={
                       (d.defaultAgentId && agents.some(item => item.id === d.defaultAgentId)
                         ? d.defaultAgentId
@@ -105,7 +109,7 @@ export function MultiDraftReview({
                     }
                     onChange={v => onUpdateDraft(idx, { defaultAgentId: v || null })}
                     className="meta-select"
-                    placeholder="选择默认 Agent"
+                    placeholder={t('projectModal.selectDefaultAgent')}
                     options={agents.map(a => ({
                       value: a.id,
                       label: formatAgentChipLabel(a),
@@ -127,11 +131,11 @@ export function MultiDraftReview({
       />
       <div className="modal-actions split">
         <button type="button" className="btn ghost" onClick={onResetToInput}>
-          ← 返回修改
+          {t('createCard.backToEdit')}
         </button>
         <div className="modal-actions-right">
           <button type="button" className="btn ghost" onClick={onMinimize}>
-            收起到状态栏
+            {t('createCard.minimizeToStatusBar')}
           </button>
           <button
             type="button"
@@ -139,7 +143,7 @@ export function MultiDraftReview({
             disabled={submitting || selectedDraftCount === 0}
             onClick={onCommit}
           >
-            确认创建 ({selectedDraftCount} 张)
+            {t('createCard.confirmCreateMulti', { count: selectedDraftCount })}
           </button>
         </div>
       </div>

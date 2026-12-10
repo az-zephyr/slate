@@ -3,6 +3,7 @@ import { AlertTriangle, CheckSquare, Plus, Trash2 } from 'lucide-react';
 import { type Dispatch, type RefObject, type SetStateAction, useState } from 'react';
 import { AttachmentPicker, type AttachmentPickerHandle } from '../AttachmentPicker';
 import { CardColorPicker } from '../CardColorPicker';
+import { getCardStatusLabel, getPriorityLabel, useI18n } from '../i18n';
 import { Select } from '../Select';
 import { COLUMNS, createDraftClientId, type EditableDraft, formatAgentChipLabel, PRIORITY_OPTIONS } from './shared';
 
@@ -47,6 +48,7 @@ export function SingleDraftReview({
   onMinimize,
   onCommit,
 }: SingleDraftReviewProps) {
+  const { locale, t } = useI18n();
   const [clarifyAnswer, setClarifyAnswer] = useState('');
   const [newCheckItem, setNewCheckItem] = useState('');
 
@@ -66,14 +68,14 @@ export function SingleDraftReview({
       {clarifyQuestion && (
         <div className="draft-notice">
           <p>
-            <strong>补充确认（可选）：</strong>
+            <strong>{t('createCard.clarifyTitle')}</strong>
             {clarifyQuestion}
           </p>
           <div className="draft-clarify-row">
             <input
               value={clarifyAnswer}
               onChange={e => setClarifyAnswer(e.target.value)}
-              placeholder="补充一句重新整理，或直接改下方草稿…"
+              placeholder={t('createCard.clarifyPlaceholder')}
             />
             <button
               type="button"
@@ -81,7 +83,7 @@ export function SingleDraftReview({
               disabled={!clarifyAnswer.trim() || submitting}
               onClick={() => onClarify(clarifyAnswer.trim())}
             >
-              重新整理
+              {t('createCard.redraft')}
             </button>
           </div>
         </div>
@@ -91,7 +93,7 @@ export function SingleDraftReview({
         <div className="draft-split-hint">
           <span>{splitSuggestion}</span>
           <button type="button" className="text-link xs" disabled={submitting} onClick={onSplitToMultiple}>
-            拆成多张卡
+            {t('createCard.splitToMultiple')}
           </button>
         </div>
       )}
@@ -102,32 +104,36 @@ export function SingleDraftReview({
             <AlertTriangle size={14} />
             <span>
               {draft.parentId === dupCard.id
-                ? `已设为《${dupCard.title}》的子卡`
-                : `与已有卡片《${dupCard.title}》较相似${draft.duplicateReason ? `：${draft.duplicateReason}` : ''}`}
+                ? t('createCard.setAsSubcard', { title: dupCard.title })
+                : `${t('createCard.similarToExistingCard', { title: dupCard.title })}${draft.duplicateReason ? `${locale === 'en' ? ': ' : '：'}${draft.duplicateReason}` : ''}`}
             </span>
           </div>
           <div className="draft-dup-actions">
             <button type="button" className="text-link xs" onClick={() => onOpenDuplicateCard(dupCard.id)}>
-              查看已有卡
+              {t('createCard.viewExistingCard')}
             </button>
             <button
               type="button"
               className="text-link xs"
               onClick={() => onUpdateDraft({ parentId: draft.parentId === dupCard.id ? null : dupCard.id })}
             >
-              {draft.parentId === dupCard.id ? '改为独立卡' : '转为子卡'}
+              {draft.parentId === dupCard.id ? t('createCard.convertToStandalone') : t('createCard.convertToSubcard')}
             </button>
           </div>
         </div>
       )}
 
       <label className="field">
-        <span>任务标题 *</span>
-        <input value={draft.title} onChange={e => onUpdateDraft({ title: e.target.value })} placeholder="任务标题" />
+        <span>{t('createCard.titleLabel')}</span>
+        <input
+          value={draft.title}
+          onChange={e => onUpdateDraft({ title: e.target.value })}
+          placeholder={t('createCard.titleShortPlaceholder')}
+        />
       </label>
 
       <label className="field">
-        <span>任务文档（Markdown）</span>
+        <span>{t('createCard.bodyMarkdownLabel')}</span>
         <textarea rows={4} value={draft.body} onChange={e => onUpdateDraft({ body: e.target.value })} />
       </label>
 
@@ -140,7 +146,7 @@ export function SingleDraftReview({
       />
 
       <div className="field">
-        <span>任务清单 ({draft.checklist.length})</span>
+        <span>{t('createCard.checklistWithCount', { count: draft.checklist.length })}</span>
         <div className="draft-checklist">
           {draft.checklist.map(item => (
             <div key={item.id} className="draft-check-row">
@@ -158,7 +164,7 @@ export function SingleDraftReview({
               <button
                 type="button"
                 className="icon-btn xs"
-                aria-label="删除清单项"
+                aria-label={t('createCard.deleteChecklistItemAria')}
                 onClick={() => onUpdateDraft({ checklist: draft.checklist.filter(entry => entry.id !== item.id) })}
               >
                 <Trash2 size={12} />
@@ -175,11 +181,11 @@ export function SingleDraftReview({
                   addChecklistItem();
                 }
               }}
-              placeholder="+ 添加任务清单项，回车追加…"
+              placeholder={t('createCard.addChecklistPlaceholder')}
             />
             {newCheckItem.trim() && (
               <button type="button" className="btn ghost xs" onClick={addChecklistItem}>
-                <Plus size={12} /> 添加
+                <Plus size={12} /> {t('common.add')}
               </button>
             )}
           </div>
@@ -188,42 +194,46 @@ export function SingleDraftReview({
 
       <div className="form-row">
         <div className="field">
-          <span>初始列</span>
+          <span>{t('createCard.initialColumn')}</span>
           <Select
-            aria-label="初始列"
+            aria-label={t('createCard.initialColumn')}
             value={draft.status}
             onChange={v => onUpdateDraft({ status: v })}
-            options={COLUMNS.map(c => ({ value: c.id, label: c.label, dotColor: c.dotColor }))}
+            options={COLUMNS.map(c => ({ value: c.id, label: getCardStatusLabel(t, c.id), dotColor: c.dotColor }))}
           />
         </div>
         <div className="field">
-          <span>优先级</span>
+          <span>{t('createCard.priority')}</span>
           <Select
-            aria-label="优先级"
+            aria-label={t('createCard.priority')}
             value={draft.priority}
             onChange={v => onUpdateDraft({ priority: v })}
-            options={PRIORITY_OPTIONS}
+            options={PRIORITY_OPTIONS.map(p => ({
+              value: p.value,
+              label: getPriorityLabel(t, p.value),
+              dotColor: p.dotColor,
+            }))}
           />
         </div>
       </div>
 
       <div className="field">
-        <span>卡片颜色</span>
+        <span>{t('createCard.cardColor')}</span>
         <CardColorPicker value={draft.color} onChange={color => onUpdateDraft({ color })} disabled={submitting} />
       </div>
 
       <label className="field">
-        <span>标签（空格或逗号分隔）</span>
+        <span>{t('createCard.tagsWithHint')}</span>
         <input
           value={draft.tagsText}
           onChange={e => onUpdateDraft({ tagsText: e.target.value })}
-          placeholder="例如：前端 鉴权"
+          placeholder={t('createCard.tagsDraftPlaceholder')}
         />
       </label>
 
       {agents.length > 0 && (
         <div className="field">
-          <span>卡片默认 Agent</span>
+          <span>{t('createCard.cardDefaultAgent')}</span>
           <div className="mention-picker">
             {agents.map(a => {
               const selectedId =
@@ -249,14 +259,14 @@ export function SingleDraftReview({
 
       <div className="modal-actions split">
         <button type="button" className="btn ghost" onClick={onResetToInput}>
-          ← 返回修改
+          {t('createCard.backToEdit')}
         </button>
         <div className="modal-actions-right">
           <button type="button" className="btn ghost" onClick={onMinimize}>
-            收起到状态栏
+            {t('createCard.minimizeToStatusBar')}
           </button>
           <button type="button" className="btn primary" disabled={submitting || !draft.title.trim()} onClick={onCommit}>
-            确认创建卡片
+            {t('createCard.confirmCreateSingle')}
           </button>
         </div>
       </div>

@@ -51,7 +51,7 @@ test('checklistSchema enforces unique item IDs after trimming and rejects overfl
   ]);
   assert.equal(exactDup.success, false);
   if (!exactDup.success) {
-    assert.match(exactDup.error.issues[0]?.message ?? '', /清单项 ID 不能重复/);
+    assert.match(exactDup.error.issues[0]?.message ?? '', /Checklist item IDs must be unique/);
   }
 
   const trimmedDup = checklistSchema.safeParse([
@@ -347,7 +347,7 @@ test('assistantRunResultSchema enforces unique proposal IDs and cardRef IDs', ()
   });
   assert.equal(dupProposals.success, false);
   if (!dupProposals.success) {
-    assert.match(dupProposals.error.issues[0]?.message ?? '', /提案 ID 不能重复/);
+    assert.match(dupProposals.error.issues[0]?.message ?? '', /Proposal IDs must be unique/);
   }
 
   const dupRefs = assistantRunResultSchema.safeParse({
@@ -359,7 +359,7 @@ test('assistantRunResultSchema enforces unique proposal IDs and cardRef IDs', ()
   });
   assert.equal(dupRefs.success, false);
   if (!dupRefs.success) {
-    assert.match(dupRefs.error.issues[0]?.message ?? '', /引用卡片 ID 不能重复/);
+    assert.match(dupRefs.error.issues[0]?.message ?? '', /Referenced card IDs must be unique/);
   }
 
   const validProgress = assistantRunProgressSchema.safeParse({

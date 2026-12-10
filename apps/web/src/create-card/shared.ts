@@ -9,17 +9,17 @@ import {
 } from '@slate/contracts';
 import { cloneAttachments } from '../api';
 
-export const COLUMNS: { id: CardStatus; label: string; dotColor: string }[] = [
-  { id: 'todo', label: '待办', dotColor: '#2563eb' },
-  { id: 'doing', label: '进行中', dotColor: '#ff6b35' },
-  { id: 'review', label: '待验收', dotColor: '#eab308' },
-  { id: 'done', label: '已完成', dotColor: '#06d6a0' },
+export const COLUMNS: { id: CardStatus; dotColor: string }[] = [
+  { id: 'todo', dotColor: '#2563eb' },
+  { id: 'doing', dotColor: '#ff6b35' },
+  { id: 'review', dotColor: '#eab308' },
+  { id: 'done', dotColor: '#06d6a0' },
 ];
 
-export const PRIORITY_OPTIONS: { value: Priority; label: string; dotColor: string }[] = [
-  { value: 'high', label: '高优先', dotColor: '#ff5a1f' },
-  { value: 'medium', label: '中优先', dotColor: '#2563eb' },
-  { value: 'low', label: '低优先', dotColor: '#06d6a0' },
+export const PRIORITY_OPTIONS: { value: Priority; dotColor: string }[] = [
+  { value: 'high', dotColor: '#ff5a1f' },
+  { value: 'medium', dotColor: '#2563eb' },
+  { value: 'low', dotColor: '#06d6a0' },
 ];
 
 export interface EditableChecklistItem {

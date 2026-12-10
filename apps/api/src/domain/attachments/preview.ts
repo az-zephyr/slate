@@ -99,7 +99,7 @@ export async function revealLocalFile(filePath: string): Promise<void> {
       await execFileAsync('xdg-open', [path.dirname(filePath)]);
     }
   } catch {
-    throw new HttpError(500, '无法在本地文件管理器中显示该文件');
+    throw new HttpError(500, 'Unable to reveal file in local file manager');
   }
 }
 
@@ -109,9 +109,9 @@ async function statAttachmentFile(uploadsRoot: string, storagePath: string) {
   try {
     info = await stat(filePath);
   } catch {
-    throw new HttpError(404, '附件文件不存在或已被移除');
+    throw new HttpError(404, 'Attachment file not found or removed');
   }
-  if (!info.isFile()) throw new HttpError(404, '附件文件不可读取');
+  if (!info.isFile()) throw new HttpError(404, 'Attachment file is not readable');
   return { filePath, sizeBytes: info.size };
 }
 
@@ -130,7 +130,7 @@ export async function getAttachmentContent(
   const row = (
     await pool.query<AttachmentRow>(`SELECT ${ATTACHMENT_COLS} FROM card_attachments WHERE id = $1`, [attachmentId])
   ).rows[0];
-  if (!row) throw new HttpError(404, '附件不存在');
+  if (!row) throw new HttpError(404, 'Attachment not found');
   assertAgentProjectAccess(actor, row.project_id);
 
   const { filePath, sizeBytes } = await statAttachmentFile(uploadsRoot, row.storage_path);
@@ -157,7 +157,7 @@ export async function getAttachmentLocalPath(
   const row = (
     await pool.query<AttachmentRow>(`SELECT ${ATTACHMENT_COLS} FROM card_attachments WHERE id = $1`, [attachmentId])
   ).rows[0];
-  if (!row) throw new HttpError(404, '附件不存在');
+  if (!row) throw new HttpError(404, 'Attachment not found');
   assertAgentProjectAccess(actor, row.project_id);
 
   const { filePath } = await statAttachmentFile(uploadsRoot, row.storage_path);
@@ -173,11 +173,11 @@ export async function previewAttachmentText(
   const row = (
     await pool.query<AttachmentRow>(`SELECT ${ATTACHMENT_COLS} FROM card_attachments WHERE id = $1`, [attachmentId])
   ).rows[0];
-  if (!row) throw new HttpError(404, '附件不存在');
+  if (!row) throw new HttpError(404, 'Attachment not found');
   assertAgentProjectAccess(actor, row.project_id);
 
   if (!isTextPreviewable(row.mime_type, row.filename)) {
-    throw new HttpError(400, '该附件不支持文本预览，请在访达中查看或查看原图');
+    throw new HttpError(400, 'Text preview is not supported for this attachment; open it in Finder or view the image');
   }
 
   const { filePath } = await statAttachmentFile(uploadsRoot, row.storage_path);

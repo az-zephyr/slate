@@ -88,7 +88,10 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
   async function runRedetect(): Promise<AgentRedetectResult> {
     const launcher = resolveAgentMultiLauncher();
     if (!launcher) {
-      throw new HttpError(500, '未找到本机 Agent 启动入口，请在终端运行 pnpm start:agents 或 slate agents');
+      throw new HttpError(
+        500,
+        'Local agent launcher not found. Run `pnpm start:agents` or `slate agents` in your terminal.',
+      );
     }
 
     const apiBase = options.getApiBase();
@@ -190,7 +193,7 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
       };
 
       const onError = () => {
-        fail(new HttpError(500, '启动本机 Agent 探测进程失败'));
+        fail(new HttpError(500, 'Failed to launch local agent detector process'));
       };
 
       const onClose = (code: number | null) => {
@@ -205,7 +208,7 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
           return;
         }
         if ((code ?? 1) !== 0) {
-          fail(new HttpError(500, '重新探测本机 Agent 失败，请检查终端日志'));
+          fail(new HttpError(500, 'Failed to redetect local agents. Check terminal logs for details.'));
           return;
         }
         finish(buildResult());

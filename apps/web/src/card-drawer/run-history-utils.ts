@@ -61,13 +61,17 @@ export function groupRunsByParticipants(
   return { byParticipant, orphanRuns };
 }
 
-export function getCollaboratorStatusInfo(p: CardParticipant): CollaboratorStatusInfo {
+export function getCollaboratorStatusInfo(
+  p: CardParticipant,
+  locale: 'zh-CN' | 'en' = 'zh-CN',
+): CollaboratorStatusInfo {
+  const isEn = locale === 'en';
   if (p.processing) {
     return {
       tone: 'running',
       rowClass: 'is-running',
       dotClass: 'pulse-dot',
-      activityLabel: p.activityText || '正在执行…',
+      activityLabel: p.activityText || (isEn ? 'Running…' : '正在执行…'),
       activityTooltip: undefined,
     };
   }
@@ -77,7 +81,13 @@ export function getCollaboratorStatusInfo(p: CardParticipant): CollaboratorStatu
       tone: 'failed',
       rowClass: 'is-failed',
       dotClass: 'dot danger',
-      activityLabel: p.lastOutcomeSummary ? `上轮执行失败：${p.lastOutcomeSummary}` : '上轮执行失败',
+      activityLabel: p.lastOutcomeSummary
+        ? isEn
+          ? `Last run failed: ${p.lastOutcomeSummary}`
+          : `上轮执行失败：${p.lastOutcomeSummary}`
+        : isEn
+          ? 'Last run failed'
+          : '上轮执行失败',
       activityTooltip: p.lastOutcomeSummary || undefined,
     };
   }
@@ -87,8 +97,12 @@ export function getCollaboratorStatusInfo(p: CardParticipant): CollaboratorStatu
       tone: 'no_write',
       rowClass: 'is-no-write',
       dotClass: 'dot warning',
-      activityLabel: '上轮未写入卡片',
-      activityTooltip: p.lastOutcomeSummary || '执行已结束但未写入更新，可重新 @ 重试',
+      activityLabel: isEn ? 'No card updates in last run' : '上轮未写入卡片',
+      activityTooltip:
+        p.lastOutcomeSummary ||
+        (isEn
+          ? 'Run finished without card updates. @mention again to retry.'
+          : '执行已结束但未写入更新，可重新 @ 重试'),
     };
   }
 
@@ -97,7 +111,7 @@ export function getCollaboratorStatusInfo(p: CardParticipant): CollaboratorStatu
       tone: 'stopped',
       rowClass: '',
       dotClass: p.state === 'paused' ? 'dot warning' : 'dot muted',
-      activityLabel: p.lastOutcomeSummary || p.activityText || '已停止',
+      activityLabel: p.lastOutcomeSummary || p.activityText || (isEn ? 'Stopped' : '已停止'),
       activityTooltip: p.lastOutcomeSummary || undefined,
     };
   }
@@ -106,7 +120,7 @@ export function getCollaboratorStatusInfo(p: CardParticipant): CollaboratorStatu
     tone: 'idle',
     rowClass: '',
     dotClass: 'dot muted',
-    activityLabel: '空闲',
+    activityLabel: isEn ? 'Idle' : '空闲',
     activityTooltip: undefined,
   };
 }
@@ -114,19 +128,21 @@ export function getCollaboratorStatusInfo(p: CardParticipant): CollaboratorStatu
 export function formatAgentRunsToggleLabel(options: {
   runs: readonly CardAgentRun[];
   processing: boolean;
+  locale?: 'zh-CN' | 'en';
 }): string | null {
-  const { runs, processing } = options;
+  const { runs, processing, locale = 'zh-CN' } = options;
+  const isEn = locale === 'en';
   if (runs.length > 1) {
-    return `${runs.length} 轮`;
+    return isEn ? `${runs.length} rounds` : `${runs.length} 轮`;
   }
   if (runs.length === 1) {
     const single = runs[0]!;
-    if (single.stepCount > 0) return `${single.stepCount} 步`;
-    if (single.status === 'running') return '执行中';
-    return '1 轮';
+    if (single.stepCount > 0) return isEn ? `${single.stepCount} steps` : `${single.stepCount} 步`;
+    if (single.status === 'running') return isEn ? 'Running' : '执行中';
+    return isEn ? '1 round' : '1 轮';
   }
   if (processing) {
-    return '准备中';
+    return isEn ? 'Preparing' : '准备中';
   }
   return null;
 }
@@ -201,8 +217,8 @@ export function formatRunDuration(startedAt: string, finishedAt: string | null):
   return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
 }
 
-export function formatStepClock(isoStr: string): string {
+export function formatStepClock(isoStr: string, locale: 'zh-CN' | 'en' = 'zh-CN'): string {
   const d = new Date(isoStr);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 }

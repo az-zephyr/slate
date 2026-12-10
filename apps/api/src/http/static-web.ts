@@ -46,16 +46,16 @@ export function registerStaticWeb(app: FastifyInstance, webDistDir: string) {
   app.setNotFoundHandler((request, reply) => {
     const pathname = request.url.split('?')[0] ?? '/';
     if (pathname === '/health' || pathname === '/v1' || pathname.startsWith('/v1/')) {
-      return reply.code(404).send({ message: '未找到接口' });
+      return reply.code(404).send({ message: 'API endpoint not found' });
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return reply.code(404).send({ message: '未找到页面' });
+      return reply.code(404).send({ message: 'Page not found' });
     }
 
     const filePath = resolveStaticFile(webRoot, pathname);
     const target = filePath ?? (extname(pathname) ? null : indexHtml);
     if (!target) {
-      return reply.code(404).send({ message: '未找到静态资源' });
+      return reply.code(404).send({ message: 'Static asset not found' });
     }
 
     const ext = extname(target).toLowerCase();

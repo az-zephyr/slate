@@ -1,6 +1,7 @@
-import { type CardDetail, cardStatusLabels } from '@slate/contracts';
+import type { CardDetail } from '@slate/contracts';
 import { Plus } from 'lucide-react';
 import { type FormEvent, forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { getCardStatusLabel, useI18n } from '../i18n';
 
 export interface CardSubcardsHandle {
   dismissAdding: () => boolean;
@@ -15,6 +16,7 @@ interface CardSubcardsSectionProps {
 
 export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSectionProps>(
   function CardSubcardsSection({ childrenCards, pending, onSelectCard, onCreateChild }, ref) {
+    const { t } = useI18n();
     const [newChildTitle, setNewChildTitle] = useState('');
     const [childError, setChildError] = useState('');
     const [addingChild, setAddingChild] = useState(false);
@@ -55,7 +57,7 @@ export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSe
       setChildError('');
       setSubmittingChild(true);
       try {
-        const ok = await onCreateChild(title, message => setChildError(message || '创建子任务失败'));
+        const ok = await onCreateChild(title, message => setChildError(message || t('card.createSubcardFailed')));
         if (ok && mountedRef.current) {
           closeAdding();
         }
@@ -77,7 +79,7 @@ export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSe
             }}
           >
             <Plus size={13} aria-hidden="true" />
-            <span>拆分子任务</span>
+            <span>{t('card.subcards.splitButton')}</span>
           </button>
         </div>
       );
@@ -86,19 +88,19 @@ export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSe
     return (
       <section className="clean-section compact-block">
         <div className="section-row">
-          <h3>子任务 ({childrenCards.length})</h3>
+          <h3>{t('card.subcards.title', { count: childrenCards.length })}</h3>
           {!addingChild && (
             <button
               type="button"
               className="btn ghost xs has-tooltip tooltip-right"
-              data-tooltip="拆分一张关联子卡片"
+              data-tooltip={t('card.subcards.splitTooltip')}
               disabled={pending}
               onClick={() => {
                 setChildError('');
                 setAddingChild(true);
               }}
             >
-              <Plus size={12} /> 拆分
+              <Plus size={12} /> {t('card.subcards.splitShort')}
             </button>
           )}
         </div>
@@ -108,7 +110,7 @@ export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSe
               <button key={child.id} type="button" className="subcard-row" onClick={() => onSelectCard(child.id)}>
                 <span className={`status-dot ${child.status}`} />
                 <span className="subcard-title">{child.title}</span>
-                <span className="muted xs">{cardStatusLabels[child.status]}</span>
+                <span className="muted xs">{getCardStatusLabel(t, child.status)}</span>
               </button>
             ))}
           </div>
@@ -150,8 +152,8 @@ export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSe
                     if (!submittingChild) closeAdding();
                   }
                 }}
-                placeholder="输入子卡片标题，回车创建…"
-                aria-label="子卡片标题"
+                placeholder={t('card.subcards.placeholder')}
+                aria-label={t('card.subcards.inputAria')}
                 aria-invalid={Boolean(childError)}
                 aria-describedby={childError ? 'child-card-inline-error' : undefined}
               />
@@ -160,7 +162,7 @@ export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSe
                 className="btn ghost xs inline-add-submit"
                 disabled={pending || !newChildTitle.trim()}
               >
-                {submittingChild ? '创建中…' : '创建'}
+                {submittingChild ? t('common.creating') : t('common.create')}
               </button>
               <button
                 type="button"
@@ -168,7 +170,7 @@ export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSe
                 disabled={submittingChild}
                 onClick={closeAdding}
               >
-                取消
+                {t('common.cancel')}
               </button>
             </div>
           </form>

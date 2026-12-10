@@ -1,6 +1,7 @@
 import { type AgentInfo, type CardDecision, driverLabels } from '@slate/contracts';
 import { useMemo, useState } from 'react';
 import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
+import { useI18n } from '../i18n';
 import { formatEventTime, isAgentEligibleForProject } from './utils';
 
 interface CardDecisionsSectionProps {
@@ -24,6 +25,7 @@ export function CardDecisionsSection({
   onResolve,
   onDismiss,
 }: CardDecisionsSectionProps) {
+  const { locale, t } = useI18n();
   const [selectedOptByDecision, setSelectedOptByDecision] = useState<Record<string, string>>({});
   const [noteByDecision, setNoteByDecision] = useState<Record<string, string>>({});
 
@@ -44,7 +46,7 @@ export function CardDecisionsSection({
   }
 
   return (
-    <section className="decisions-stack" aria-label="待你确认的决策">
+    <section className="decisions-stack" aria-label={t('card.decisions.aria')}>
       {pendingDecisions.map(d => {
         const defaultOpt = d.options.find(o => o.recommended) ?? d.options[0];
         const selectedId = selectedOptByDecision[d.id] ?? defaultOpt?.id ?? '';
@@ -57,16 +59,16 @@ export function CardDecisionsSection({
           <div key={d.id} className="decision-card">
             <div className="decision-card-head">
               <div className="decision-card-meta">
-                <span className="decision-pill">待确认</span>
+                <span className="decision-pill">{t('board.pendingDecision')}</span>
                 <DriverGlyph variant={d.driver} size={13} />
                 <strong>{d.agentName}</strong>
                 {shouldShowDriverBadge(d.agentName, d.driver) && (
                   <span className="driver-badge xs">{driverLabels[d.driver]}</span>
                 )}
-                <time className="muted xs">{formatEventTime(d.createdAt)}</time>
+                <time className="muted xs">{formatEventTime(d.createdAt, locale)}</time>
               </div>
               <button type="button" className="btn ghost xs" disabled={pending} onClick={() => void onDismiss(d.id)}>
-                忽略
+                {t('card.decisions.dismiss')}
               </button>
             </div>
 
@@ -90,7 +92,9 @@ export function CardDecisionsSection({
                       <span className="decision-option-body">
                         <span className="decision-option-title">
                           <span>{opt.label}</span>
-                          {opt.recommended && <span className="decision-rec-tag">推荐</span>}
+                          {opt.recommended && (
+                            <span className="decision-rec-tag">{t('card.decisions.recommended')}</span>
+                          )}
                         </span>
                         {opt.description && <span className="decision-option-desc">{opt.description}</span>}
                       </span>
@@ -110,7 +114,11 @@ export function CardDecisionsSection({
                     void handleResolve(d, selectedId, trimmedNote);
                   }
                 }}
-                placeholder={d.options.length > 0 ? '补充说明（可选）…' : '输入你的决定或回复…'}
+                placeholder={
+                  d.options.length > 0
+                    ? t('card.decisions.notePlaceholderOptional')
+                    : t('card.decisions.notePlaceholderReply')
+                }
               />
               <button
                 type="button"
@@ -118,7 +126,9 @@ export function CardDecisionsSection({
                 disabled={pending || !canSubmit}
                 onClick={() => void handleResolve(d, selectedId, trimmedNote)}
               >
-                {canWakeAgent ? `确认并唤醒 @${d.agentName}` : `确认决策（@${d.agentName} 已暂停）`}
+                {canWakeAgent
+                  ? t('card.decisions.confirmWake', { name: d.agentName })
+                  : t('card.decisions.confirmPaused', { name: d.agentName })}
               </button>
             </div>
           </div>

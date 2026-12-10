@@ -86,7 +86,7 @@ export function resolveSafeStoragePath(uploadsRoot: string, storagePath: string)
   const cmpFull = process.platform === 'win32' ? full.toLowerCase() : full;
   const prefix = cmpRoot.endsWith(path.sep) ? cmpRoot : cmpRoot + path.sep;
   if (cmpFull !== cmpRoot && !cmpFull.startsWith(prefix)) {
-    throw new HttpError(400, '非法附件存储路径');
+    throw new HttpError(400, 'Invalid attachment storage path');
   }
   return full;
 }
@@ -138,7 +138,7 @@ export async function writeBoundedStream(stream: Readable, filePath: string, max
       if (sizeBytes > maxBytes) {
         ws.destroy();
         stream.destroy();
-        throw new HttpError(413, `单个附件不能超过 ${Math.round(maxBytes / (1024 * 1024))}MB`);
+        throw new HttpError(413, `Attachment size cannot exceed ${Math.round(maxBytes / (1024 * 1024))}MB`);
       }
       if (!ws.write(buf)) {
         await new Promise<void>((resolve, reject) => {
@@ -153,7 +153,7 @@ export async function writeBoundedStream(stream: Readable, filePath: string, max
       ws.end();
     });
     if (sizeBytes === 0) {
-      throw new HttpError(400, '附件内容不能为空');
+      throw new HttpError(400, 'Attachment content cannot be empty');
     }
     return sizeBytes;
   } catch (err) {

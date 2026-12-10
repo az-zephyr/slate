@@ -90,7 +90,7 @@ async function pickDirectoryOnMac(initialDir?: string): Promise<LocalDirectoryPi
         return { path: null, cancelled: true };
       }
     }
-    throw new HttpError(500, '无法打开系统目录选择窗口，请直接手动输入路径');
+    throw new HttpError(500, 'Unable to open system directory picker; please enter the path manually');
   }
 }
 
@@ -109,7 +109,7 @@ async function pickDirectoryOnWindows(initialDir?: string): Promise<LocalDirecto
     const picked = normalizePickedDirectoryPath(stdout);
     return picked ? { path: picked, cancelled: false } : { path: null, cancelled: true };
   } catch {
-    throw new HttpError(500, '无法打开系统目录选择窗口，请直接手动输入路径');
+    throw new HttpError(500, 'Unable to open system directory picker; please enter the path manually');
   }
 }
 
@@ -129,7 +129,7 @@ async function pickDirectoryOnLinux(initialDir?: string): Promise<LocalDirectory
       return { path: null, cancelled: true };
     }
     if (!isExecError(err) || err.code !== 'ENOENT') {
-      throw new HttpError(500, '无法打开系统目录选择窗口，请直接手动输入路径');
+      throw new HttpError(500, 'Unable to open system directory picker; please enter the path manually');
     }
   }
 
@@ -145,7 +145,7 @@ async function pickDirectoryOnLinux(initialDir?: string): Promise<LocalDirectory
     if (isExecError(err) && err.code === 1) {
       return { path: null, cancelled: true };
     }
-    throw new HttpError(500, '未找到系统目录选择器（zenity / kdialog），请直接手动输入路径');
+    throw new HttpError(500, 'No system directory picker (zenity / kdialog) found; please enter the path manually');
   }
 }
 

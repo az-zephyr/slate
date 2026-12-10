@@ -237,7 +237,7 @@ export async function registerAgent(
   await transaction(pool, async client => {
     if (input.projectId) {
       const exists = await client.query('SELECT 1 FROM projects WHERE id = $1', [input.projectId]);
-      if (!exists.rowCount) throw new HttpError(404, '项目不存在');
+      if (!exists.rowCount) throw new HttpError(404, 'Project not found');
     }
     await client.query(
       `INSERT INTO agents(id, project_id, name, driver, auth_mode, token_hash)
@@ -264,10 +264,10 @@ export async function updateAgent(
 ): Promise<AgentInfo> {
   await transaction(pool, async client => {
     const existing = (await client.query<{ id: string }>('SELECT id FROM agents WHERE id = $1', [agentId])).rows[0];
-    if (!existing) throw new HttpError(404, 'Agent 不存在');
+    if (!existing) throw new HttpError(404, 'Agent not found');
     if (input.projectId) {
       const proj = await client.query('SELECT 1 FROM projects WHERE id = $1', [input.projectId]);
-      if (!proj.rowCount) throw new HttpError(404, '项目不存在');
+      if (!proj.rowCount) throw new HttpError(404, 'Project not found');
     }
     await client.query(
       `UPDATE agents SET
@@ -305,7 +305,7 @@ export async function updateAgent(
 export async function deleteAgent(pool: Pool, agentId: string, publish?: PublishNotification) {
   await transaction(pool, async client => {
     const res = await client.query('DELETE FROM agents WHERE id = $1', [agentId]);
-    if (!res.rowCount) throw new HttpError(404, 'Agent 不存在');
+    if (!res.rowCount) throw new HttpError(404, 'Agent not found');
     const clearedProjects = (
       await client.query<{ id: string }>(
         'UPDATE projects SET default_agent_id = NULL WHERE default_agent_id = $1 RETURNING id',
@@ -428,9 +428,10 @@ export async function requestAgentLogin(pool: Pool, agentId: string, publish?: P
         [agentId],
       )
     ).rows[0];
-    if (!agent) throw new HttpError(404, 'Agent 不存在');
-    if (agent.auth_mode !== 'device_flow') throw new HttpError(409, '该执行器使用本机登录态，请在终端完成登录');
-    if (!agent.online) throw new HttpError(409, '请先在本机启动该 Agent 接入进程');
+    if (!agent) throw new HttpError(404, 'Agent not found');
+    if (agent.auth_mode !== 'device_flow')
+      throw new HttpError(409, 'This driver uses a local session; please sign in via your terminal');
+    if (!agent.online) throw new HttpError(409, 'Start the local agent connector process first');
 
     await expireLogins(client, agentId);
     const existing = (
@@ -466,8 +467,8 @@ export async function cancelAgentLogin(pool: Pool, agentId: string, requestId: s
         requestId,
       ])
     ).rows[0];
-    if (!row) throw new HttpError(404, '登录请求不存在');
-    if (!ACTIVE_LOGIN_STATUSES.includes(row.status)) throw new HttpError(409, '登录请求已结束');
+    if (!row) throw new HttpError(404, 'Login request not found');
+    if (!ACTIVE_LOGIN_STATUSES.includes(row.status)) throw new HttpError(409, 'Login request has already ended');
     const updated = (
       await client.query<LoginRow>(
         `UPDATE agent_login_requests
@@ -496,13 +497,13 @@ export async function reportLoginProgress(
         requestId,
       ])
     ).rows[0];
-    if (!row) throw new HttpError(404, '登录请求不存在');
+    if (!row) throw new HttpError(404, 'Login request not found');
     const allowed: Record<string, string[]> = {
       pending: ['starting', 'cancelled', 'expired'],
       starting: ['starting', 'waiting_user', 'failed', 'cancelled', 'expired'],
       waiting_user: ['waiting_user', 'succeeded', 'failed', 'cancelled', 'expired'],
     };
-    if (!allowed[row.status]?.includes(body.status)) throw new HttpError(409, '不允许的登录状态转换');
+    if (!allowed[row.status]?.includes(body.status)) throw new HttpError(409, 'Invalid login status transition');
     const uri = body.status === 'waiting_user' ? validateVerificationUri(agent.driver, body.verificationUri) : null;
     const expires = body.expiresAt ? new Date(body.expiresAt) : null;
     const updated = (

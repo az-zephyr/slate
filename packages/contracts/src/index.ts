@@ -80,7 +80,7 @@ export type ChecklistItem = z.infer<typeof checklistItemSchema>;
 export const checklistSchema = z
   .array(checklistItemSchema)
   .max(100)
-  .refine(items => new Set(items.map(i => i.id)).size === items.length, '清单项 ID 不能重复');
+  .refine(items => new Set(items.map(i => i.id)).size === items.length, 'Checklist item IDs must be unique');
 
 const httpUrlSchema = (max: number) =>
   z
@@ -88,7 +88,7 @@ const httpUrlSchema = (max: number) =>
     .trim()
     .url()
     .max(max)
-    .refine(v => /^https?:\/\//i.test(v), '仅支持 http/https 链接');
+    .refine(v => /^https?:\/\//i.test(v), 'Only http/https URLs are supported');
 
 export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
 export const CARD_MAX_ATTACHMENTS = 20;
@@ -156,28 +156,28 @@ export const cardOutputInputSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['filename'],
-        message: '请至少提供 filename、label、attachmentId、path、branch 或 url 之一',
+        message: 'Provide at least one of filename, label, attachmentId, path, branch, or url',
       });
     }
     if (val.content !== undefined && val.attachmentId !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['content'],
-        message: 'content 与 attachmentId 不能同时传入',
+        message: 'content and attachmentId cannot be provided together',
       });
     }
     if (val.content !== undefined && val.content.trim().length === 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['content'],
-        message: 'content 不能为空',
+        message: 'content cannot be empty',
       });
     }
     if (val.content === undefined && (val.filename !== undefined || val.mimeType !== undefined)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: [val.filename !== undefined ? 'filename' : 'mimeType'],
-        message: 'filename / mimeType 仅在传入 content 时可用',
+        message: 'filename / mimeType can only be used with content',
       });
     }
   });
@@ -387,7 +387,7 @@ export const checklistOpSchema = z
     if (op.op === 'update' && op.text === undefined && op.done === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: 'update 操作至少需要提供 text 或 done 之一',
+        message: 'update operation requires at least one of text or done',
       });
     }
   });
@@ -410,7 +410,8 @@ export const cardUpdateSchema = z
   })
   .strict()
   .refine(v => !(v.checklist !== undefined && v.checklistOps !== undefined), {
-    message: 'checklist 与 checklistOps 不能同时传入，请二选一（并发场景推荐 checklistOps）',
+    message:
+      'checklist and checklistOps cannot be provided together; use one (checklistOps is recommended for concurrent updates)',
     path: ['checklistOps'],
   });
 export type CardUpdateInput = z.infer<typeof cardUpdateSchema>;
@@ -433,7 +434,7 @@ export const commentCreateSchema = z
     relatesTo: z.string().uuid().optional(),
   })
   .strict()
-  .refine(v => v.text.length > 0 || v.attachmentIds.length > 0, '请输入评论内容或添加附件');
+  .refine(v => v.text.length > 0 || v.attachmentIds.length > 0, 'Provide comment text or attach at least one file');
 export type CommentCreateInput = z.infer<typeof commentCreateSchema>;
 
 export const participantOutcomeSchema = z.enum(['completed', 'no_write', 'failed', 'stopped']);
@@ -595,7 +596,7 @@ export const cardDecisionCreateSchema = z
       .array(decisionOptionSchema)
       .min(2)
       .max(6)
-      .refine(opts => new Set(opts.map(o => o.id)).size === opts.length, '决策选项 ID 不能重复')
+      .refine(opts => new Set(opts.map(o => o.id)).size === opts.length, 'Decision option IDs must be unique')
       .optional(),
   })
   .strict();
@@ -608,7 +609,7 @@ export const cardDecisionResolveSchema = z
     wakeAgent: z.boolean().default(true),
   })
   .strict()
-  .refine(v => Boolean(v.optionId || v.note?.trim()), '请选择一个选项或填写回复内容');
+  .refine(v => Boolean(v.optionId || v.note?.trim()), 'Select an option or provide a reply');
 export type CardDecisionResolveInput = z.infer<typeof cardDecisionResolveSchema>;
 
 export interface CardDecision {
@@ -830,13 +831,13 @@ export const assistantRunResultSchema = z
     cardRefs: z
       .array(assistantCardRefSchema)
       .max(30)
-      .refine(refs => new Set(refs.map(r => r.cardId)).size === refs.length, '引用卡片 ID 不能重复')
+      .refine(refs => new Set(refs.map(r => r.cardId)).size === refs.length, 'Referenced card IDs must be unique')
       .default([]),
     drafts: z.array(assistantCardDraftSchema).max(20).default([]),
     proposals: z
       .array(assistantProposalActionSchema)
       .max(30)
-      .refine(items => new Set(items.map(i => i.id)).size === items.length, '提案 ID 不能重复')
+      .refine(items => new Set(items.map(i => i.id)).size === items.length, 'Proposal IDs must be unique')
       .default([]),
   })
   .strict();

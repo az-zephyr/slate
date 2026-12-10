@@ -1,5 +1,6 @@
 import { Tag, X } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import type { PatchCardFn } from './utils';
 
 interface CardTagsSectionProps {
@@ -9,6 +10,7 @@ interface CardTagsSectionProps {
 }
 
 export function CardTagsSection({ tags, pending, onPatchCard }: CardTagsSectionProps) {
+  const { t } = useI18n();
   const [newTag, setNewTag] = useState('');
   const [tagError, setTagError] = useState('');
   const [addingTag, setAddingTag] = useState(false);
@@ -29,7 +31,7 @@ export function CardTagsSection({ tags, pending, onPatchCard }: CardTagsSectionP
     const tag = newTag.trim();
     if (!tag) return;
     if (tags.includes(tag)) {
-      setTagError(`标签「${tag}」已存在`);
+      setTagError(t('card.tags.duplicateError', { tag }));
       return;
     }
     setTagError('');
@@ -37,7 +39,7 @@ export function CardTagsSection({ tags, pending, onPatchCard }: CardTagsSectionP
     try {
       const ok = await onPatchCard(
         { tags: [...tags, tag] },
-        { onError: message => setTagError(message || '添加标签失败') },
+        { onError: message => setTagError(message || t('card.tags.addFailed')) },
       );
       if (ok && mountedRef.current) {
         setNewTag('');
@@ -52,8 +54,8 @@ export function CardTagsSection({ tags, pending, onPatchCard }: CardTagsSectionP
     if (pending) return;
     setTagError('');
     await onPatchCard(
-      { tags: tags.filter(t => t !== tag) },
-      { onError: message => setTagError(message || '移除标签失败') },
+      { tags: tags.filter(entry => entry !== tag) },
+      { onError: message => setTagError(message || t('card.tags.removeFailed')) },
     );
   }
 
@@ -62,16 +64,16 @@ export function CardTagsSection({ tags, pending, onPatchCard }: CardTagsSectionP
       <div className="tags-section">
         <div className="tags-bar">
           <Tag size={13} className="tags-icon" aria-hidden="true" />
-          {tags.map(t => (
-            <span key={t} className="tag-chip">
-              <span>{t}</span>
+          {tags.map(tag => (
+            <span key={tag} className="tag-chip">
+              <span>{tag}</span>
               <button
                 type="button"
                 className="has-tooltip"
-                data-tooltip="移除标签"
+                data-tooltip={t('card.tags.removeTooltip')}
                 disabled={pending}
-                onClick={() => void removeTag(t)}
-                aria-label={`移除标签 ${t}`}
+                onClick={() => void removeTag(tag)}
+                aria-label={t('card.tags.removeAria', { tag })}
               >
                 <X size={11} aria-hidden="true" />
               </button>
@@ -101,20 +103,25 @@ export function CardTagsSection({ tags, pending, onPatchCard }: CardTagsSectionP
                   }
                 }
               }}
-              placeholder={addingTag ? '添加中…' : '+ 标签'}
+              placeholder={addingTag ? t('card.checklist.adding') : t('card.tags.placeholder')}
               maxLength={40}
-              aria-label="添加标签"
+              aria-label={t('card.tags.inputAria')}
               aria-invalid={Boolean(tagError)}
               aria-describedby={tagError ? 'tag-inline-error' : undefined}
             />
             {newTag.trim() && (
-              <button type="submit" className="tag-add-submit" disabled={pending} aria-label="确认添加标签">
-                {addingTag ? '添加中…' : '添加'}
+              <button
+                type="submit"
+                className="tag-add-submit"
+                disabled={pending}
+                aria-label={t('card.tags.confirmAria')}
+              >
+                {addingTag ? t('card.checklist.adding') : t('common.add')}
               </button>
             )}
           </form>
           {tags.length >= 20 && (
-            <span className="tags-limit-badge has-tooltip" data-tooltip="标签已达 20 个上限">
+            <span className="tags-limit-badge has-tooltip" data-tooltip={t('card.tags.limitTooltip')}>
               {tags.length}/20
             </span>
           )}

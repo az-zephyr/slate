@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { api, revealAttachment, revealCardOutput } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
 import { DriverGlyph } from '../BrandMarks';
+import { useI18n } from '../i18n';
 import { OutputPreviewModal } from './OutputPreviewModal';
 
 export interface CardOutputsHandle {
@@ -22,6 +23,7 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
   { cardId, outputs, onError },
   ref,
 ) {
+  const { t } = useI18n();
   const [preview, setPreview] = useState<OutputPreview | null>(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [revealingOutputId, setRevealingOutputId] = useState<string | null>(null);
@@ -71,7 +73,7 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
       setPreview(data);
     } catch (err) {
       if (!mountedRef.current || seq !== previewSeqRef.current) return;
-      onError(err instanceof Error ? err.message : '无法预览文件');
+      onError(err instanceof Error ? err.message : t('card.outputs.previewFailed'));
     } finally {
       if (mountedRef.current && seq === previewSeqRef.current) {
         setPreviewLoadingId(null);
@@ -97,7 +99,7 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
       await revealOutputStrict(output);
     } catch (err) {
       if (mountedRef.current) {
-        onError(err instanceof Error ? err.message : '无法在访达中显示该文件');
+        onError(err instanceof Error ? err.message : t('card.attachments.revealFailed'));
       }
     } finally {
       if (mountedRef.current) {
@@ -114,7 +116,7 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
       await revealAttachment(att.id);
     } catch (err) {
       if (mountedRef.current) {
-        setOutputLightboxError(err instanceof Error ? err.message : '无法在访达中显示该文件');
+        setOutputLightboxError(err instanceof Error ? err.message : t('card.attachments.revealFailed'));
       }
     } finally {
       if (mountedRef.current) {
@@ -155,7 +157,7 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
       {outputs.length > 0 && (
         <section className="clean-section compact-block">
           <div className="section-row">
-            <h3>产出 ({outputs.length})</h3>
+            <h3>{t('card.outputs.title', { count: outputs.length })}</h3>
           </div>
           <div className="outputs-list">
             {outputs.map(out => {
@@ -176,7 +178,7 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                       type="button"
                       className="output-image-thumb"
                       onClick={() => openLightbox(att)}
-                      title={`点击放大查看 ${att.filename}`}
+                      title={t('card.outputs.zoomImageTitle', { filename: att.filename })}
                     >
                       <img src={att.url} alt={att.filename} loading="lazy" />
                       <span className="output-image-zoom" aria-hidden="true">
@@ -221,7 +223,7 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                           className="output-title-btn"
                           disabled={isRevealing}
                           onClick={() => void handleRevealOutput(out)}
-                          title={`在访达中显示 ${att.filename}`}
+                          title={t('card.comments.revealFileTitle', { filename: att.filename })}
                         >
                           {displayName}
                         </button>
@@ -262,12 +264,12 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                           disabled={isLoading}
                           onClick={() => void openPreview(out)}
                         >
-                          {isLoading ? '加载中…' : '预览'}
+                          {isLoading ? t('common.loading') : t('common.preview')}
                         </button>
                       )}
                       {isImage && att && (
                         <button type="button" className="output-preview-btn" onClick={() => openLightbox(att)}>
-                          查看
+                          {t('card.outputs.view')}
                         </button>
                       )}
                       {att && !canPreviewAtt && !isImage && (
@@ -276,24 +278,25 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                           className="output-preview-btn"
                           disabled={isRevealing}
                           onClick={() => void handleRevealOutput(out)}
-                          title={`在访达中显示：${att.localPath}`}
+                          title={t('card.attachments.revealTooltip', { path: att.localPath })}
                         >
-                          <FolderOpen size={12} /> {isRevealing ? '打开中…' : '访达显示'}
+                          <FolderOpen size={12} />{' '}
+                          {isRevealing ? t('card.attachments.opening') : t('card.attachments.revealShort')}
                         </button>
                       )}
                       {out.url && (
                         <a href={out.url} target="_blank" rel="noreferrer" className="output-preview-btn">
-                          <ExternalLink size={12} /> 打开
+                          <ExternalLink size={12} /> {t('card.outputs.open')}
                         </a>
                       )}
                       {canReveal && (canOpenPreview || isImage) && (
                         <button
                           type="button"
                           className="output-icon-action has-tooltip tooltip-right"
-                          data-tooltip="在访达中显示"
+                          data-tooltip={t('card.attachments.revealFull')}
                           disabled={isRevealing}
                           onClick={() => void handleRevealOutput(out)}
-                          aria-label={`在访达中显示 ${displayName}`}
+                          aria-label={t('card.comments.revealFileTitle', { filename: displayName })}
                         >
                           <FolderOpen size={14} />
                         </button>
@@ -323,7 +326,7 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
             className="lightbox-overlay"
             role="dialog"
             aria-modal="true"
-            aria-label={`查看图片 ${outputLightbox.filename}`}
+            aria-label={t('card.outputs.viewImageAria', { filename: outputLightbox.filename })}
             onClick={closeLightbox}
           >
             <div className="lightbox-shell" onClick={e => e.stopPropagation()}>
@@ -339,7 +342,10 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                     disabled={revealingOutputId === outputLightbox.id}
                     onClick={() => void handleRevealOutputLightbox(outputLightbox)}
                   >
-                    <FolderOpen size={13} /> {revealingOutputId === outputLightbox.id ? '打开中…' : '在访达中显示'}
+                    <FolderOpen size={13} />{' '}
+                    {revealingOutputId === outputLightbox.id
+                      ? t('card.attachments.opening')
+                      : t('card.attachments.revealFull')}
                   </button>
                   <button
                     type="button"
@@ -348,15 +354,20 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                   >
                     {copiedLightboxPath ? (
                       <>
-                        <Check size={13} /> 已复制路径
+                        <Check size={13} /> {t('card.attachments.copiedPath')}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> 复制路径
+                        <Copy size={13} /> {t('card.attachments.copyPath')}
                       </>
                     )}
                   </button>
-                  <button type="button" className="lightbox-btn icon" aria-label="关闭大图预览" onClick={closeLightbox}>
+                  <button
+                    type="button"
+                    className="lightbox-btn icon"
+                    aria-label={t('card.attachments.closeLightboxAria')}
+                    onClick={closeLightbox}
+                  >
                     <X size={15} />
                   </button>
                 </div>

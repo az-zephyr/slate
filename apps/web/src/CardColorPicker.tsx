@@ -1,6 +1,7 @@
-import { CARD_COLORS, type CardColor, cardColorLabels } from '@slate/contracts';
+import { CARD_COLORS, type CardColor } from '@slate/contracts';
 import { Check, Palette } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { getCardColorLabel, useI18n } from './i18n';
 
 export const CARD_COLOR_SWATCHES: Record<CardColor, string> = {
   red: '#e11d48',
@@ -25,18 +26,23 @@ export function CardColorPicker({
   onChange,
   disabled = false,
   compact = false,
-  'aria-label': ariaLabel = '卡片颜色',
+  'aria-label': ariaLabel,
 }: CardColorPickerProps) {
+  const { t } = useI18n();
   const iconSize = compact ? 11 : 13;
 
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className={`card-color-picker ${compact ? 'compact' : ''}`.trim()}>
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel ?? t('colorPicker.ariaLabel')}
+      className={`card-color-picker ${compact ? 'compact' : ''}`.trim()}
+    >
       <button
         type="button"
         role="radio"
         aria-checked={value === null}
-        aria-label="无颜色"
-        title="无颜色"
+        aria-label={t('color.none')}
+        title={t('color.none')}
         disabled={disabled}
         className={`color-swatch none ${value === null ? 'selected' : ''}`}
         onClick={() => onChange(null)}
@@ -46,7 +52,7 @@ export function CardColorPicker({
 
       {CARD_COLORS.map(color => {
         const active = value === color;
-        const label = cardColorLabels[color];
+        const label = getCardColorLabel(t, color);
         return (
           <button
             key={color}
@@ -75,6 +81,7 @@ interface CardColorPopoverProps {
 }
 
 export function CardColorPopover({ value, onChange, disabled = false }: CardColorPopoverProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -100,7 +107,9 @@ export function CardColorPopover({ value, onChange, disabled = false }: CardColo
     };
   }, [open]);
 
-  const tooltip = value ? `卡片颜色：${cardColorLabels[value]}` : '设置卡片颜色';
+  const tooltip = value
+    ? t('colorPicker.tooltipSelected', { color: getCardColorLabel(t, value) })
+    : t('colorPicker.tooltipEmpty');
 
   return (
     <div className="color-popover-wrap">
@@ -123,7 +132,7 @@ export function CardColorPopover({ value, onChange, disabled = false }: CardColo
       </button>
 
       {open && (
-        <div ref={panelRef} role="dialog" aria-label="选择卡片颜色" className="color-popover-panel">
+        <div ref={panelRef} role="dialog" aria-label={t('colorPicker.dialogAria')} className="color-popover-panel">
           <CardColorPicker
             value={value}
             disabled={disabled}

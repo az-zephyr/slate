@@ -138,7 +138,7 @@ export function bodyPreview(body: string) {
 
 export function assertAgentProjectAccess(actor: RequestActor, projectId: string) {
   if (actor.kind === 'agent' && actor.projectId && actor.projectId !== projectId) {
-    throw new HttpError(403, '该 Agent 无权访问此项目');
+    throw new HttpError(403, 'This agent does not have access to this project');
   }
 }
 
@@ -157,9 +157,10 @@ export async function resolveMentionAgents(client: Client, projectId: string, me
   const agents: Array<{ id: string; name: string; driver: DriverType }> = [];
   for (const agentId of unique) {
     const row = byId.get(agentId);
-    if (!row) throw new HttpError(400, `指定的 Agent 不存在：${agentId}`);
-    if (row.project_id && row.project_id !== projectId) throw new HttpError(403, `Agent「${row.name}」不属于当前项目`);
-    if (!row.enabled) throw new HttpError(400, `Agent「${row.name}」已停用`);
+    if (!row) throw new HttpError(400, `Specified agent not found: ${agentId}`);
+    if (row.project_id && row.project_id !== projectId)
+      throw new HttpError(403, `Agent "${row.name}" does not belong to this project`);
+    if (!row.enabled) throw new HttpError(400, `Agent "${row.name}" is disabled`);
     agents.push({ id: row.id, name: row.name, driver: row.driver });
   }
   return agents;
@@ -172,9 +173,9 @@ export async function validateCardDefaultAgent(client: Client, projectId: string
       [agentId],
     )
   ).rows[0];
-  if (!row) throw new HttpError(400, '指定的卡片默认 Agent 不存在');
+  if (!row) throw new HttpError(400, 'Specified card default agent not found');
   if (row.project_id && row.project_id !== projectId) {
-    throw new HttpError(403, `Agent「${row.name}」不属于当前项目`);
+    throw new HttpError(403, `Agent "${row.name}" does not belong to this project`);
   }
   return row;
 }
@@ -440,7 +441,7 @@ export function mapDecision(row: DecisionRow): CardDecision {
 
 export async function readCardRow(db: Queryable, cardId: string): Promise<CardRow> {
   const row = (await db.query<CardRow>(`${CARD_SELECT} WHERE c.id = $1`, [cardId])).rows[0];
-  if (!row) throw new HttpError(404, '卡片不存在');
+  if (!row) throw new HttpError(404, 'Card not found');
   return row;
 }
 

@@ -30,7 +30,7 @@ export class Pool {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
     const info = statSync(file);
-    if (!info.isFile()) throw new Error('SQLite 文件必须是普通文件');
+    if (!info.isFile()) throw new Error('SQLite path must be a regular file');
     this.db = new DatabaseSync(file, { enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: false });
     try {
       this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA recursive_triggers=ON;');

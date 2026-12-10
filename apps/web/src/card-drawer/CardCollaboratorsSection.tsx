@@ -22,6 +22,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listCardRuns } from '../api';
 import { ActorMark, shouldShowDriverBadge } from '../BrandMarks';
+import { useI18n } from '../i18n';
 import {
   formatAgentRunsToggleLabel,
   formatRunDuration,
@@ -32,14 +33,6 @@ import {
   mergeCardRunStreamEvent,
 } from './run-history-utils';
 import { formatEventTime } from './utils';
-
-const RUN_STATUS_LABELS: Record<CardRunStatus, string> = {
-  running: '执行中',
-  completed: '已完成',
-  no_write: '未写入',
-  failed: '执行失败',
-  stopped: '已停止',
-};
 
 function renderStepIcon(kind: CardRunStepKind) {
   switch (kind) {
@@ -57,6 +50,7 @@ function renderStepIcon(kind: CardRunStepKind) {
 }
 
 function RunStepList({ run }: { run: CardAgentRun }) {
+  const { locale, t } = useI18n();
   const listRef = useRef<HTMLOListElement | null>(null);
   const didInitialScrollRef = useRef(false);
   const stepCount = run.stepCount;
@@ -79,7 +73,9 @@ function RunStepList({ run }: { run: CardAgentRun }) {
 
   if (run.steps.length === 0) {
     return (
-      <div className="run-step-empty">{run.status === 'running' ? '正在初始化执行环境…' : '本轮未记录细分步骤'}</div>
+      <div className="run-step-empty">
+        {run.status === 'running' ? t('card.runs.initializing') : t('card.runs.noSteps')}
+      </div>
     );
   }
 
@@ -91,7 +87,7 @@ function RunStepList({ run }: { run: CardAgentRun }) {
           <div className="run-step-main">
             <div className="run-step-row">
               <span className="run-step-title">{step.title}</span>
-              <span className="run-step-time">{formatStepClock(step.at)}</span>
+              <span className="run-step-time">{formatStepClock(step.at, locale)}</span>
             </div>
             {step.detail && (
               <div
@@ -117,6 +113,7 @@ interface RunRoundCardProps {
 }
 
 function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, onToggle }: RunRoundCardProps) {
+  const { locale, t } = useI18n();
   const duration = formatRunDuration(run.startedAt, run.finishedAt);
   const statusClass = getRunStatusTone(run.status);
   const showBranchChip = Boolean(run.branch && (showAgentIdentity || run.branch !== parentBranch));
@@ -134,7 +131,7 @@ function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, onToggle }
           )}
           <span className={`run-status-pill ${statusClass}`}>
             {run.status === 'running' && <span className="pulse-dot" />}
-            {RUN_STATUS_LABELS[run.status]}
+            {t(`card.runs.status.${run.status as CardRunStatus}`)}
           </span>
           {!isOpen && run.summary && (
             <span className="run-head-summary" title={run.summary}>
@@ -143,9 +140,9 @@ function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, onToggle }
           )}
         </span>
         <span className="run-card-head-right">
-          <span className="run-meta-item">{run.stepCount} 步</span>
+          <span className="run-meta-item">{t('card.runs.stepsCount', { count: run.stepCount })}</span>
           {duration && <span className="run-meta-item">{duration}</span>}
-          <span className="run-meta-item">{formatEventTime(run.startedAt)}</span>
+          <span className="run-meta-item">{formatEventTime(run.startedAt, locale)}</span>
         </span>
       </button>
 
@@ -165,7 +162,7 @@ function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, onToggle }
               )}
               {run.truncated && (
                 <span className="run-truncated-note">
-                  已保留最近 {run.steps.length} 步（本轮共 {run.stepCount} 步）
+                  {t('card.runs.truncatedRound', { kept: run.steps.length, total: run.stepCount })}
                 </span>
               )}
             </div>
@@ -192,6 +189,7 @@ export function CardCollaboratorsSection({
   subscribeRunSteps,
   onStopAgent,
 }: CardCollaboratorsSectionProps) {
+  const { locale, t } = useI18n();
   const [runs, setRuns] = useState<CardAgentRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -219,7 +217,7 @@ export function CardCollaboratorsSection({
         }
       } catch (err) {
         if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : '加载执行记录失败');
+          setError(err instanceof Error ? err.message : t('card.runs.loadFailed'));
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -227,7 +225,7 @@ export function CardCollaboratorsSection({
         }
       }
     },
-    [cardId],
+    [cardId, t],
   );
 
   useEffect(() => {
@@ -299,26 +297,26 @@ export function CardCollaboratorsSection({
     g =>
       expandedAgentIds[g.participant.agentId] &&
       g.runs.length === 0 &&
-      Boolean(formatAgentRunsToggleLabel({ runs: g.runs, processing: g.participant.processing })),
+      Boolean(formatAgentRunsToggleLabel({ runs: g.runs, processing: g.participant.processing, locale })),
   );
   const showSectionLevelStatus =
     runs.length === 0 && !hasExpandedEmptyParticipant && (Boolean(error) || (hasRetried && loading));
 
   return (
-    <section className="clean-section collaborators-section" aria-label="协作者与执行过程">
+    <section className="clean-section collaborators-section" aria-label={t('card.runs.sectionAria')}>
       {participants.length > 0 && (
         <div className="section-row">
-          <h3>协作者 ({participants.length})</h3>
+          <h3>{t('card.runs.collaboratorsTitle', { count: participants.length })}</h3>
         </div>
       )}
 
       {(byParticipant.length > 0 || orphanRuns.length > 0) && (
         <div className="participant-list">
           {byParticipant.map(({ participant: p, runs: agentRuns, runningRun, primaryRun }) => {
-            const status = getCollaboratorStatusInfo(p);
+            const status = getCollaboratorStatusInfo(p, locale);
             const branch = p.branch ?? primaryRun?.branch ?? null;
             const workDir = p.workDir ?? primaryRun?.workDir ?? null;
-            const toggleLabel = formatAgentRunsToggleLabel({ runs: agentRuns, processing: p.processing });
+            const toggleLabel = formatAgentRunsToggleLabel({ runs: agentRuns, processing: p.processing, locale });
             const isExpanded = Boolean(expandedAgentIds[p.agentId]);
             const singleRun = agentRuns.length === 1 ? agentRuns[0]! : null;
 
@@ -349,11 +347,11 @@ export function CardCollaboratorsSection({
                       <button
                         type="button"
                         className="btn ghost xs danger has-tooltip tooltip-right"
-                        data-tooltip="中止该 Agent 本轮执行"
+                        data-tooltip={t('card.runs.stopTooltip')}
                         disabled={pending}
                         onClick={() => void onStopAgent(p.agentId)}
                       >
-                        <StopCircle size={12} /> 停止
+                        <StopCircle size={12} /> {t('assistant.stop')}
                       </button>
                     )}
                     {toggleLabel && (
@@ -361,7 +359,7 @@ export function CardCollaboratorsSection({
                         type="button"
                         className={`participant-steps-toggle${runningRun ? ' is-running' : ''}${isExpanded ? ' is-open' : ''}`}
                         aria-expanded={isExpanded}
-                        aria-label={`${p.agentName} 执行过程（${toggleLabel}）`}
+                        aria-label={t('card.runs.toggleAria', { name: p.agentName, label: toggleLabel })}
                         onClick={() => toggleAgentExpanded(p.agentId)}
                       >
                         <span>{toggleLabel}</span>
@@ -378,17 +376,17 @@ export function CardCollaboratorsSection({
                 {isExpanded && toggleLabel && (
                   <div className="participant-runs-panel">
                     {loading && agentRuns.length === 0 ? (
-                      <div className="run-history-state">正在加载执行记录…</div>
+                      <div className="run-history-state">{t('card.runs.loading')}</div>
                     ) : error && agentRuns.length === 0 ? (
                       <div className="run-history-state is-error" role="alert">
                         <span>{error}</span>
                         <button type="button" className="btn ghost xs" onClick={() => void loadRuns(true)}>
-                          <RotateCw size={12} aria-hidden="true" /> 重试
+                          <RotateCw size={12} aria-hidden="true" /> {t('common.retry')}
                         </button>
                       </div>
                     ) : agentRuns.length === 0 ? (
                       <div className="run-history-state">
-                        {p.processing ? '等待 Agent 上报执行步骤…' : '暂无执行步骤记录'}
+                        {p.processing ? t('card.runs.waitingSteps') : t('card.runs.noStepRecords')}
                       </div>
                     ) : singleRun ? (
                       (() => {
@@ -400,7 +398,7 @@ export function CardCollaboratorsSection({
                             <div className="run-single-meta">
                               <span className={`run-status-pill ${singleTone}`}>
                                 {singleRun.status === 'running' && <span className="pulse-dot" />}
-                                {RUN_STATUS_LABELS[singleRun.status]}
+                                {t(`card.runs.status.${singleRun.status as CardRunStatus}`)}
                               </span>
                               {showRunBranch && singleRun.branch && (
                                 <span className="branch-chip" title={singleRun.workDir ?? singleRun.branch}>
@@ -414,13 +412,16 @@ export function CardCollaboratorsSection({
                               )}
                               {singleRun.truncated && (
                                 <span className="run-truncated-note">
-                                  已保留最近 {singleRun.steps.length} 步（共 {singleRun.stepCount} 步）
+                                  {t('card.runs.truncatedShort', {
+                                    kept: singleRun.steps.length,
+                                    total: singleRun.stepCount,
+                                  })}
                                 </span>
                               )}
                               <span className="run-single-meta-right">
-                                <span>{singleRun.stepCount} 步</span>
+                                <span>{t('card.runs.stepsCount', { count: singleRun.stepCount })}</span>
                                 {singleDuration && <span>{singleDuration}</span>}
-                                <span>{formatEventTime(singleRun.startedAt)}</span>
+                                <span>{formatEventTime(singleRun.startedAt, locale)}</span>
                               </span>
                             </div>
                             <RunStepList run={singleRun} />
@@ -452,18 +453,18 @@ export function CardCollaboratorsSection({
               <div className="participant-row">
                 <div className="participant-left">
                   <History size={13} className="muted" aria-hidden="true" />
-                  <strong className="participant-name">其他历史记录</strong>
-                  <span className="participant-activity">未在当前协作者列表中的执行轮次</span>
+                  <strong className="participant-name">{t('card.runs.otherHistory')}</strong>
+                  <span className="participant-activity">{t('card.runs.otherHistoryDesc')}</span>
                 </div>
                 <div className="participant-right">
                   <button
                     type="button"
                     className={`participant-steps-toggle${orphanExpanded ? ' is-open' : ''}`}
                     aria-expanded={orphanExpanded}
-                    aria-label={`其他历史记录（${orphanRuns.length} 轮）`}
+                    aria-label={t('card.runs.otherHistoryAria', { count: orphanRuns.length })}
                     onClick={() => setOrphanExpanded(v => !v)}
                   >
-                    <span>{orphanRuns.length} 轮</span>
+                    <span>{t('card.runs.roundsCount', { count: orphanRuns.length })}</span>
                     {orphanExpanded ? (
                       <ChevronDown size={13} aria-hidden="true" />
                     ) : (
@@ -499,11 +500,11 @@ export function CardCollaboratorsSection({
           <div className="run-history-state is-error" role="alert">
             <span>{error}</span>
             <button type="button" className="btn ghost xs" onClick={() => void loadRuns(true)}>
-              <RotateCw size={12} aria-hidden="true" /> 重试
+              <RotateCw size={12} aria-hidden="true" /> {t('common.retry')}
             </button>
           </div>
         ) : (
-          <div className="run-history-state">正在加载执行记录…</div>
+          <div className="run-history-state">{t('card.runs.loading')}</div>
         ))}
     </section>
   );

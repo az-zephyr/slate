@@ -3,6 +3,7 @@ import { Check, Folder, FolderOpen, Star } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pickLocalDirectory } from './api';
 import { DriverGlyph } from './BrandMarks';
+import { useI18n } from './i18n';
 
 interface StatusBarProjectControlsProps {
   project: Project;
@@ -23,6 +24,7 @@ export function StatusBarProjectControls({
   onUpdateDefaultAgent,
   onOpenAgents,
 }: StatusBarProjectControlsProps) {
+  const { t } = useI18n();
   const [openPopover, setOpenPopover] = useState<ActivePopover>(null);
   const [rootPathDraft, setRootPathDraft] = useState(project.rootPath);
   const [saving, setSaving] = useState(false);
@@ -94,7 +96,7 @@ export function StatusBarProjectControls({
         setRootPathDraft(res.path);
       }
     } catch (err) {
-      setPopoverError(err instanceof Error ? err.message : '选择本机目录失败');
+      setPopoverError(err instanceof Error ? err.message : t('projectModal.pickDirFailed'));
     } finally {
       setPicking(false);
     }
@@ -114,7 +116,7 @@ export function StatusBarProjectControls({
       await onUpdateRootPath(nextPath);
       closePopover('rootPath');
     } catch (err) {
-      setPopoverError(err instanceof Error ? err.message : '更新工作目录失败');
+      setPopoverError(err instanceof Error ? err.message : t('projectControls.updateRootPathFailed'));
     } finally {
       setSaving(false);
     }
@@ -132,7 +134,7 @@ export function StatusBarProjectControls({
       await onUpdateDefaultAgent(agentId);
       closePopover('defaultAgent');
     } catch (err) {
-      setPopoverError(err instanceof Error ? err.message : '切换默认 Agent 失败');
+      setPopoverError(err instanceof Error ? err.message : t('projectControls.switchDefaultAgentFailed'));
     } finally {
       setSaving(false);
     }
@@ -149,8 +151,8 @@ export function StatusBarProjectControls({
             openPopover === 'rootPath'
               ? undefined
               : project.rootPath
-                ? `本机目录：${project.rootPath}（点击修改）`
-                : '点击绑定本机目录'
+                ? t('projectControls.rootPathTooltip', { path: project.rootPath })
+                : t('projectControls.bindRootPathTooltip')
           }
           aria-haspopup="dialog"
           aria-expanded={openPopover === 'rootPath'}
@@ -160,25 +162,25 @@ export function StatusBarProjectControls({
           <span className="status-bar-text">
             {project.rootPath
               ? project.rootPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') || project.rootPath
-              : '临时目录 · 点击绑定目录'}
+              : t('projectControls.tempDirBind')}
           </span>
         </button>
 
         {openPopover === 'rootPath' && (
           <form
             role="dialog"
-            aria-label="修改本机目录"
+            aria-label={t('projectControls.editRootPathAria')}
             className="status-popover-panel root-path"
             onSubmit={e => void submitRootPath(e)}
           >
             <div className="status-popover-head">
-              <span>本机目录</span>
+              <span>{t('projectControls.rootPathTitle')}</span>
             </div>
             <div className="field">
               <div className="path-input-row">
                 <input
                   autoFocus
-                  aria-label="本机目录路径"
+                  aria-label={t('projectControls.rootPathInputAria')}
                   value={rootPathDraft}
                   onChange={e => {
                     setRootPathDraft(e.target.value);
@@ -199,7 +201,7 @@ export function StatusBarProjectControls({
                   onClick={() => void handlePickDirectory()}
                 >
                   <FolderOpen size={13} />
-                  {picking ? '选择中…' : '选择目录'}
+                  {picking ? t('projectModal.picking') : t('projectModal.pickDir')}
                 </button>
               </div>
             </div>
@@ -210,10 +212,10 @@ export function StatusBarProjectControls({
             )}
             <div className="status-popover-actions">
               <button type="button" className="btn ghost xs" disabled={busy} onClick={() => closePopover('rootPath')}>
-                取消
+                {t('common.cancel')}
               </button>
               <button type="submit" className="btn primary xs" disabled={busy}>
-                {saving ? '保存中…' : '保存路径'}
+                {saving ? t('common.saving') : t('projectControls.savePath')}
               </button>
             </div>
           </form>
@@ -227,7 +229,7 @@ export function StatusBarProjectControls({
           ref={agentTriggerRef}
           type="button"
           className={`status-bar-item ${openPopover === 'defaultAgent' ? 'active' : 'has-tooltip tooltip-top'} ${defaultAgent ? '' : 'muted'}`}
-          data-tooltip={openPopover === 'defaultAgent' ? undefined : '点击切换默认 Agent'}
+          data-tooltip={openPopover === 'defaultAgent' ? undefined : t('projectControls.switchDefaultAgentTooltip')}
           aria-haspopup="dialog"
           aria-expanded={openPopover === 'defaultAgent'}
           onClick={toggleDefaultAgentPopover}
@@ -238,20 +240,26 @@ export function StatusBarProjectControls({
             className={defaultAgent ? 'status-star-icon' : ''}
           />
           <span className="status-bar-text">
-            {defaultAgent ? `默认 Agent：${defaultAgent.name}` : '默认 Agent：未设置'}
+            {defaultAgent
+              ? t('projectControls.defaultAgentValue', { name: defaultAgent.name })
+              : t('projectControls.defaultAgentUnset')}
           </span>
         </button>
 
         {openPopover === 'defaultAgent' && (
-          <div role="dialog" aria-label="切换默认 Agent" className="status-popover-panel default-agent">
-            <div className="status-popover-label">默认 Agent</div>
+          <div
+            role="dialog"
+            aria-label={t('projectControls.switchDefaultAgentAria')}
+            className="status-popover-panel default-agent"
+          >
+            <div className="status-popover-label">{t('projectModal.defaultAgentLabel')}</div>
             {popoverError && (
               <div className="status-popover-error" role="alert">
                 {popoverError}
               </div>
             )}
             {eligibleAgents.length > 0 ? (
-              <div className="status-popover-list" role="listbox" aria-label="选择默认 Agent">
+              <div className="status-popover-list" role="listbox" aria-label={t('projectModal.selectDefaultAgent')}>
                 {eligibleAgents.map(a => {
                   const isSelected = project.defaultAgentId === a.id;
                   const driverLabel = driverLabels[a.driver];
@@ -274,7 +282,7 @@ export function StatusBarProjectControls({
                       <span className="status-popover-option-right">
                         <span
                           className={`dot tiny ${!a.enabled ? 'muted' : a.online ? 'success' : 'warning'}`}
-                          title={!a.enabled ? '已暂停' : a.online ? '在线' : '离线'}
+                          title={!a.enabled ? t('common.paused') : a.online ? t('common.online') : t('common.offline')}
                         />
                         {isSelected && <Check size={14} className="status-popover-check" />}
                       </span>
@@ -284,7 +292,7 @@ export function StatusBarProjectControls({
               </div>
             ) : (
               <div className="status-popover-empty">
-                <span>暂无可用的 Agent</span>
+                <span>{t('projectControls.noAvailableAgents')}</span>
                 <button
                   type="button"
                   className="text-link xs"
@@ -294,7 +302,7 @@ export function StatusBarProjectControls({
                     onOpenAgents();
                   }}
                 >
-                  去接入
+                  {t('projectControls.goConnect')}
                 </button>
               </div>
             )}

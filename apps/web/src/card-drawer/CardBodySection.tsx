@@ -1,5 +1,6 @@
 import { Check, Pencil } from 'lucide-react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
 import type { PatchCardFn } from './utils';
 
@@ -18,6 +19,7 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
   { body, pending, onPatchCard, onEditingChange },
   ref,
 ) {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -68,7 +70,10 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
     setSaving(true);
     setError('');
     try {
-      const ok = await onPatchCard({ body: draft }, { onError: message => setError(message || '保存正文失败') });
+      const ok = await onPatchCard(
+        { body: draft },
+        { onError: message => setError(message || t('card.body.saveFailed')) },
+      );
       if (ok && mountedRef.current) {
         stopEditing();
       }
@@ -81,15 +86,15 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
   return (
     <section className="clean-section">
       <div className="section-row">
-        <h3>任务文档</h3>
+        <h3>{t('card.body.title')}</h3>
         {!editing && (
           <button
             type="button"
             className="btn ghost xs has-tooltip tooltip-right"
-            data-tooltip="编辑 Markdown 正文"
+            data-tooltip={t('card.body.editTooltip')}
             onClick={startEditing}
           >
-            <Pencil size={12} /> 编辑
+            <Pencil size={12} /> {t('common.edit')}
           </button>
         )}
       </div>
@@ -100,7 +105,7 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
             value={draft}
             readOnly={saving}
             autoFocus
-            aria-label="任务正文"
+            aria-label={t('card.body.textareaAria')}
             aria-busy={saving}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? 'body-inline-error' : undefined}
@@ -119,7 +124,7 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
                 if (!pending && !saving) void saveBody();
               }
             }}
-            placeholder="写下需求、方案或验收标准（支持 Markdown，⌘↵ 保存）"
+            placeholder={t('card.body.placeholder')}
           />
           {error && (
             <div id="body-inline-error" className="inline-add-error" role="alert">
@@ -128,16 +133,16 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
           )}
           <div className="form-actions">
             <button type="button" className="btn ghost small" disabled={saving} onClick={stopEditing}>
-              取消
+              {t('common.cancel')}
             </button>
             <button
               type="button"
               className="btn primary small has-tooltip tooltip-right"
-              data-tooltip="保存正文 (⌘+Enter)"
+              data-tooltip={t('card.body.saveTooltip')}
               disabled={pending || saving}
               onClick={() => void saveBody()}
             >
-              <Check size={14} /> {saving ? '保存中…' : '保存正文'}
+              <Check size={14} /> {saving ? t('common.saving') : t('card.body.saveButton')}
             </button>
           </div>
         </div>
@@ -149,11 +154,7 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
             startEditing();
           }}
         >
-          {body ? (
-            <MarkdownContent content={body} />
-          ) : (
-            <p className="muted">点击补充任务文档，或在下方 @Agent 协助整理…</p>
-          )}
+          {body ? <MarkdownContent content={body} /> : <p className="muted">{t('card.body.emptyHint')}</p>}
         </div>
       )}
     </section>

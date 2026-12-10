@@ -7,6 +7,7 @@ import {
   resolveInitialProjectId,
   SELECTED_PROJECT_STORAGE_KEY,
 } from './board-state';
+import { translate } from './i18n';
 
 function readStoredProjectId(): string | null {
   try {
@@ -121,7 +122,7 @@ export function useBoardData({ debouncedSearch, filterAgentId, includeArchived }
         const applied = await fetchCardsForProject(targetProjectId);
         if (applied) setError('');
       } catch (err) {
-        setError(err instanceof Error ? err.message : '加载看板数据失败');
+        setError(err instanceof Error ? err.message : translate('app.loadBoardFailed'));
       }
     },
     [fetchCardsForProject],
@@ -164,7 +165,7 @@ export function useBoardData({ debouncedSearch, filterAgentId, includeArchived }
       setRefreshTick(t => t + 1);
     } catch (err) {
       if (signal.aborted || seq !== loadSeqRef.current) return;
-      setError(err instanceof Error ? err.message : '加载看板数据失败');
+      setError(err instanceof Error ? err.message : translate('app.loadBoardFailed'));
     } finally {
       if (!signal.aborted && seq === loadSeqRef.current) {
         setInitialLoading(false);

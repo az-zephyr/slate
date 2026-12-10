@@ -19,6 +19,7 @@ import { ManualCardForm } from './create-card/ManualCardForm';
 import { MultiDraftReview } from './create-card/MultiDraftReview';
 import { SingleDraftReview } from './create-card/SingleDraftReview';
 import { cloneAttachmentsForProject, type EditableDraft, parseTagsText, toEditableDraft } from './create-card/shared';
+import { useI18n } from './i18n';
 
 interface CreateCardModalProps {
   open: boolean;
@@ -67,6 +68,7 @@ export function CreateCardModal({
   onOpenAgents,
   onCreated,
 }: CreateCardModalProps) {
+  const { t } = useI18n();
   const eligibleAgents = useMemo(() => filterEligibleAgentsForProject(agents, project?.id), [agents, project?.id]);
   const eligibleAgentIds = useMemo(() => new Set(eligibleAgents.map(a => a.id)), [eligibleAgents]);
   const onlineAgents = useMemo(() => eligibleAgents.filter(a => a.online), [eligibleAgents]);
@@ -150,11 +152,11 @@ export function CreateCardModal({
     if (!project) return;
     const targetAgent = aiAgentId || defaultDraftAgentId;
     if (!targetAgent) {
-      setLocalError('暂无在线 Agent，可先启动 CLI 或切换为手动表单');
+      setLocalError(t('createCard.noOnlineAgentError'));
       return;
     }
     if (!promptText.trim()) {
-      setLocalError('请先描述你想创建的任务目标');
+      setLocalError(t('createCard.emptyPromptError'));
       return;
     }
     setLocalError('');
@@ -179,7 +181,7 @@ export function CreateCardModal({
       setDrafts([]);
       onDraftRunChange(run);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '发起 AI 整理失败');
+      setLocalError(err instanceof Error ? err.message : t('createCard.startDraftFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -193,7 +195,7 @@ export function CreateCardModal({
       setDrafts([]);
       setHydratedRunId(null);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '取消失败');
+      setLocalError(err instanceof Error ? err.message : t('agent.cancelFailed'));
     }
   }
 
@@ -260,7 +262,7 @@ export function CreateCardModal({
       setAttachments([]);
       await onCreated(createdList);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '创建卡片失败');
+      setLocalError(err instanceof Error ? err.message : t('createCard.createFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -283,12 +285,12 @@ export function CreateCardModal({
         className={`modal-card create-card-modal ${showDraftReview ? 'wide' : ''}`}
         role="dialog"
         aria-modal="true"
-        aria-label="新建任务卡片"
+        aria-label={t('createCard.dialogAria')}
         onClick={e => e.stopPropagation()}
         onPaste={handleModalPaste}
       >
         <div className="modal-head">
-          <div className="mode-switch" role="tablist" aria-label="建卡方式">
+          <div className="mode-switch" role="tablist" aria-label={t('createCard.modeSwitchAria')}>
             <button
               type="button"
               role="tab"
@@ -296,7 +298,7 @@ export function CreateCardModal({
               className={`mode-tab ${mode === 'ai' ? 'active' : ''}`}
               onClick={() => selectMode('ai')}
             >
-              <SquareTerminal size={13} /> AI 建卡
+              <SquareTerminal size={13} /> {t('createCard.modeAi')}
             </button>
             <button
               type="button"
@@ -305,10 +307,10 @@ export function CreateCardModal({
               className={`mode-tab ${mode === 'manual' ? 'active' : ''}`}
               onClick={() => selectMode('manual')}
             >
-              手动表单
+              {t('createCard.modeManual')}
             </button>
           </div>
-          <button type="button" className="icon-btn" aria-label="关闭" onClick={dismissHandler}>
+          <button type="button" className="icon-btn" aria-label={t('common.close')} onClick={dismissHandler}>
             <X size={16} />
           </button>
         </div>
@@ -316,7 +318,7 @@ export function CreateCardModal({
         {localError && <div className="banner danger">{localError}</div>}
         {mode === 'ai' && draftRun?.status === 'failed' && (
           <div className="banner danger">
-            <span>{draftRun.errorMessage || '生成失败，请检查 Agent 状态后重试'}</span>
+            <span>{draftRun.errorMessage || t('createCard.generateFailedFallback')}</span>
           </div>
         )}
 
@@ -326,8 +328,8 @@ export function CreateCardModal({
               <span className="pulse-dot" />
               <strong>
                 {streamState?.stage === 'structuring'
-                  ? `${draftRun.agentName} 正在组装卡片草稿与清单…`
-                  : `${draftRun.agentName} 正在整理任务草稿…`}
+                  ? t('createCard.structuringTitle', { agentName: draftRun.agentName })
+                  : t('createCard.draftingTitle', { agentName: draftRun.agentName })}
               </strong>
             </div>
             {streamState?.text ? (
@@ -336,14 +338,16 @@ export function CreateCardModal({
                 {streamState.stage === 'streaming' && <span className="stream-cursor" aria-hidden="true" />}
               </p>
             ) : (
-              <p className="ai-hint">{streamState?.activityText || draftRun.activityText || '正在整理任务草稿…'}</p>
+              <p className="ai-hint">
+                {streamState?.activityText || draftRun.activityText || t('createCard.draftingHintFallback')}
+              </p>
             )}
             <div className="modal-actions">
               <button type="button" className="btn ghost" onClick={() => void cancelAiRun()}>
-                取消任务
+                {t('createCard.cancelTask')}
               </button>
               <button type="button" className="btn" onClick={onMinimize}>
-                收起到状态栏
+                {t('createCard.minimizeToStatusBar')}
               </button>
             </div>
           </div>
@@ -386,7 +390,7 @@ export function CreateCardModal({
             attachmentPickerRef={attachmentPickerRef}
             submitting={submitting}
             onUpdateDraft={patch => updateDraft(0, patch)}
-            onClarify={answer => void startAiDraft(`${aiPrompt}\n\n补充说明：${answer}`, false)}
+            onClarify={answer => void startAiDraft(`${aiPrompt}\n\n${t('createCard.clarifyPrefix')}${answer}`, false)}
             onSplitToMultiple={() => void startAiDraft(aiPrompt, true)}
             onOpenDuplicateCard={cardId => {
               onMinimize();

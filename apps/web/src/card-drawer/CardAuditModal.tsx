@@ -1,14 +1,4 @@
-import {
-  type CardColor,
-  type CardEvent,
-  type CardRevision,
-  type CardStatus,
-  type ChecklistItem,
-  cardColorLabels,
-  cardStatusLabels,
-  type Priority,
-  priorityLabels,
-} from '@slate/contracts';
+import type { CardColor, CardEvent, CardRevision, CardStatus, ChecklistItem, Priority } from '@slate/contracts';
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -24,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { getCardColorLabel, getCardStatusLabel, getPriorityLabel, type TranslateFn, useI18n } from '../i18n';
 import { formatEventTime } from './utils';
 
 function AuditIcon({ type }: { type: CardEvent['type'] }) {
@@ -35,16 +26,19 @@ function AuditIcon({ type }: { type: CardEvent['type'] }) {
   return <StopCircle size={12} />;
 }
 
-function formatSnapshotField(snapshot: Record<string, unknown>, field: string): string {
+function formatSnapshotField(snapshot: Record<string, unknown>, field: string, t: TranslateFn): string {
   const val = snapshot[field];
-  if (field === 'body') return typeof val === 'string' && val.trim() ? val : '（空）';
+  if (field === 'body') return typeof val === 'string' && val.trim() ? val : t('card.audit.emptyBody');
   if (field === 'title') return String(val ?? '');
-  if (field === 'priority') return priorityLabels[val as Priority] ?? String(val ?? '');
-  if (field === 'color') return val ? (cardColorLabels[val as CardColor] ?? String(val)) : '无颜色';
-  if (field === 'tags') return Array.isArray(val) && val.length ? val.map(t => `#${t}`).join(' ') : '（无标签）';
+  if (field === 'priority') return val ? getPriorityLabel(t, val as Priority) : '';
+  if (field === 'color') return val ? getCardColorLabel(t, val as CardColor) : t('color.none');
+  if (field === 'tags')
+    return Array.isArray(val) && val.length ? val.map(tag => `#${tag}`).join(' ') : t('card.audit.emptyTags');
   if (field === 'checklist') {
     const list = Array.isArray(val) ? (val as ChecklistItem[]) : [];
-    return list.length ? list.map(i => `${i.done ? '[x]' : '[ ]'} ${i.text}`).join('\n') : '（空清单）';
+    return list.length
+      ? list.map(i => `${i.done ? '[x]' : '[ ]'} ${i.text}`).join('\n')
+      : t('card.audit.emptyChecklist');
   }
   return JSON.stringify(val ?? '');
 }
@@ -61,6 +55,7 @@ interface CardAuditModalProps {
  * isolated expansion/clipboard feedback state.
  */
 export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAuditModalProps) {
+  const { locale, t } = useI18n();
   const [openDiffIds, setOpenDiffIds] = useState<Record<string, boolean>>({});
   const [copiedRevId, setCopiedRevId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
@@ -76,7 +71,7 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
   if (!open) return null;
 
   async function copyOldContent(rev: CardRevision, fields: string[]) {
-    const text = fields.map(f => formatSnapshotField(rev.beforeSnapshot, f)).join('\n\n');
+    const text = fields.map(f => formatSnapshotField(rev.beforeSnapshot, f, t)).join('\n\n');
     try {
       await navigator.clipboard.writeText(text);
       setCopiedRevId(rev.id);
@@ -93,20 +88,20 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
         className="audit-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="只读审计记录"
+        aria-label={t('card.audit.modalAria')}
         onClick={e => e.stopPropagation()}
       >
         <header className="audit-modal-head">
           <div className="drawer-header-title">
             <History size={16} />
-            <h3>审计记录</h3>
+            <h3>{t('card.auditAria')}</h3>
             <span className="pill-count">{auditEvents.length}</span>
           </div>
           <button
             type="button"
             className="icon-btn has-tooltip tooltip-right"
-            data-tooltip="关闭 (Esc)"
-            aria-label="关闭审计记录"
+            data-tooltip={t('agent.closeTooltip')}
+            aria-label={t('card.audit.closeAria')}
             onClick={onClose}
           >
             <X size={16} />
@@ -115,7 +110,7 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
 
         <div className="audit-modal-body">
           {auditEvents.length === 0 ? (
-            <p className="empty-state">暂无审计记录。</p>
+            <p className="empty-state">{t('card.audit.empty')}</p>
           ) : (
             <div className="audit-timeline">
               {auditEvents.map(ev => {
@@ -136,34 +131,41 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
                       </span>
                       <div className="audit-main">
                         <strong className="audit-actor">{ev.actorName}</strong>
-                        {ev.type === 'card_created' && <span className="audit-desc">创建了卡片</span>}
+                        {ev.type === 'card_created' && <span className="audit-desc">{t('card.audit.created')}</span>}
                         {ev.type === 'status_changed' && (
                           <span className="audit-desc status-flow">
                             {fromStatus && (
                               <>
-                                <span className={`mini-status ${fromStatus}`}>{cardStatusLabels[fromStatus]}</span>
+                                <span className={`mini-status ${fromStatus}`}>{getCardStatusLabel(t, fromStatus)}</span>
                                 <ArrowRight size={11} className="muted" />
                               </>
                             )}
                             <span className={`mini-status ${toStatus ?? 'todo'}`}>
-                              {toStatus ? cardStatusLabels[toStatus] : String(ev.data.toStatus)}
+                              {toStatus ? getCardStatusLabel(t, toStatus) : String(ev.data.toStatus)}
                             </span>
                             {note && <span className="audit-note">· {note}</span>}
                           </span>
                         )}
                         {ev.type === 'card_updated' && (
-                          <span className="audit-desc">{String(ev.data.summary ?? '更新了卡片')}</span>
+                          <span className="audit-desc">
+                            {String(ev.data.summary ?? t('card.audit.updatedFallback'))}
+                          </span>
                         )}
                         {ev.type === 'output_added' && (
                           <span className="audit-desc">
-                            挂载了产出 <strong>「{outLabel ?? ''}」</strong>
+                            {t('card.audit.outputAdded')}{' '}
+                            <strong>{locale === 'en' ? `"${outLabel ?? ''}"` : `「${outLabel ?? ''}」`}</strong>
                           </span>
                         )}
                         {ev.type === 'revision_reverted' && (
-                          <span className="audit-desc">{String(ev.data.summary ?? '恢复了历史版本')}</span>
+                          <span className="audit-desc">
+                            {String(ev.data.summary ?? t('card.audit.revertedFallback'))}
+                          </span>
                         )}
                         {ev.type === 'agent_stop_requested' && (
-                          <span className="audit-desc">请求停止 {String(ev.data.agentName ?? 'Agent')}</span>
+                          <span className="audit-desc">
+                            {t('card.audit.stopRequested', { name: String(ev.data.agentName ?? 'Agent') })}
+                          </span>
                         )}
                         {rev && changedFields.length > 0 && (
                           <button
@@ -172,42 +174,44 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
                             onClick={() => setOpenDiffIds(prev => ({ ...prev, [rev.id]: !prev[rev.id] }))}
                           >
                             <FileDiff size={11} />
-                            {diffOpen ? '收起差异' : '查看差异'}
+                            {diffOpen ? t('card.audit.hideDiff') : t('card.audit.showDiff')}
                           </button>
                         )}
                       </div>
-                      <time className="audit-time">{formatEventTime(ev.createdAt)}</time>
+                      <time className="audit-time">{formatEventTime(ev.createdAt, locale)}</time>
                     </div>
 
                     {rev && diffOpen && (
                       <div className="audit-diff-box">
                         <div className="audit-diff-head">
-                          <span>只读审计快照 · v{rev.version}</span>
+                          <span>{t('card.audit.snapshotTitle', { version: rev.version })}</span>
                           <button
                             type="button"
                             className="btn ghost xs has-tooltip tooltip-right"
-                            data-tooltip="复制修改前的内容以便手动编辑复用"
+                            data-tooltip={t('card.audit.copyOldTooltip')}
                             onClick={() => void copyOldContent(rev, changedFields)}
                           >
                             {copiedRevId === rev.id ? (
                               <>
-                                <Check size={11} /> 已复制旧版
+                                <Check size={11} /> {t('card.audit.copiedOld')}
                               </>
                             ) : (
                               <>
-                                <Copy size={11} /> 复制旧版
+                                <Copy size={11} /> {t('card.audit.copyOld')}
                               </>
                             )}
                           </button>
                         </div>
                         <div className="audit-diff-grid">
                           <div className="diff-col before">
-                            <span className="diff-label">修改前</span>
-                            <pre>{changedFields.map(f => formatSnapshotField(rev.beforeSnapshot, f)).join('\n')}</pre>
+                            <span className="diff-label">{t('card.audit.before')}</span>
+                            <pre>
+                              {changedFields.map(f => formatSnapshotField(rev.beforeSnapshot, f, t)).join('\n')}
+                            </pre>
                           </div>
                           <div className="diff-col after">
-                            <span className="diff-label">修改后</span>
-                            <pre>{changedFields.map(f => formatSnapshotField(rev.afterSnapshot, f)).join('\n')}</pre>
+                            <span className="diff-label">{t('card.audit.after')}</span>
+                            <pre>{changedFields.map(f => formatSnapshotField(rev.afterSnapshot, f, t)).join('\n')}</pre>
                           </div>
                         </div>
                       </div>

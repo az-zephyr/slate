@@ -31,6 +31,7 @@ import {
   validateAttachmentFiles,
 } from '../attachments-utils';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { useI18n } from '../i18n';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
 
 export interface CardAttachmentsHandle {
@@ -50,6 +51,7 @@ let drawerUploadSeq = 0;
 
 export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAttachmentsSectionProps>(
   function CardAttachmentsSection({ projectId, cardId, attachments, pending, onChanged }, ref) {
+    const { locale, t } = useI18n();
     const [uploadingNames, setUploadingNames] = useState<Array<{ tempId: string; filename: string }>>([]);
     const [dragOver, setDragOver] = useState(false);
     const [error, setError] = useState('');
@@ -110,6 +112,8 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
           incoming,
           countRef.current,
           CARD_MAX_ATTACHMENTS,
+          undefined,
+          { locale },
         );
         setError(validationErr ?? '');
         if (valid.length === 0) return;
@@ -137,20 +141,22 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
             });
             anySucceeded = true;
           } catch (err) {
-            uploadErrors.push(`${item.filename}：${err instanceof Error ? err.message : '添加失败'}`);
+            uploadErrors.push(
+              `${item.filename}${locale === 'en' ? ': ' : '：'}${err instanceof Error ? err.message : t('attachment.addFailed')}`,
+            );
           } finally {
             setUploadingNames(prev => prev.filter(u => u.tempId !== item.tempId));
           }
         }
 
         if (uploadErrors.length > 0) {
-          setError(prev => [prev, ...uploadErrors].filter(Boolean).join('；'));
+          setError(prev => [prev, ...uploadErrors].filter(Boolean).join(locale === 'en' ? '; ' : '；'));
         }
         if (anySucceeded) {
           await onChanged();
         }
       },
-      [projectId, cardId, onChanged],
+      [projectId, cardId, onChanged, locale, t],
     );
 
     useImperativeHandle(
@@ -196,7 +202,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
       try {
         await revealAttachment(att.id);
       } catch (err) {
-        const message = err instanceof Error ? err.message : '无法在访达中显示该文件';
+        const message = err instanceof Error ? err.message : t('card.attachments.revealFailed');
         if (inLightbox) setLightboxError(message);
         else setError(message);
       } finally {
@@ -223,7 +229,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
           },
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : '无法预览文件内容');
+        setError(err instanceof Error ? err.message : t('card.attachments.previewFailed'));
       } finally {
         setPreviewLoadingId(prev => (prev === file.id ? null : prev));
       }
@@ -238,7 +244,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
         setConfirmDelete(null);
         await onChanged();
       } catch (err) {
-        setError(err instanceof Error ? err.message : '删除失败');
+        setError(err instanceof Error ? err.message : t('card.attachments.deleteFailed'));
         setConfirmDelete(null);
       } finally {
         setDeleting(false);
@@ -274,17 +280,19 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
       >
         {totalCount > 0 && (
           <div className="section-row">
-            <h3>附件 ({attachments.length})</h3>
+            <h3>{t('card.attachments.title', { count: attachments.length })}</h3>
             <button
               type="button"
               className="btn ghost xs has-tooltip tooltip-right"
               data-tooltip={
-                atLimit ? `单张卡片最多 ${CARD_MAX_ATTACHMENTS} 个附件` : '添加截图或文件（支持拖拽或 ⌘V 粘贴）'
+                atLimit
+                  ? t('card.attachments.limitTooltip', { max: CARD_MAX_ATTACHMENTS })
+                  : t('card.attachments.addTooltip')
               }
               disabled={pending || atLimit}
               onClick={() => fileInputRef.current?.click()}
             >
-              <Paperclip size={12} /> 添加附件
+              <Paperclip size={12} /> {t('attachment.addButton')}
             </button>
           </div>
         )}
@@ -315,7 +323,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
             onClick={() => fileInputRef.current?.click()}
           >
             <Paperclip size={13} aria-hidden="true" />
-            <span>添加附件（支持拖拽或 ⌘V 粘贴图片/文件）</span>
+            <span>{t('card.attachments.emptyButton')}</span>
           </button>
         ) : (
           <div className="attachments-content">
@@ -330,7 +338,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                         setLightboxError('');
                         setLightboxId(img.id);
                       }}
-                      aria-label={`预览图片 ${img.filename}`}
+                      aria-label={t('card.attachments.previewImageAria', { filename: img.filename })}
                     >
                       <img src={img.url} alt={img.filename} loading="lazy" />
                       <span className="attachment-image-zoom" aria-hidden="true">
@@ -346,8 +354,8 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                     <button
                       type="button"
                       className="icon-btn xs danger attachment-image-del has-tooltip tooltip-right"
-                      data-tooltip="删除附件"
-                      aria-label={`删除附件 ${img.filename}`}
+                      data-tooltip={t('card.attachments.deleteTitle')}
+                      aria-label={t('card.attachments.deleteAria', { filename: img.filename })}
                       disabled={pending || deleting}
                       onClick={() => setConfirmDelete(img)}
                     >
@@ -371,7 +379,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                           <button
                             type="button"
                             className="attachment-file-name-btn"
-                            title={`预览 ${file.filename}`}
+                            title={t('card.attachments.previewTitle', { filename: file.filename })}
                             disabled={previewLoadingId === file.id}
                             onClick={() => void openFilePreview(file)}
                           >
@@ -392,7 +400,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                             disabled={previewLoadingId === file.id}
                             onClick={() => void openFilePreview(file)}
                           >
-                            <Eye size={12} /> {previewLoadingId === file.id ? '加载中…' : '预览'}
+                            <Eye size={12} /> {previewLoadingId === file.id ? t('common.loading') : t('common.preview')}
                           </button>
                         )}
                         <button
@@ -400,15 +408,18 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                           className="btn ghost xs"
                           disabled={revealingId === file.id}
                           onClick={() => void handleReveal(file)}
-                          title={`在访达中显示：${file.localPath}`}
+                          title={t('card.attachments.revealTooltip', { path: file.localPath })}
                         >
-                          <FolderOpen size={12} /> {revealingId === file.id ? '打开中…' : '访达显示'}
+                          <FolderOpen size={12} />{' '}
+                          {revealingId === file.id ? t('card.attachments.opening') : t('card.attachments.revealShort')}
                         </button>
                         <button
                           type="button"
                           className="icon-btn xs has-tooltip tooltip-right"
-                          data-tooltip={isCopied ? '已复制路径' : '复制本机路径'}
-                          aria-label={`复制路径 ${file.filename}`}
+                          data-tooltip={
+                            isCopied ? t('card.attachments.copiedPath') : t('card.attachments.copyLocalPath')
+                          }
+                          aria-label={t('card.attachments.copyPathAria', { filename: file.filename })}
                           onClick={() => void copyLocalPath(file)}
                         >
                           {isCopied ? <Check size={12} /> : <Copy size={12} />}
@@ -416,8 +427,8 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                         <button
                           type="button"
                           className="icon-btn xs danger has-tooltip tooltip-right"
-                          data-tooltip="删除文件"
-                          aria-label={`删除文件 ${file.filename}`}
+                          data-tooltip={t('card.attachments.deleteFile')}
+                          aria-label={t('card.attachments.deleteFileAria', { filename: file.filename })}
                           disabled={pending || deleting}
                           onClick={() => setConfirmDelete(file)}
                         >
@@ -435,7 +446,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                 {uploadingNames.map(item => (
                   <div key={item.tempId} className="attachment-uploading-row">
                     <Loader2 size={13} className="spin" />
-                    <span>正在添加「{item.filename}」…</span>
+                    <span>{t('card.attachments.uploadingRow', { filename: item.filename })}</span>
                   </div>
                 ))}
               </div>
@@ -449,7 +460,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
             className="lightbox-overlay"
             role="dialog"
             aria-modal="true"
-            aria-label={`预览图片 ${activeLightboxImage.filename}`}
+            aria-label={t('card.attachments.previewImageAria', { filename: activeLightboxImage.filename })}
             onClick={() => {
               setLightboxId(null);
               setLightboxError('');
@@ -471,7 +482,10 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                     disabled={revealingId === activeLightboxImage.id}
                     onClick={() => void handleReveal(activeLightboxImage, true)}
                   >
-                    <FolderOpen size={14} /> {revealingId === activeLightboxImage.id ? '打开中…' : '在访达中显示'}
+                    <FolderOpen size={14} />{' '}
+                    {revealingId === activeLightboxImage.id
+                      ? t('card.attachments.opening')
+                      : t('card.attachments.revealFull')}
                   </button>
                   <button
                     type="button"
@@ -480,18 +494,18 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                   >
                     {copiedId === activeLightboxImage.id ? (
                       <>
-                        <Check size={14} /> 已复制路径
+                        <Check size={14} /> {t('card.attachments.copiedPath')}
                       </>
                     ) : (
                       <>
-                        <Copy size={14} /> 复制路径
+                        <Copy size={14} /> {t('card.attachments.copyPath')}
                       </>
                     )}
                   </button>
                   <button
                     type="button"
                     className="lightbox-btn icon"
-                    aria-label="关闭大图预览"
+                    aria-label={t('card.attachments.closeLightboxAria')}
                     onClick={() => {
                       setLightboxId(null);
                       setLightboxError('');
@@ -513,7 +527,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                   <button
                     type="button"
                     className="lightbox-nav prev"
-                    aria-label="上一张"
+                    aria-label={t('card.attachments.prevImageAria')}
                     onClick={() => {
                       const prevIdx = (lightboxIndex - 1 + images.length) % images.length;
                       setLightboxId(images[prevIdx]!.id);
@@ -528,7 +542,7 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                   <button
                     type="button"
                     className="lightbox-nav next"
-                    aria-label="下一张"
+                    aria-label={t('card.attachments.nextImageAria')}
                     onClick={() => {
                       const nextIdx = (lightboxIndex + 1) % images.length;
                       setLightboxId(images[nextIdx]!.id);
@@ -557,9 +571,11 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
 
         <ConfirmDialog
           open={Boolean(confirmDelete)}
-          title="删除附件"
-          description={confirmDelete ? `确定删除「${confirmDelete.filename}」吗？删除后将无法恢复。` : ''}
-          confirmLabel="删除附件"
+          title={t('card.attachments.deleteTitle')}
+          description={
+            confirmDelete ? t('card.attachments.deleteConfirmDesc', { filename: confirmDelete.filename }) : ''
+          }
+          confirmLabel={t('card.attachments.deleteTitle')}
           tone="danger"
           pending={deleting}
           onConfirm={() => void handleConfirmDelete()}

@@ -3,7 +3,6 @@ import {
   type AssistantPreset,
   type AssistantProposalAction,
   type AssistantStreamDelta,
-  cardStatusLabels,
   driverLabels,
   type Project,
   type ProjectAssistantRun,
@@ -12,35 +11,11 @@ import { CheckCircle2, RotateCcw, Send, Square, SquareTerminal, X } from 'lucide
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
+import { getCardStatusLabel, joinLocaleList, useI18n } from './i18n';
 import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
 
-const QUICK_PRESETS: { id: AssistantPreset; label: string; desc: string; prompt: string }[] = [
-  {
-    id: 'focus',
-    label: '今日聚焦',
-    desc: '挑出最该先处理的 3 张卡',
-    prompt: '结合当前所有未完成卡片，挑出今天最该先处理的 3 张卡片（优先待验收和阻塞项），说明理由。',
-  },
-  {
-    id: 'risk',
-    label: '风险与阻塞',
-    desc: '扫描停滞任务与异常项',
-    prompt: '扫描当前看板中的风险、卡住较久的进行中任务或异常项，如有需要调整优先级或拆分补救请给出提案。',
-  },
-  {
-    id: 'cleanup',
-    label: '去重与清理',
-    desc: '找出重复卡与待归档旧卡',
-    prompt: '检查看板上有没有重复卡片、已完成很久待归档的卡片或空壳待办，把建议归档/整理的项列成待确认清单。',
-  },
-  {
-    id: 'summary',
-    label: '进展汇总',
-    desc: '按列梳理当前阶段进展',
-    prompt: '按已完成、待验收、进行中、待办汇总当前工作空间阶段进展与下一步重点。',
-  },
-];
+const QUICK_PRESET_IDS: readonly AssistantPreset[] = ['focus', 'risk', 'cleanup', 'summary'];
 
 interface ProjectAssistantPanelProps {
   open: boolean;
@@ -67,6 +42,17 @@ export function ProjectAssistantPanel({
   onBoardChanged,
   onToast,
 }: ProjectAssistantPanelProps) {
+  const { locale, t } = useI18n();
+  const quickPresets = useMemo(
+    () =>
+      QUICK_PRESET_IDS.map(id => ({
+        id,
+        label: t(`assistant.preset.${id}.label`),
+        desc: t(`assistant.preset.${id}.desc`),
+        prompt: t(`assistant.preset.${id}.prompt`),
+      })),
+    [t],
+  );
   const onlineAgents = useMemo(() => agents.filter(a => a.enabled && a.online), [agents]);
   const defaultAgentId = useMemo(() => {
     if (project?.defaultAgentId && onlineAgents.some(a => a.id === project.defaultAgentId)) {
@@ -227,7 +213,7 @@ export function ProjectAssistantPanel({
     if (!project || sending || activeRun) return;
     const agentId = effectiveAgentId;
     if (!agentId) {
-      setError('暂无在线 Agent，请先确认 Agent 已启动');
+      setError(t('assistant.noOnlineAgentError'));
       return;
     }
     const trimmed = promptText.trim();
@@ -261,7 +247,7 @@ export function ProjectAssistantPanel({
       setRuns(prev => (prev.some(r => r.id === created.id) ? prev : [...prev, created]));
     } catch (err) {
       if (!mountedRef.current) return;
-      setError(err instanceof Error ? err.message : '发送失败');
+      setError(err instanceof Error ? err.message : t('assistant.sendFailed'));
     } finally {
       if (mountedRef.current) setSending(false);
     }
@@ -275,7 +261,7 @@ export function ProjectAssistantPanel({
       await api(`/assistant/runs/${runId}/cancel`, { method: 'POST', body: JSON.stringify({}) });
       await loadRuns();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '取消失败');
+      setError(err instanceof Error ? err.message : t('agent.cancelFailed'));
     } finally {
       setCancellingRunId(prev => (prev === runId ? null : prev));
     }
@@ -303,12 +289,17 @@ export function ProjectAssistantPanel({
       });
       await Promise.all([loadRuns(), onBoardChanged()]);
       const summaryParts: string[] = [];
-      if (res.createdCardIds.length) summaryParts.push(`新建 ${res.createdCardIds.length} 张`);
-      if (res.updatedCardIds.length) summaryParts.push(`更新 ${res.updatedCardIds.length} 张`);
-      if (res.archivedCardIds.length) summaryParts.push(`归档 ${res.archivedCardIds.length} 张`);
-      onToast(`已执行提案：${summaryParts.join('、') || `${res.appliedIds.length} 项`}`);
+      if (res.createdCardIds.length)
+        summaryParts.push(t('assistant.appliedCreated', { count: res.createdCardIds.length }));
+      if (res.updatedCardIds.length)
+        summaryParts.push(t('assistant.appliedUpdated', { count: res.updatedCardIds.length }));
+      if (res.archivedCardIds.length)
+        summaryParts.push(t('assistant.appliedArchived', { count: res.archivedCardIds.length }));
+      const summary =
+        joinLocaleList(summaryParts, locale) || t('assistant.appliedFallbackCount', { count: res.appliedIds.length });
+      onToast(t('assistant.appliedToast', { summary }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : '执行提案失败');
+      setError(err instanceof Error ? err.message : t('assistant.applyFailed'));
     } finally {
       setApplyingRunId(null);
     }
@@ -326,16 +317,16 @@ export function ProjectAssistantPanel({
   }
 
   return (
-    <aside ref={panelRef} className="assistant-panel" aria-label="空间助手">
+    <aside ref={panelRef} className="assistant-panel" aria-label={t('assistant.title')}>
       <div className="assistant-head">
         <div className="assistant-head-left">
           <SquareTerminal size={15} className="assistant-sparkle" />
-          <span>空间助手</span>
+          <span>{t('assistant.title')}</span>
         </div>
         <div className="assistant-head-right">
           {onlineAgents.length > 0 ? (
             <Select
-              aria-label="选择空间助手 Agent"
+              aria-label={t('assistant.selectAgentAria')}
               value={effectiveAgentId}
               onChange={setSelectedAgentId}
               className="meta-select"
@@ -347,14 +338,14 @@ export function ProjectAssistantPanel({
             />
           ) : (
             <button type="button" className="text-link xs" onClick={onOpenAgents}>
-              无在线 Agent
+              {t('assistant.noOnlineAgentShort')}
             </button>
           )}
           <button
             type="button"
             className="icon-btn"
-            title="开启新会话"
-            aria-label="开启新会话"
+            title={t('assistant.newThread')}
+            aria-label={t('assistant.newThread')}
             onClick={startNewThread}
           >
             <RotateCcw size={14} />
@@ -362,8 +353,8 @@ export function ProjectAssistantPanel({
           <button
             type="button"
             className="icon-btn"
-            title="收起助手 (⌘K / Esc)"
-            aria-label="收起助手"
+            title={t('assistant.closeTitle')}
+            aria-label={t('assistant.closeAria')}
             onClick={onClose}
           >
             <X size={15} />
@@ -373,7 +364,7 @@ export function ProjectAssistantPanel({
 
       {runs.length > 0 && (
         <div className="assistant-chips">
-          {QUICK_PRESETS.map(p => (
+          {quickPresets.map(p => (
             <button
               key={p.id}
               type="button"
@@ -392,10 +383,10 @@ export function ProjectAssistantPanel({
       <div className="assistant-stream" ref={streamRef}>
         {runs.length === 0 ? (
           <div className="assistant-empty">
-            <p className="assistant-empty-title">跨卡分析与批量整理</p>
-            <p className="assistant-empty-desc">分析直接回答，改卡或建卡会先让你确认。</p>
+            <p className="assistant-empty-title">{t('assistant.emptyTitle')}</p>
+            <p className="assistant-empty-desc">{t('assistant.emptyDesc')}</p>
             <div className="assistant-preset-grid">
-              {QUICK_PRESETS.map(p => (
+              {quickPresets.map(p => (
                 <button
                   key={p.id}
                   type="button"
@@ -426,10 +417,10 @@ export function ProjectAssistantPanel({
                     const liveStatus =
                       stream?.activityText ||
                       (stream?.stage === 'structuring'
-                        ? '正在整理卡片引用与待确认提案…'
+                        ? t('assistant.structuringStatus')
                         : stream?.text
-                          ? `${run.agentName} 正在输出…`
-                          : run.activityText || `${run.agentName} 正在分析…`);
+                          ? t('assistant.streamingStatus', { agentName: run.agentName })
+                          : run.activityText || t('assistant.analyzingStatus', { agentName: run.agentName }));
                     return (
                       <>
                         {stream?.text && (
@@ -456,17 +447,18 @@ export function ProjectAssistantPanel({
                             disabled={cancellingRunId === run.id}
                             onClick={() => void cancelRun(run.id)}
                           >
-                            <Square size={11} /> {cancellingRunId === run.id ? '停止中…' : '停止'}
+                            <Square size={11} />{' '}
+                            {cancellingRunId === run.id ? t('assistant.stopping') : t('assistant.stop')}
                           </button>
                         </div>
                       </>
                     );
                   })()}
 
-                {run.status === 'cancelled' && <div className="muted xs">已取消本轮分析</div>}
+                {run.status === 'cancelled' && <div className="muted xs">{t('assistant.cancelled')}</div>}
 
                 {run.status === 'failed' && (
-                  <div className="banner danger">{run.errorMessage || '本轮分析执行失败'}</div>
+                  <div className="banner danger">{run.errorMessage || t('assistant.failedFallback')}</div>
                 )}
 
                 {run.status === 'succeeded' && run.result && (
@@ -497,7 +489,7 @@ export function ProjectAssistantPanel({
                               <span className={`status-dot tiny ${ref.status}`} />
                               <span className="card-ref-title">{ref.title}</span>
                             </span>
-                            <small className="card-ref-note">{ref.note || cardStatusLabels[ref.status]}</small>
+                            <small className="card-ref-note">{ref.note || getCardStatusLabel(t, ref.status)}</small>
                           </button>
                         ))}
                       </div>
@@ -506,8 +498,8 @@ export function ProjectAssistantPanel({
                     {proposals.length > 0 && (
                       <div className="proposal-box">
                         <div className="proposal-head">
-                          <span>待确认行动清单</span>
-                          <span>{proposals.length} 项</span>
+                          <span>{t('assistant.proposalTitle')}</span>
+                          <span>{t('assistant.proposalCount', { count: proposals.length })}</span>
                         </div>
                         <div className="proposal-items">
                           {proposals.map(action => {
@@ -533,7 +525,7 @@ export function ProjectAssistantPanel({
                         </div>
                         <div className="proposal-foot">
                           {allApplied ? (
-                            <span className="proposal-done-inline">✓ 已全部执行</span>
+                            <span className="proposal-done-inline">{t('assistant.proposalAllApplied')}</span>
                           ) : (
                             <button
                               type="button"
@@ -541,7 +533,9 @@ export function ProjectAssistantPanel({
                               disabled={pendingCount === 0 || applyingRunId === run.id}
                               onClick={() => void applyProposals(run)}
                             >
-                              {applyingRunId === run.id ? '执行中…' : `执行已选 (${pendingCount})`}
+                              {applyingRunId === run.id
+                                ? t('assistant.applying')
+                                : t('assistant.applySelected', { count: pendingCount })}
                             </button>
                           )}
                         </div>
@@ -573,17 +567,17 @@ export function ProjectAssistantPanel({
                 void sendPrompt(input);
               }
             }}
-            placeholder="问进展，或粘贴需求让我整理成任务…"
+            placeholder={t('assistant.inputPlaceholder')}
           />
           <div className="composer-foot">
-            <span>⌘↵ 发送 · 改卡前会先确认</span>
+            <span>{t('assistant.composerHint')}</span>
             <button
               type="button"
               className="btn ink xs"
               disabled={sending || Boolean(activeRun) || !input.trim() || onlineAgents.length === 0}
               onClick={() => void sendPrompt(input)}
             >
-              <Send size={12} /> 发送
+              <Send size={12} /> {t('assistant.send')}
             </button>
           </div>
         </div>

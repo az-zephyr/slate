@@ -48,7 +48,7 @@ export async function registerAuthContext(app: FastifyInstance, pool: Pool, webO
     const auth = request.headers.authorization;
     if (auth !== undefined) {
       const match = /^Bearer\s+([A-Za-z0-9_-]{16,256})$/.exec(auth);
-      if (!match) throw new HttpError(401, '无效的 Agent 凭据格式');
+      if (!match) throw new HttpError(401, 'Invalid agent credential format');
       const tokenHash = sha256(match[1]!);
       const row = (
         await pool.query<{
@@ -60,7 +60,7 @@ export async function registerAuthContext(app: FastifyInstance, pool: Pool, webO
           enabled: number;
         }>(`SELECT id, name, driver, auth_mode, project_id, enabled FROM agents WHERE token_hash = $1`, [tokenHash])
       ).rows[0];
-      if (!row) throw new HttpError(401, 'Agent 凭据无效或已删除');
+      if (!row) throw new HttpError(401, 'Agent credential is invalid or has been deleted');
       request.agent = {
         id: row.id,
         name: row.name,
@@ -83,7 +83,7 @@ export async function registerAuthContext(app: FastifyInstance, pool: Pool, webO
     if (MUTATING.has(request.method)) {
       const origin = request.headers.origin;
       if (origin && !allowedOrigins.has(origin)) {
-        throw new HttpError(403, '请求来源不匹配');
+        throw new HttpError(403, 'Request origin mismatch');
       }
     }
     request.actor = LOCAL_HUMAN;

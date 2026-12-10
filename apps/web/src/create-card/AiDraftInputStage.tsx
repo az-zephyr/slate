@@ -2,6 +2,7 @@ import { type AgentInfo, type CardAttachment, driverLabels, type Project } from 
 import { SquareTerminal } from 'lucide-react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { AttachmentPicker, type AttachmentPickerHandle } from '../AttachmentPicker';
+import { useI18n } from '../i18n';
 import { Select } from '../Select';
 
 interface AiDraftInputStageProps {
@@ -43,10 +44,11 @@ export function AiDraftInputStage({
   onClose,
   onOpenAgents,
 }: AiDraftInputStageProps) {
+  const { t } = useI18n();
   return (
     <div className="ai-stage">
       <label className="field">
-        <span>任务描述</span>
+        <span>{t('createCard.taskDescLabel')}</span>
         <textarea
           autoFocus
           rows={4}
@@ -58,7 +60,7 @@ export function AiDraftInputStage({
               onStartDraft();
             }
           }}
-          placeholder="描述目标，或直接 ⌘V 粘贴截图 / 报错日志…"
+          placeholder={t('createCard.taskDescPlaceholder')}
         />
       </label>
 
@@ -78,12 +80,12 @@ export function AiDraftInputStage({
               checked={includeExistingCards}
               onChange={e => onIncludeExistingCardsChange(e.target.checked)}
             />
-            <span>参考现有卡片防重复</span>
+            <span>{t('createCard.includeExistingCards')}</span>
           </label>
           {project?.rootPath && (
             <label className="ai-check">
               <input type="checkbox" checked={readWorkspace} onChange={e => onReadWorkspaceChange(e.target.checked)} />
-              <span>只读参考目录文件</span>
+              <span>{t('createCard.readWorkspace')}</span>
             </label>
           )}
         </div>
@@ -91,7 +93,7 @@ export function AiDraftInputStage({
         {onlineAgents.length > 0 ? (
           <div className="ai-agent-inline">
             <Select
-              aria-label="选择整理 Agent"
+              aria-label={t('createCard.selectAgentAria')}
               value={selectedAgentId}
               onChange={onSelectedAgentIdChange}
               className="meta-select"
@@ -111,14 +113,14 @@ export function AiDraftInputStage({
               onOpenAgents();
             }}
           >
-            无在线 Agent · 查看接入状态
+            {t('createCard.noOnlineAgentStatus')}
           </button>
         )}
       </div>
 
       <div className="modal-actions">
         <button type="button" className="btn ghost" onClick={onClose}>
-          取消
+          {t('common.cancel')}
         </button>
         <button
           type="button"
@@ -126,7 +128,7 @@ export function AiDraftInputStage({
           disabled={submitting || !prompt.trim() || onlineAgents.length === 0}
           onClick={onStartDraft}
         >
-          <SquareTerminal size={14} /> 生成草稿
+          <SquareTerminal size={14} /> {t('createCard.generateDraft')}
         </button>
       </div>
     </div>

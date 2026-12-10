@@ -3,6 +3,7 @@ import { type Dispatch, type FormEvent, type RefObject, type SetStateAction, use
 import { AttachmentPicker, type AttachmentPickerHandle } from '../AttachmentPicker';
 import { api } from '../api';
 import { CardColorPicker } from '../CardColorPicker';
+import { getCardStatusLabel, getPriorityLabel, useI18n } from '../i18n';
 import { Select } from '../Select';
 import { COLUMNS, formatAgentChipLabel, PRIORITY_OPTIONS, parseTagsText } from './shared';
 
@@ -35,6 +36,7 @@ export function ManualCardForm({
   onClose,
   onCreated,
 }: ManualCardFormProps) {
+  const { t } = useI18n();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [priority, setPriority] = useState<Priority>('medium');
@@ -73,7 +75,7 @@ export function ManualCardForm({
       onAttachmentsChange([]);
       await onCreated([{ id: created.id, defaultAgentId: resolvedDefaultAgentId }]);
     } catch (err) {
-      onError(err instanceof Error ? err.message : '创建卡片失败');
+      onError(err instanceof Error ? err.message : t('createCard.createFailed'));
     } finally {
       onSubmittingChange(false);
     }
@@ -82,18 +84,23 @@ export function ManualCardForm({
   return (
     <form className="ai-stage" onSubmit={e => void submitManual(e)}>
       <label className="field">
-        <span>任务标题 *</span>
+        <span>{t('createCard.titleLabel')}</span>
         <input
           autoFocus
           required
           value={title}
           onChange={e => setTitle(e.target.value)}
-          placeholder="一句明确的目标或想法即可，详细方案可交给 Agent 补充"
+          placeholder={t('createCard.titlePlaceholder')}
         />
       </label>
       <label className="field">
-        <span>任务文档（可选）</span>
-        <textarea rows={4} value={body} onChange={e => setBody(e.target.value)} placeholder="补充背景或验收要点…" />
+        <span>{t('createCard.bodyOptionalLabel')}</span>
+        <textarea
+          rows={4}
+          value={body}
+          onChange={e => setBody(e.target.value)}
+          placeholder={t('createCard.bodyPlaceholder')}
+        />
       </label>
       <AttachmentPicker
         ref={attachmentPickerRef}
@@ -104,30 +111,43 @@ export function ManualCardForm({
       />
       <div className="form-row">
         <div className="field">
-          <span>初始列</span>
+          <span>{t('createCard.initialColumn')}</span>
           <Select
-            aria-label="初始列"
+            aria-label={t('createCard.initialColumn')}
             value={status}
             onChange={setStatus}
-            options={COLUMNS.map(c => ({ value: c.id, label: c.label, dotColor: c.dotColor }))}
+            options={COLUMNS.map(c => ({ value: c.id, label: getCardStatusLabel(t, c.id), dotColor: c.dotColor }))}
           />
         </div>
         <div className="field">
-          <span>优先级</span>
-          <Select aria-label="优先级" value={priority} onChange={setPriority} options={PRIORITY_OPTIONS} />
+          <span>{t('createCard.priority')}</span>
+          <Select
+            aria-label={t('createCard.priority')}
+            value={priority}
+            onChange={setPriority}
+            options={PRIORITY_OPTIONS.map(p => ({
+              value: p.value,
+              label: getPriorityLabel(t, p.value),
+              dotColor: p.dotColor,
+            }))}
+          />
         </div>
       </div>
       <div className="field">
-        <span>卡片颜色</span>
+        <span>{t('createCard.cardColor')}</span>
         <CardColorPicker value={color} onChange={setColor} disabled={submitting} />
       </div>
       <label className="field">
-        <span>标签</span>
-        <input value={tagsText} onChange={e => setTagsText(e.target.value)} placeholder="例如：前端 架构" />
+        <span>{t('createCard.tags')}</span>
+        <input
+          value={tagsText}
+          onChange={e => setTagsText(e.target.value)}
+          placeholder={t('createCard.tagsPlaceholder')}
+        />
       </label>
       {agents.length > 0 && (
         <div className="field">
-          <span>卡片默认 Agent</span>
+          <span>{t('createCard.cardDefaultAgent')}</span>
           <div className="mention-picker">
             {agents.map(a => {
               const selectedId =
@@ -150,10 +170,10 @@ export function ManualCardForm({
       )}
       <div className="modal-actions">
         <button type="button" className="btn ghost" onClick={onClose}>
-          取消
+          {t('common.cancel')}
         </button>
         <button type="submit" className="btn primary" disabled={submitting}>
-          创建卡片
+          {t('createCard.createCardButton')}
         </button>
       </div>
     </form>

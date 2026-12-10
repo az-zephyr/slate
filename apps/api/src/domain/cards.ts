@@ -51,20 +51,21 @@ export async function createCard(
 ): Promise<CardDetail> {
   assertAgentProjectAccess(actor, input.projectId);
   if (actor.kind === 'agent' && input.status === 'done') {
-    throw new HttpError(403, 'Agent 不能直接创建为已完成状态，请创建为 todo / doing / review');
+    throw new HttpError(403, 'Agents cannot create cards directly in done status; use todo, doing, or review');
   }
 
   const cardId = randomUUID();
   await transaction(pool, async client => {
     const project = (await client.query<{ id: string }>('SELECT id FROM projects WHERE id = $1', [input.projectId]))
       .rows[0];
-    if (!project) throw new HttpError(404, '项目不存在');
+    if (!project) throw new HttpError(404, 'Project not found');
     if (input.parentId) {
       const parent = (
         await client.query<{ project_id: string }>('SELECT project_id FROM cards WHERE id = $1', [input.parentId])
       ).rows[0];
-      if (!parent) throw new HttpError(404, '父卡片不存在');
-      if (parent.project_id !== input.projectId) throw new HttpError(400, '父卡片必须属于同一项目');
+      if (!parent) throw new HttpError(404, 'Parent card not found');
+      if (parent.project_id !== input.projectId)
+        throw new HttpError(400, 'Parent card must belong to the same project');
     }
     const cardDefaultAgentId = input.defaultAgentId ?? null;
     if (cardDefaultAgentId) {
@@ -240,7 +241,7 @@ async function assertValidParentCard(client: Client, cardId: string, projectId: 
   const visited = new Set<string>([cardId]);
   let isImmediateParent = true;
   while (cursorId) {
-    if (visited.has(cursorId)) throw new HttpError(400, '不能形成循环父子卡片关系');
+    if (visited.has(cursorId)) throw new HttpError(400, 'Circular parent-child card relationship is not allowed');
     visited.add(cursorId);
     const ancestor: { project_id: string; parent_id: string | null } | undefined = (
       await client.query<{ project_id: string; parent_id: string | null }>(
@@ -249,8 +250,8 @@ async function assertValidParentCard(client: Client, cardId: string, projectId: 
       )
     ).rows[0];
     if (isImmediateParent) {
-      if (!ancestor) throw new HttpError(404, '父卡片不存在');
-      if (ancestor.project_id !== projectId) throw new HttpError(400, '父卡片必须属于同一项目');
+      if (!ancestor) throw new HttpError(404, 'Parent card not found');
+      if (ancestor.project_id !== projectId) throw new HttpError(400, 'Parent card must belong to the same project');
       isImmediateParent = false;
     } else if (!ancestor) {
       break;
@@ -265,21 +266,21 @@ function applyChecklistOps(current: ChecklistItem[], ops: ChecklistOp[], actorNa
     if (op.op === 'add') {
       const id = op.id ?? `c-${randomUUID().slice(0, 8)}`;
       if (next.some(item => item.id === id)) {
-        throw new HttpError(400, `清单项 ID 已存在：${id}`, {
+        throw new HttpError(400, `Checklist item ID already exists: ${id}`, {
           existingIds: next.map(item => item.id),
-          hint: '请更换不重复的 id，或省略 id 由服务端自动生成',
+          hint: 'Use a unique id, or omit id to let the server generate one',
         });
       }
       if (next.length >= 100) {
-        throw new HttpError(400, '任务清单最多支持 100 项');
+        throw new HttpError(400, 'Checklist supports at most 100 items');
       }
       next.push({ id, text: op.text, done: Boolean(op.done), updatedBy: actorName });
     } else if (op.op === 'update') {
       const target = next.find(item => item.id === op.id);
       if (!target) {
-        throw new HttpError(400, `清单项不存在：${op.id}`, {
+        throw new HttpError(400, `Checklist item not found: ${op.id}`, {
           availableChecklistIds: next.map(item => ({ id: item.id, text: item.text, done: item.done })),
-          hint: '请从 availableChecklistIds 中核对清单项 id 后重试',
+          hint: 'Check availableChecklistIds for valid item IDs and retry',
         });
       }
       const textChanged = op.text !== undefined && op.text !== target.text;
@@ -290,9 +291,9 @@ function applyChecklistOps(current: ChecklistItem[], ops: ChecklistOp[], actorNa
     } else {
       const idx = next.findIndex(item => item.id === op.id);
       if (idx === -1) {
-        throw new HttpError(400, `清单项不存在：${op.id}`, {
+        throw new HttpError(400, `Checklist item not found: ${op.id}`, {
           availableChecklistIds: next.map(item => ({ id: item.id, text: item.text, done: item.done })),
-          hint: '请从 availableChecklistIds 中核对清单项 id 后重试',
+          hint: 'Check availableChecklistIds for valid item IDs and retry',
         });
       }
       next.splice(idx, 1);
@@ -327,13 +328,13 @@ export async function updateCard(
     if (input.expectedVersion !== undefined && current.version !== input.expectedVersion) {
       throw new HttpError(
         409,
-        `卡片版本冲突：期望版本 v${input.expectedVersion}，当前最新版本为 v${current.version}。请先运行 slate read 获取最新内容后重试`,
+        `Card version conflict: expected v${input.expectedVersion}, but latest is v${current.version}. Run slate read to fetch the latest content and retry.`,
         {
           expectedVersion: input.expectedVersion,
           currentVersion: current.version,
           currentStatus: current.status,
           checklist: beforeSnapshot.checklist,
-          hint: '检测到并发修改，请用 slate read 查看最新正文与清单，再基于最新 version 重试 slate update（并发场景推荐使用 checklistOps 局部更新清单）',
+          hint: 'Concurrent edit detected. Run slate read to inspect the latest body and checklist, then retry slate update with the latest version (checklistOps is recommended for concurrent checklist edits).',
         },
       );
     }
@@ -354,7 +355,7 @@ export async function updateCard(
       input.defaultAgentId !== undefined ? input.defaultAgentId : beforeSnapshot.defaultAgentId;
     const nextPosition = input.position ?? current.position;
 
-    if (nextParentId === cardId) throw new HttpError(400, '不能将卡片设为自己的父卡片');
+    if (nextParentId === cardId) throw new HttpError(400, 'A card cannot be its own parent');
     if (nextParentId && nextParentId !== beforeSnapshot.parentId) {
       await assertValidParentCard(client, cardId, current.project_id, nextParentId);
     }
@@ -471,13 +472,17 @@ export async function changeCardStatus(
     assertAgentProjectAccess(actor, current.project_id);
 
     if (actor.kind === 'agent' && input.status === 'done') {
-      throw new HttpError(403, 'Agent 不能直接将卡片标记为已完成，请先推进至 review（待验收）由人确认');
+      throw new HttpError(403, 'Agents cannot mark cards as done directly; move to review for human confirmation');
     }
 
     if (actor.kind === 'agent' && current.status === 'done') {
-      throw new HttpError(409, '卡片已完成；如需补充信息请使用 slate comment，由人决定是否重新打开', {
-        currentStatus: 'done',
-      });
+      throw new HttpError(
+        409,
+        'Card is already done; use slate comment to add notes so a human can decide whether to reopen it',
+        {
+          currentStatus: 'done',
+        },
+      );
     }
 
     const outputs = JSON.parse(current.outputs) as CardOutput[];

@@ -6,6 +6,7 @@ import type {
   CardRunStepStreamEvent,
   LocalDirectoryPickResult,
 } from '@slate/contracts';
+import { translate } from './i18n';
 
 export class ApiError extends Error {
   constructor(
@@ -27,7 +28,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
-    throw new ApiError(response.status, String(payload.message ?? `请求失败 (${response.status})`), payload);
+    throw new ApiError(
+      response.status,
+      String(payload.message ?? translate('common.requestFailed', { status: response.status })),
+      payload,
+    );
   }
   return payload as T;
 }
@@ -56,7 +61,11 @@ export async function uploadAttachment(options: {
   });
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
-    throw new ApiError(response.status, String(payload.message ?? `添加附件失败 (${response.status})`), payload);
+    throw new ApiError(
+      response.status,
+      String(payload.message ?? translate('attachment.uploadFailedStatus', { status: response.status })),
+      payload,
+    );
   }
   return payload as unknown as CardAttachment;
 }

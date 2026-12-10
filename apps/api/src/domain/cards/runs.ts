@@ -82,7 +82,7 @@ export async function upsertCardRunStart(
 
   if (existing) {
     if (existing.card_id !== options.cardId || existing.agent_id !== options.actor.id) {
-      throw new HttpError(409, '执行记录 ID 已被其他卡片或协作者占用');
+      throw new HttpError(409, 'Run ID is already in use by another card or collaborator');
     }
     await client.query(
       `UPDATE card_agent_runs
@@ -280,7 +280,7 @@ export async function appendCardRunSteps(
 
     if (row) {
       if (row.card_id !== cardId || row.agent_id !== actor.id) {
-        throw new HttpError(403, '无权向该执行记录追加步骤');
+        throw new HttpError(403, 'Not allowed to append steps to this run');
       }
       if (row.status !== 'running') {
         const stored = parseSteps(row.steps);

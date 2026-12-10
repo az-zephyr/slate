@@ -96,14 +96,14 @@ export async function resolveCardDecision(
     const row = (
       await client.query<DecisionRow>(`${DECISION_SELECT} WHERE d.id = $1 AND d.card_id = $2`, [decisionId, cardId])
     ).rows[0];
-    if (!row) throw new HttpError(404, '待确认决策不存在');
-    if (row.status !== 'pending') throw new HttpError(409, '该决策已处理');
+    if (!row) throw new HttpError(404, 'Pending decision not found');
+    if (row.status !== 'pending') throw new HttpError(409, 'Decision has already been resolved');
 
     const options = JSON.parse(row.options || '[]') as DecisionOption[];
     let selectedOptionLabel: string | null = null;
     if (input.optionId) {
       const matched = options.find(o => o.id === input.optionId);
-      if (!matched) throw new HttpError(400, '所选选项无效');
+      if (!matched) throw new HttpError(400, 'Invalid decision option');
       selectedOptionLabel = matched.label;
     }
 
@@ -177,8 +177,8 @@ export async function dismissCardDecision(
         [decisionId, cardId],
       )
     ).rows[0];
-    if (!existing) throw new HttpError(404, '待确认决策不存在');
-    if (existing.status !== 'pending') throw new HttpError(409, '该决策已处理');
+    if (!existing) throw new HttpError(404, 'Pending decision not found');
+    if (existing.status !== 'pending') throw new HttpError(409, 'Decision has already been resolved');
 
     await client.query(
       `UPDATE card_decisions

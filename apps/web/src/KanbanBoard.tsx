@@ -1,4 +1,4 @@
-import { type AgentInfo, type CardStatus, type CardSummary, type Project, priorityLabels } from '@slate/contracts';
+import type { AgentInfo, CardStatus, CardSummary, Project } from '@slate/contracts';
 import { CheckSquare, FileCheck2, MessageSquare, Paperclip, Play, Plus } from 'lucide-react';
 import {
   type DragEvent,
@@ -14,12 +14,13 @@ import {
 import { api } from './api';
 import { DriverGlyph } from './BrandMarks';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
+import { getCardStatusLabel, getPriorityLabel, useI18n } from './i18n';
 
-export const BOARD_COLUMNS: { id: CardStatus; label: string; dotColor: string }[] = [
-  { id: 'todo', label: '待办', dotColor: '#2563eb' },
-  { id: 'doing', label: '进行中', dotColor: '#ff6b35' },
-  { id: 'review', label: '待验收', dotColor: '#eab308' },
-  { id: 'done', label: '已完成', dotColor: '#06d6a0' },
+export const BOARD_COLUMNS: { id: CardStatus; dotColor: string }[] = [
+  { id: 'todo', dotColor: '#2563eb' },
+  { id: 'doing', dotColor: '#ff6b35' },
+  { id: 'review', dotColor: '#eab308' },
+  { id: 'done', dotColor: '#06d6a0' },
 ];
 
 export interface QuickCardCreatedInfo {
@@ -70,6 +71,7 @@ const KanbanCard = memo(function KanbanCard({
   onOpen,
   onStart,
 }: KanbanCardProps) {
+  const { t } = useI18n();
   const hasRunning = card.participants.some(p => p.processing);
   const needsDecision = card.pendingDecisionCount > 0;
   const showCardDefaultPill = Boolean(
@@ -112,10 +114,11 @@ const KanbanCard = memo(function KanbanCard({
             <div className="card-head-badges">
               {needsDecision && (
                 <span className="decision-pill">
-                  待确认{card.pendingDecisionCount > 1 ? ` · ${card.pendingDecisionCount}` : ''}
+                  {t('board.pendingDecision')}
+                  {card.pendingDecisionCount > 1 ? ` · ${card.pendingDecisionCount}` : ''}
                 </span>
               )}
-              {card.priority === 'high' && <span className="prio-pill high">高优</span>}
+              {card.priority === 'high' && <span className="prio-pill high">{t('board.priorityHighShort')}</span>}
             </div>
           )}
         </div>
@@ -135,15 +138,15 @@ const KanbanCard = memo(function KanbanCard({
       {hasFoot && (
         <div className="card-foot">
           <div className="card-foot-meta">
-            {card.priority === 'low' && <span className="prio-pill low">{priorityLabels.low}</span>}
-            {card.archivedAt && <span className="tag-chip muted">已归档</span>}
+            {card.priority === 'low' && <span className="prio-pill low">{getPriorityLabel(t, 'low')}</span>}
+            {card.archivedAt && <span className="tag-chip muted">{t('status.archived')}</span>}
             {showCardDefaultPill && cardDefaultAgent && (
               <span
                 className="card-default-agent-pill"
                 title={
                   cardDefaultAgent.enabled
-                    ? `卡片默认 Agent：${cardDefaultAgent.name}`
-                    : `卡片默认 Agent：${cardDefaultAgent.name}（已暂停）`
+                    ? t('board.cardDefaultAgent', { name: cardDefaultAgent.name })
+                    : t('board.cardDefaultAgentPaused', { name: cardDefaultAgent.name })
                 }
               >
                 <span
@@ -155,23 +158,23 @@ const KanbanCard = memo(function KanbanCard({
             {card.checklistTotal > 0 && (
               <span
                 className={card.checklistDone === card.checklistTotal ? 'card-metric-done' : undefined}
-                title={`任务清单：${card.checklistDone}/${card.checklistTotal}`}
+                title={t('board.checklistMetric', { done: card.checklistDone, total: card.checklistTotal })}
               >
                 <CheckSquare size={12} /> {card.checklistDone}/{card.checklistTotal}
               </span>
             )}
             {card.attachmentCount > 0 && (
-              <span title={`${card.attachmentCount} 个附件`}>
+              <span title={t('board.attachmentsMetric', { count: card.attachmentCount })}>
                 <Paperclip size={12} /> {card.attachmentCount}
               </span>
             )}
             {card.outputCount > 0 && (
-              <span title={`${card.outputCount} 个产出`}>
+              <span title={t('board.outputsMetric', { count: card.outputCount })}>
                 <FileCheck2 size={12} /> {card.outputCount}
               </span>
             )}
             {card.commentCount > 0 && (
-              <span title={`${card.commentCount} 条评论`}>
+              <span title={t('board.commentsMetric', { count: card.commentCount })}>
                 <MessageSquare size={12} /> {card.commentCount}
               </span>
             )}
@@ -192,8 +195,12 @@ const KanbanCard = memo(function KanbanCard({
                 <button
                   type="button"
                   className="card-start-btn"
-                  title={effectiveAgent ? `移入进行中并唤醒 ${effectiveAgent.name}` : '移入进行中开始执行'}
-                  aria-label={`开始执行「${card.title}」`}
+                  title={
+                    effectiveAgent
+                      ? t('board.startCardWakeTooltip', { name: effectiveAgent.name })
+                      : t('board.startCardTooltip')
+                  }
+                  aria-label={t('board.startCardAria', { title: card.title })}
                   onClick={e => {
                     e.stopPropagation();
                     onStart(card.id);
@@ -204,7 +211,7 @@ const KanbanCard = memo(function KanbanCard({
                     }
                   }}
                 >
-                  <Play size={11} fill="currentColor" /> 执行
+                  <Play size={11} fill="currentColor" /> {t('board.startAction')}
                 </button>
               )}
             </div>
@@ -227,6 +234,7 @@ export const KanbanBoard = memo(function KanbanBoard({
   onMoveCard,
   onQuickCardCreated,
 }: KanbanBoardProps) {
+  const { t } = useI18n();
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [draggingFromCol, setDraggingFromCol] = useState<CardStatus | null>(null);
   const [dragOverCol, setDragOverCol] = useState<CardStatus | null>(null);
@@ -299,7 +307,7 @@ export const KanbanBoard = memo(function KanbanBoard({
     if (quickSaving || !currentProject) return;
     const title = quickTitle.trim();
     if (!title) {
-      setQuickError('请输入任务标题');
+      setQuickError(t('board.enterTitleError'));
       return;
     }
     const targetProjectId = currentProject.id;
@@ -320,7 +328,7 @@ export const KanbanBoard = memo(function KanbanBoard({
       setQuickAddCol(null);
       await onQuickCardCreated({ title });
     } catch (err) {
-      setQuickError(err instanceof Error ? err.message : '快速建卡失败');
+      setQuickError(err instanceof Error ? err.message : t('board.quickAddFailed'));
     } finally {
       setQuickSaving(false);
     }
@@ -353,7 +361,7 @@ export const KanbanBoard = memo(function KanbanBoard({
             <div className="col-head">
               <div className="col-title">
                 <span className={`status-dot ${col.id}`} />
-                <h2>{col.label}</h2>
+                <h2>{getCardStatusLabel(t, col.id)}</h2>
                 <span className="col-count">{initialLoading ? '…' : colCards.length}</span>
               </div>
             </div>
@@ -372,7 +380,11 @@ export const KanbanBoard = memo(function KanbanBoard({
                   </div>
                 </>
               ) : colCards.length === 0 && quickAddCol !== col.id ? (
-                <p className="col-empty-hint">{hasActiveFilter ? '无匹配任务' : `暂无${col.label}任务`}</p>
+                <p className="col-empty-hint">
+                  {hasActiveFilter
+                    ? t('board.noMatchingTasksShort')
+                    : t('board.emptyColumn', { status: getCardStatusLabel(t, col.id) })}
+                </p>
               ) : null}
 
               {!initialLoading &&
@@ -420,8 +432,8 @@ export const KanbanBoard = memo(function KanbanBoard({
                         setQuickTitle(e.target.value);
                         if (quickError) setQuickError('');
                       }}
-                      placeholder="输入一句话标题，回车建卡…"
-                      aria-label="快速添加任务标题"
+                      placeholder={t('board.quickAddPlaceholder')}
+                      aria-label={t('board.quickAddAria')}
                       aria-invalid={Boolean(quickError)}
                       onKeyDown={preventImeEnterSubmit}
                     />
@@ -432,7 +444,7 @@ export const KanbanBoard = memo(function KanbanBoard({
                     )}
                     <div className="quick-add-actions">
                       <button type="submit" className="btn primary xs" disabled={quickSaving || !quickTitle.trim()}>
-                        {quickSaving ? '创建中…' : '创建任务'}
+                        {quickSaving ? t('common.creating') : t('board.createTask')}
                       </button>
                       <button
                         type="button"
@@ -440,7 +452,7 @@ export const KanbanBoard = memo(function KanbanBoard({
                         disabled={quickSaving}
                         onClick={() => closeQuickAdd(true)}
                       >
-                        取消
+                        {t('common.cancel')}
                       </button>
                     </div>
                   </form>
@@ -456,7 +468,7 @@ export const KanbanBoard = memo(function KanbanBoard({
                       setQuickError('');
                     }}
                   >
-                    <Plus size={14} /> 快速添加
+                    <Plus size={14} /> {t('board.quickAddButton')}
                   </button>
                 ))}
             </div>

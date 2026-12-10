@@ -49,7 +49,7 @@ describe('Static Web & Loopback Origin', () => {
 
     const apiMissing = await app.inject({ method: 'GET', url: '/v1/nonexistent' });
     expect(apiMissing.statusCode).toBe(404);
-    expect(apiMissing.json()).toEqual({ message: '未找到接口' });
+    expect(apiMissing.json()).toEqual({ message: 'API endpoint not found' });
   });
 
   it('allows matching loopback alias origin and rejects cross-origin mutations', async () => {

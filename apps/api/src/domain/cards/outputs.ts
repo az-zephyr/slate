@@ -165,18 +165,18 @@ async function resolveOutputTarget(
   assertAgentProjectAccess(actor, row.project_id);
   const outputs = JSON.parse(row.outputs) as CardOutput[];
   const output = outputs.find(o => o.id === outputId);
-  if (!output) throw new HttpError(404, '产出记录不存在');
+  if (!output) throw new HttpError(404, 'Output record not found');
 
   if (output.attachmentId) {
     const file = await getOutputAttachmentFile(pool, cardId, outputId, output.attachmentId, uploadsRoot);
-    if (!file) throw new HttpError(404, '托管产出文件不存在或已被移除');
+    if (!file) throw new HttpError(404, 'Managed output file not found or removed');
     let info: Awaited<ReturnType<typeof stat>>;
     try {
       info = await stat(file.filePath);
     } catch {
-      throw new HttpError(404, '托管产出文件不存在或已被移除');
+      throw new HttpError(404, 'Managed output file not found or removed');
     }
-    if (!info.isFile()) throw new HttpError(400, '目标路径不是普通文件');
+    if (!info.isFile()) throw new HttpError(400, 'Target path is not a regular file');
     return {
       output,
       managed: true,
@@ -187,7 +187,7 @@ async function resolveOutputTarget(
     };
   }
 
-  if (!output.path?.trim()) throw new HttpError(400, '该产出没有关联本地文件路径');
+  if (!output.path?.trim()) throw new HttpError(400, 'This output has no associated local file path');
 
   const proj = (
     await pool.query<{ root_path: string }>('SELECT root_path FROM projects WHERE id = $1', [row.project_id])
@@ -209,14 +209,15 @@ async function resolveOutputTarget(
   try {
     actualPath = await realpath(rawPath);
   } catch {
-    throw new HttpError(404, `找不到本地文件：${output.path}`);
+    throw new HttpError(404, `Local file not found: ${output.path}`);
   }
 
   const inAllowed = allowedRoots.some(root => isPathInsideRoot(root, actualPath));
-  if (!inAllowed) throw new HttpError(403, '仅允许访问项目工作目录或沙箱目录内的产出文件');
+  if (!inAllowed)
+    throw new HttpError(403, 'Access is restricted to output files inside the project workspace or sandbox directory');
 
   const info = await stat(actualPath);
-  if (!info.isFile()) throw new HttpError(400, '目标路径不是普通文件');
+  if (!info.isFile()) throw new HttpError(400, 'Target path is not a regular file');
 
   const filename = path.basename(output.path);
   const mimeType = normalizeMimeType(undefined, filename);
@@ -252,7 +253,7 @@ export async function previewOutputFile(
 ): Promise<OutputPreview> {
   const target = await resolveOutputTarget(pool, actor, cardId, outputId, sandboxRoot, uploadsRoot);
   if (target.managed && !isTextPreviewable(target.mimeType, target.filename)) {
-    throw new HttpError(400, '该产出为二进制文件，请在访达中查看');
+    throw new HttpError(400, 'This output is a binary file; open it in Finder to view');
   }
   const maxBytes = target.managed ? MAX_TEXT_PREVIEW_BYTES : MAX_PREVIEW_BYTES;
   const { content, truncated } = await readBoundedUtf8File(target.filePath, maxBytes);

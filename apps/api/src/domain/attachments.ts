@@ -61,7 +61,7 @@ export {
   unlinkStoragePaths,
 } from './attachments/storage.js';
 
-const IMAGE_ONLY_ERROR_MESSAGE = '仅支持 PNG / JPG / WebP / GIF 格式图片';
+const IMAGE_ONLY_ERROR_MESSAGE = 'Only PNG / JPG / WebP / GIF images are supported';
 
 export async function uploadAttachment(
   pool: Pool,
@@ -82,7 +82,7 @@ export async function uploadAttachment(
 
   if (input.contentLength !== undefined && input.contentLength > ATTACHMENT_MAX_BYTES) {
     input.stream.resume();
-    throw new HttpError(413, `单个附件不能超过 ${Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024))}MB`);
+    throw new HttpError(413, `Attachment size cannot exceed ${Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024))}MB`);
   }
 
   const filename = sanitizeFilename(input.filename);
@@ -99,7 +99,7 @@ export async function uploadAttachment(
     .rows[0];
   if (!project) {
     input.stream.resume();
-    throw new HttpError(404, '项目不存在');
+    throw new HttpError(404, 'Project not found');
   }
   if (input.cardId) {
     const card = (
@@ -109,11 +109,11 @@ export async function uploadAttachment(
     ).rows[0];
     if (!card) {
       input.stream.resume();
-      throw new HttpError(404, '卡片不存在');
+      throw new HttpError(404, 'Card not found');
     }
     if (card.project_id !== input.projectId) {
       input.stream.resume();
-      throw new HttpError(400, '附件所属项目与卡片不一致');
+      throw new HttpError(400, 'Attachment project does not match the card project');
     }
     const existingCount = (
       await pool.query<{ count: number }>(
@@ -123,7 +123,7 @@ export async function uploadAttachment(
     ).rows[0]!.count;
     if (existingCount >= CARD_MAX_ATTACHMENTS) {
       input.stream.resume();
-      throw new HttpError(400, `单张卡片最多支持 ${CARD_MAX_ATTACHMENTS} 个附件`);
+      throw new HttpError(400, `A card can have at most ${CARD_MAX_ATTACHMENTS} attachments`);
     }
   }
 
@@ -142,8 +142,9 @@ export async function uploadAttachment(
         const card = (
           await client.query<{ project_id: string }>('SELECT project_id FROM cards WHERE id = $1', [input.cardId])
         ).rows[0];
-        if (!card) throw new HttpError(404, '卡片不存在');
-        if (card.project_id !== input.projectId) throw new HttpError(400, '附件所属项目与卡片不一致');
+        if (!card) throw new HttpError(404, 'Card not found');
+        if (card.project_id !== input.projectId)
+          throw new HttpError(400, 'Attachment project does not match the card project');
         const count = (
           await client.query<{ count: number }>(
             'SELECT COUNT(*) AS count FROM card_attachments WHERE card_id = $1 AND event_id IS NULL AND output_id IS NULL',
@@ -151,7 +152,7 @@ export async function uploadAttachment(
           )
         ).rows[0]!.count;
         if (count >= CARD_MAX_ATTACHMENTS) {
-          throw new HttpError(400, `单张卡片最多支持 ${CARD_MAX_ATTACHMENTS} 个附件`);
+          throw new HttpError(400, `A card can have at most ${CARD_MAX_ATTACHMENTS} attachments`);
         }
       }
 
@@ -217,7 +218,7 @@ export async function cloneAttachments(
   const uniqueIds = [...new Set(input.attachmentIds)];
   if (uniqueIds.length === 0) return [];
   if (uniqueIds.length > CARD_MAX_ATTACHMENTS) {
-    throw new HttpError(400, `单次最多支持克隆 ${CARD_MAX_ATTACHMENTS} 个附件`);
+    throw new HttpError(400, `Cannot clone more than ${CARD_MAX_ATTACHMENTS} attachments at once`);
   }
 
   const placeholders = uniqueIds.map((_, i) => `$${i + 1}`).join(', ');
@@ -230,18 +231,18 @@ export async function cloneAttachments(
   const sources: Array<{ row: AttachmentRow; srcPath: string }> = [];
   for (const id of uniqueIds) {
     const row = byId.get(id);
-    if (!row) throw new HttpError(404, `附件不存在或已过期：${id}`);
-    if (row.project_id !== input.projectId) throw new HttpError(400, '附件不属于当前项目');
-    if (row.output_id !== null) throw new HttpError(400, '不支持将产出文件克隆为卡片输入附件');
+    if (!row) throw new HttpError(404, `Attachment not found or expired: ${id}`);
+    if (row.project_id !== input.projectId) throw new HttpError(400, 'Attachment does not belong to this project');
+    if (row.output_id !== null) throw new HttpError(400, 'Output files cannot be cloned as card input attachments');
 
     const srcPath = resolveSafeStoragePath(uploadsRoot, row.storage_path);
     let info: Awaited<ReturnType<typeof stat>>;
     try {
       info = await stat(srcPath);
     } catch {
-      throw new HttpError(404, `附件文件不存在或已被移除：${row.filename}`);
+      throw new HttpError(404, `Attachment file not found or removed: ${row.filename}`);
     }
-    if (!info.isFile()) throw new HttpError(404, `附件文件不可读取：${row.filename}`);
+    if (!info.isFile()) throw new HttpError(404, `Attachment file is not readable: ${row.filename}`);
     sources.push({ row, srcPath });
   }
 
@@ -324,7 +325,7 @@ export async function deleteAttachment(
         [attachmentId],
       )
     ).rows[0];
-    if (!row) throw new HttpError(404, '附件不存在');
+    if (!row) throw new HttpError(404, 'Attachment not found');
     storagePath = row.storage_path;
 
     await client.query('DELETE FROM card_attachments WHERE id = $1', [attachmentId]);

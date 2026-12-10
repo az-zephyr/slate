@@ -1,6 +1,7 @@
 import type { CardDetail } from '@slate/contracts';
 import { CheckSquare, Square, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import {
   buildChecklistOpPatch,
   type ChecklistMutationNotice,
@@ -25,6 +26,7 @@ export function CardChecklistSection({
   pending,
   onPatchCard,
 }: CardChecklistSectionProps) {
+  const { locale, t } = useI18n();
   const [newCheck, setNewCheck] = useState('');
   const [checklistNotice, setChecklistNotice] = useState<ChecklistMutationNotice | null>(null);
   const [addingCheck, setAddingCheck] = useState(false);
@@ -52,7 +54,8 @@ export function CardChecklistSection({
     try {
       const ok = await onPatchCard(buildChecklistOpPatch(version, { op: 'add', id, text, done: false }), {
         refreshOnConflict: true,
-        onError: (message, err) => setChecklistNotice(formatChecklistMutationError(err, message || '添加清单项失败')),
+        onError: (message, err) =>
+          setChecklistNotice(formatChecklistMutationError(err, message || t('card.checklist.addFailed'), locale)),
       });
       if (ok && mountedRef.current) {
         setNewCheck('');
@@ -70,7 +73,8 @@ export function CardChecklistSection({
     setChecklistNotice(null);
     await onPatchCard(buildChecklistOpPatch(version, { op: 'update', id, done: !target.done }), {
       refreshOnConflict: true,
-      onError: (message, err) => setChecklistNotice(formatChecklistMutationError(err, message || '更新清单项状态失败')),
+      onError: (message, err) =>
+        setChecklistNotice(formatChecklistMutationError(err, message || t('card.checklist.updateFailed'), locale)),
     });
   }
 
@@ -79,14 +83,15 @@ export function CardChecklistSection({
     setChecklistNotice(null);
     await onPatchCard(buildChecklistOpPatch(version, { op: 'remove', id }), {
       refreshOnConflict: true,
-      onError: (message, err) => setChecklistNotice(formatChecklistMutationError(err, message || '删除清单项失败')),
+      onError: (message, err) =>
+        setChecklistNotice(formatChecklistMutationError(err, message || t('card.checklist.removeFailed'), locale)),
     });
   }
 
   return (
     <section className="clean-section">
       <div className="section-row">
-        <h3>任务清单</h3>
+        <h3>{t('card.checklist.title')}</h3>
         {checklistTotal > 0 && (
           <div className="check-progress">
             <span className="muted xs">
@@ -104,7 +109,7 @@ export function CardChecklistSection({
           <button
             type="button"
             className="icon-btn xs"
-            aria-label="关闭冲突提示"
+            aria-label={t('card.checklist.closeConflictAria')}
             onClick={() => setChecklistNotice(null)}
           >
             <X size={12} />
@@ -133,8 +138,8 @@ export function CardChecklistSection({
                 <button
                   type="button"
                   className="icon-btn xs danger check-del has-tooltip tooltip-right"
-                  data-tooltip="删除此项"
-                  aria-label="删除此项"
+                  data-tooltip={t('card.checklist.deleteItem')}
+                  aria-label={t('card.checklist.deleteItem')}
                   disabled={pending}
                   onClick={() => void removeCheck(item.id)}
                 >
@@ -164,13 +169,13 @@ export function CardChecklistSection({
                 e.preventDefault();
               }
             }}
-            placeholder="+ 添加任务清单项，回车保存…"
-            aria-label="添加任务清单项"
+            placeholder={t('card.checklist.placeholder')}
+            aria-label={t('card.checklist.inputAria')}
             aria-invalid={Boolean(checklistNotice && !checklistNotice.isConflict)}
             aria-describedby={checklistNotice && !checklistNotice.isConflict ? 'checklist-inline-error' : undefined}
           />
           <button type="submit" className="btn ghost xs inline-add-submit" disabled={pending || !newCheck.trim()}>
-            {addingCheck ? '添加中…' : '添加'}
+            {addingCheck ? t('card.checklist.adding') : t('common.add')}
           </button>
         </div>
         {checklistNotice && !checklistNotice.isConflict && (

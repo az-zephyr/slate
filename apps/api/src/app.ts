@@ -27,7 +27,8 @@ export async function createApp(options: {
   });
 
   app.setErrorHandler((error, request, reply) => {
-    if (error instanceof ZodError) return reply.code(400).send({ message: '请求参数不合法', issues: error.issues });
+    if (error instanceof ZodError)
+      return reply.code(400).send({ message: 'Invalid request parameters', issues: error.issues });
     if (error instanceof HttpError)
       return reply.code(error.statusCode).send({ message: error.message, ...error.details });
     if (
@@ -39,11 +40,11 @@ export async function createApp(options: {
       return reply.code(error.statusCode).send({ message: error.message });
     }
     if (request.routeOptions.url?.includes('/login') || request.routeOptions.url?.includes('/presence')) {
-      app.log.error('Agent 状态或登录请求失败');
+      app.log.error('Agent presence or login request failed');
     } else {
-      app.log.error({ err: error }, '请求失败');
+      app.log.error({ err: error }, 'Request failed');
     }
-    return reply.code(500).send({ message: '服务器内部错误' });
+    return reply.code(500).send({ message: 'Internal server error' });
   });
 
   await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin);
