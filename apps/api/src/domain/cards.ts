@@ -673,8 +673,25 @@ export async function deleteCard(
   let attachmentPaths: string[] = [];
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
+    const runningAgents = (
+      await client.query<{ agent_id: string }>(
+        `SELECT agent_id
+         FROM card_participants
+         WHERE card_id = $1
+           AND (state = 'running' OR (processing_until IS NOT NULL AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+        [cardId],
+      )
+    ).rows;
     attachmentPaths = await collectStoragePathsForCard(client, cardId);
     await client.query('DELETE FROM cards WHERE id = $1', [cardId]);
+    for (const running of runningAgents) {
+      notifyAfterCommit(client, publish, {
+        type: 'command',
+        command: 'stop-agent',
+        agentId: running.agent_id,
+        cardId,
+      });
+    }
     notifyAfterCommit(client, publish, {
       type: 'board_updated',
       projectId: current.project_id,

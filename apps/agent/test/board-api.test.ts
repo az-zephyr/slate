@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import type http from 'node:http';
 import type { AgentLoginRequest } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
-import { type AgentLoginProgressResponse, BoardApi, type StreamFrame } from '../src/api.js';
+import { type AgentLoginProgressResponse, BoardApi, BoardApiError, type StreamFrame } from '../src/api.js';
 import type { Credential } from '../src/local.js';
 
 const baseCred: Credential = {
@@ -110,7 +110,12 @@ describe('BoardApi', () => {
     await expect(api.me()).rejects.toThrow('看板 API 401: 无效凭据 Bearer [redacted] (token=[redacted])');
     await expect(api.me()).rejects.toThrow('看板 API 500: 请求失败');
     await expect(api.me()).rejects.toThrow('看板 API 502: 请求失败');
-    await expect(api.me()).rejects.toThrow('看板 API 400: 请求失败');
+    await expect(api.me()).rejects.toMatchObject({ status: 400, message: '看板 API 400: 请求失败' });
+    const notFoundApi = new BoardApi(
+      baseCred,
+      async () => new Response(JSON.stringify({ message: '卡片不存在' }), { status: 404 }),
+    );
+    await expect(notFoundApi.card('missing')).rejects.toBeInstanceOf(BoardApiError);
 
     const headers = calls[0]?.init?.headers as Record<string, string>;
     expect(headers.authorization).toBe(`Bearer ${baseCred.token}`);

@@ -4,6 +4,8 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import type { BoardNotification } from '../src/domain/notifications.js';
+import { BoardEventStreams } from '../src/http/event-stream.js';
 import { createTestDatabase } from './test-database.js';
 
 describe('Projects & Agents API', () => {
@@ -667,5 +669,80 @@ describe('Projects & Agents API', () => {
     expect(
       (await app.inject({ method: 'GET', url: `/v1/projects/${newProject.id}` })).json().defaultAgentId,
     ).toBeNull();
+  });
+
+  it('publishes stop commands for running card agents and assistant runs when deleting a project', async () => {
+    const published: BoardNotification[] = [];
+    const streams = new BoardEventStreams();
+    const originalPublish = streams.publish;
+    streams.publish = n => {
+      published.push(n);
+      originalPublish(n);
+    };
+    const trackedApp = await createApp({
+      pool: db.pool,
+      sandboxRoot: sandboxDir,
+      uploadsRoot: uploadsDir,
+      streams,
+    });
+    try {
+      const reg = (
+        await trackedApp.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+      ).json();
+      const agentHeaders = { authorization: `Bearer ${reg.token}` };
+      await trackedApp.inject({ method: 'POST', url: '/v1/projects', payload: { name: '保留项目' } });
+      const project = (
+        await trackedApp.inject({
+          method: 'POST',
+          url: '/v1/projects',
+          payload: { name: '待删项目', defaultAgentId: reg.agent.id },
+        })
+      ).json();
+      const card = (
+        await trackedApp.inject({
+          method: 'POST',
+          url: '/v1/cards',
+          payload: { projectId: project.id, title: '运行中卡片', status: 'doing' },
+        })
+      ).json();
+      await trackedApp.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/processing`,
+        headers: agentHeaders,
+        payload: { activityText: '处理中' },
+      });
+      const assistantRun = (
+        await trackedApp.inject({
+          method: 'POST',
+          url: '/v1/assistant/runs',
+          payload: { projectId: project.id, kind: 'assistant_chat', prompt: '盘点进展', agentId: reg.agent.id },
+        })
+      ).json();
+      const claimRes = await trackedApp.inject({
+        method: 'POST',
+        url: '/v1/agents/assistant-runs/claim',
+        headers: agentHeaders,
+        payload: {},
+      });
+      expect(claimRes.statusCode).toBe(200);
+
+      published.length = 0;
+      const delRes = await trackedApp.inject({ method: 'DELETE', url: `/v1/projects/${project.id}` });
+      expect(delRes.statusCode).toBe(200);
+      expect(published).toContainEqual({
+        type: 'command',
+        command: 'stop-agent',
+        agentId: reg.agent.id,
+        cardId: card.id,
+      });
+      expect(published).toContainEqual({
+        type: 'command',
+        command: 'stop-assistant-run',
+        agentId: reg.agent.id,
+        runId: assistantRun.id,
+      });
+    } finally {
+      await trackedApp.close();
+    }
   });
 });

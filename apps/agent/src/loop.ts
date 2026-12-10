@@ -8,7 +8,7 @@ import {
   type ProcessingClearInput,
   type Project,
 } from '@slate/contracts';
-import type { BoardApi } from './api.js';
+import { type BoardApi, BoardApiError } from './api.js';
 import type { CliDriver } from './drivers/index.js';
 import { atomicJson } from './local.js';
 import { buildPrompt, findExistingParticipantWorktree } from './prompt.js';
@@ -40,6 +40,13 @@ export function isTargetedToAgent(event: CardEvent, agentId: string): boolean {
   if (event.actorKind !== 'human') return false;
   const targets = Array.isArray(event.data.targetActorIds) ? (event.data.targetActorIds as string[]) : [];
   return targets.includes(agentId);
+}
+
+function isTerminalCardError(err: unknown): boolean {
+  if (err instanceof BoardApiError) {
+    return err.status === 404 || err.status === 403;
+  }
+  return err instanceof Error && /^看板 API (404|403):/.test(err.message);
 }
 
 interface ActiveCardRun {
@@ -210,9 +217,20 @@ export class AgentLoop {
       const outcome = await this.handle(run, run.controller.signal);
       deferred = outcome === 'deferred';
     } catch (err) {
-      this.log(`处理异常：${err instanceof Error ? err.message : String(err)}`);
-      for (const j of run.jobs) j.phase = 'done';
-      run.jobs.at(-1)!.phase = 'recover';
+      if (isTerminalCardError(err)) {
+        this.log(
+          `卡片 ${run.cardId.slice(0, 8)} 已不存在或无权访问，放弃本轮排队任务：${err instanceof Error ? err.message : String(err)}`,
+        );
+        for (const j of run.jobs) j.phase = 'done';
+        for (const j of this.state.jobs) {
+          if (j.event.cardId === run.cardId) j.phase = 'done';
+        }
+        this.deferredWorkDirs.delete(run.cardId);
+      } else {
+        this.log(`处理异常：${err instanceof Error ? err.message : String(err)}`);
+        for (const j of run.jobs) j.phase = 'done';
+        run.jobs.at(-1)!.phase = 'recover';
+      }
       await this.save().catch(() => {});
     } finally {
       this.active.delete(run.cardId);

@@ -22,6 +22,16 @@ import type { Credential } from './local.js';
 export type StreamFrame = { event: string; data: string };
 export type AgentLoginProgressResponse = Omit<AgentLoginRequest, 'userCode' | 'verificationUri'>;
 
+export class BoardApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'BoardApiError';
+  }
+}
+
 export class BoardApi {
   readonly base: string;
   constructor(
@@ -50,7 +60,7 @@ export class BoardApi {
           ? body.message
           : '请求失败';
       const safeMessage = this.cred.token ? rawMessage.replaceAll(this.cred.token, '[redacted]') : rawMessage;
-      throw new Error(`看板 API ${response.status}: ${safeMessage}`);
+      throw new BoardApiError(response.status, `看板 API ${response.status}: ${safeMessage}`);
     }
     return (await response.json()) as T;
   }

@@ -41,6 +41,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-10 01:38 | 真实故障与数据一致性 | 修复绑定 Git 仓库在 `auto` / `worktree` 模式及 `slate worktree` 下创建的 `.slate-actors/` 与 `.slate-worktrees/` 未写入 `.git/info/exclude` 导致宿主仓库 `git status` 被未跟踪目录污染的问题，并补充工作区与 CLI 单测验证宿主仓库保持干净 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): exclude managed .slate-actors and .slate-worktrees via git info/exclude` |
 | 2026-12-10 09:40 | 定向减法体检与文档同步 | 将 1117 行的 `scripts/slate-cli.mjs` 按职责扁平拆分为帮助/错误格式化（`slate-cli-help.mjs`）、精简投影（`slate-cli-compact.mjs`）与命令分发主入口并同步 `scripts/build-cli.mjs` 打包清单；将 1146 行的 `scripts/slate-cli.test.mjs` 按业务域拆分为核心命令、文件/Worktree、精简投影 3 个测试文件与共享夹具 | `pnpm check` / `pnpm build` 全通过 | `refactor(cli): split slate-cli help, compact projections, and domain tests` |
+| 2026-12-10 17:41 | 真实故障与数据一致性 | 修复删除运行中卡片或项目时未通知本地 Agent 中止执行，且 `AgentLoop` 遇到 404/403 终态错误会误标 `recover` 并触发 `onIdle -> tick` 死循环的问题；为 `BoardApi` 补齐带状态码的 `BoardApiError`，并在 API 与 Agent 单测中覆盖删除停机和 404 丢弃行为 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): stop active runs on delete and drop 404/403 loop jobs` |
 
 ---
 

@@ -19,6 +19,7 @@ export async function createApp(options: {
   revealFile?: (filePath: string) => Promise<void>;
   pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
   redetectAgents?: () => Promise<AgentRedetectResult>;
+  streams?: BoardEventStreams;
   logger?: boolean;
 }) {
   const app = Fastify({
@@ -47,7 +48,7 @@ export async function createApp(options: {
   });
 
   await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin);
-  const streams = new BoardEventStreams();
+  const streams = options.streams ?? new BoardEventStreams();
   const redetector = options.redetectAgents
     ? null
     : createAgentRedetector({

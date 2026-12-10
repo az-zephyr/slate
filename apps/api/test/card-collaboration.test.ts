@@ -4,6 +4,8 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { deleteCard } from '../src/domain/cards.js';
+import type { BoardNotification } from '../src/domain/notifications.js';
 import { createTestDatabase } from './test-database.js';
 
 describe('Card Lifecycle, Routing & Output Preview API', () => {
@@ -585,5 +587,44 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       else process.env.HOME = previousHome;
       rmSync(fakeHome, { recursive: true, force: true });
     }
+  });
+
+  it('publishes stop-agent commands when deleting a card with running agents', async () => {
+    const project = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '删除停机测试项目' } })
+    ).json();
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '运行中待删卡', status: 'doing' },
+      })
+    ).json();
+
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: { activityText: '正在执行代码修改' },
+    });
+
+    const published: BoardNotification[] = [];
+    await deleteCard(db.pool, card.id, n => published.push(n), uploadsDir);
+
+    expect(published).toContainEqual({
+      type: 'command',
+      command: 'stop-agent',
+      agentId: reg.agent.id,
+      cardId: card.id,
+    });
+    expect(published).toContainEqual({
+      type: 'board_updated',
+      projectId: project.id,
+      cardId: card.id,
+      reason: 'deleted',
+    });
   });
 });
