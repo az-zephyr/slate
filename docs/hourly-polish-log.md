@@ -49,4 +49,6 @@
 
 > 风险较高、涉及破坏性变更、存在分支合并冲突或需要产品决策的问题记在这里，不在无人值守时擅自修改。
 
-- （暂无）
+- [2026-12-11 01:35] 同步 `main` 发生合并冲突，已执行 `git merge --abort` 并安全跳过本轮，待人工解决合并冲突后再继续自动优化：
+  - `main` 领先提交（2 个）：`2d31c60`（`docs: polish README and README.en with comparison table and workflow overview`）、`3346512`（`feat: add web i18n support and standardize API/contracts error messages in English`）
+  - 冲突文件：`apps/api/src/http/routes.ts`、`packages/contracts/src/index.ts`
