@@ -2,6 +2,7 @@ import type { AgentInfo, CardStatus, CardSummary, Project, ProjectAssistantRun }
 import { useMemo } from 'react';
 import { getCardStatusLabel, useI18n } from './i18n';
 import { BOARD_COLUMNS } from './KanbanBoard';
+import { PreferencesPopover } from './PreferencesPopover';
 import { StatusBarProjectControls } from './StatusBarProjectControls';
 
 export interface BoardStatusBarProps {
@@ -109,6 +110,8 @@ export function BoardStatusBar({
               ? t('statusBar.archivedTotal', { count: cards.length })
               : t('statusBar.total', { count: cards.length })}
         </span>
+        <span className="status-bar-sep" aria-hidden="true" />
+        <PreferencesPopover />
       </div>
     </footer>
   );

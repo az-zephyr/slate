@@ -38,6 +38,21 @@ export const zhCN = {
   'locale.switchToZh': '切换到中文',
   'locale.buttonLabel': 'EN',
 
+  'theme.switchToDark': '切换暗夜黑板模式',
+  'theme.switchToLight': '切换暖纸文具模式',
+  'theme.neatModeOn': '恢复便利贴自然微倾',
+  'theme.neatModeOff': '切换整齐排列',
+
+  'prefs.buttonLabel': '外观与偏好',
+  'prefs.title': '外观与偏好',
+  'prefs.themeLabel': '主题风格',
+  'prefs.themeLight': '暖纸浅色',
+  'prefs.themeDark': '暗夜黑板',
+  'prefs.layoutLabel': '便利贴排版',
+  'prefs.layoutTilt': '自然微倾',
+  'prefs.layoutNeat': '整齐排列',
+  'prefs.languageLabel': '界面语言',
+
   'status.todo': '待办',
   'status.doing': '进行中',
   'status.review': '待验收',
@@ -190,7 +205,7 @@ export const zhCN = {
   'attachment.labelWithCount': '附件 ({count}/{max})',
   'attachment.labelOptional': '附件（可选）',
   'attachment.addButton': '添加附件',
-  'attachment.dropzoneHint': '拖拽或粘贴文件（≤ 20MB）',
+  'attachment.dropzoneHint': '点击添加或拖拽文件（≤ 20MB）',
   'attachment.removeAria': '移除附件 {filename}',
   'attachment.uploading': '添加中…',
 

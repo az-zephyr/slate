@@ -7,11 +7,12 @@ import type {
   Project,
   ProjectAssistantRun,
 } from '@slate/contracts';
-import { SquareTerminal, X } from 'lucide-react';
+import { Loader2, Minimize2, SquareTerminal, X } from 'lucide-react';
 import { type ClipboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { AttachmentPickerHandle } from './AttachmentPicker';
 import { api } from './api';
 import { extractClipboardFiles } from './attachments-utils';
+import { DriverGlyph } from './BrandMarks';
 import { CREATE_CARD_MODE_STORAGE_KEY, type CreateCardMode, resolveCreateCardInitialMode } from './board-state';
 import { filterEligibleAgentsForProject } from './card-drawer/utils';
 import { AiDraftInputStage } from './create-card/AiDraftInputStage';
@@ -323,31 +324,63 @@ export function CreateCardModal({
         )}
 
         {mode === 'ai' && isRunning && (
-          <div className="ai-running-box">
-            <div className="ai-running-line">
-              <span className="pulse-dot" />
-              <strong>
-                {streamState?.stage === 'structuring'
-                  ? t('createCard.structuringTitle', { agentName: draftRun.agentName })
-                  : t('createCard.draftingTitle', { agentName: draftRun.agentName })}
-              </strong>
+          <div className="ai-stage ai-running-stage">
+            <div className="ai-running-hero" role="status" aria-live="polite">
+              <div className="ai-running-progress-bar" aria-hidden="true" />
+              <div className="ai-running-header">
+                <div className="ai-running-avatar" aria-hidden="true">
+                  <DriverGlyph variant={draftRun.driver} size={18} />
+                  <span className="pulse-dot ai-running-avatar-dot" />
+                </div>
+                <div className="ai-running-meta">
+                  <strong className="ai-running-title">
+                    {streamState?.stage === 'structuring'
+                      ? t('createCard.structuringTitle', { agentName: draftRun.agentName })
+                      : t('createCard.draftingTitle', { agentName: draftRun.agentName })}
+                  </strong>
+                  <span className="ai-running-activity">
+                    <Loader2 size={12} className="spin" aria-hidden="true" />
+                    <span>
+                      {streamState?.activityText || draftRun.activityText || t('createCard.draftingHintFallback')}
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              {draftRun.prompt.trim() && (
+                <p className="ai-running-prompt" title={draftRun.prompt}>
+                  {draftRun.prompt}
+                </p>
+              )}
             </div>
+
             {streamState?.text ? (
               <p className="ai-stream-preview">
                 {streamState.text}
                 {streamState.stage === 'streaming' && <span className="stream-cursor" aria-hidden="true" />}
               </p>
             ) : (
-              <p className="ai-hint">
-                {streamState?.activityText || draftRun.activityText || t('createCard.draftingHintFallback')}
-              </p>
+              <div className="ai-draft-skeleton" aria-hidden="true">
+                <div className="ai-draft-skeleton-head">
+                  <span className="skeleton-line w-60" />
+                  <span className="skeleton-pill" />
+                </div>
+                <span className="skeleton-line w-100" />
+                <span className="skeleton-line w-75" />
+                <div className="ai-draft-skeleton-foot">
+                  <span className="skeleton-pill" />
+                  <span className="skeleton-pill" />
+                </div>
+              </div>
             )}
-            <div className="modal-actions">
-              <button type="button" className="btn ghost" onClick={() => void cancelAiRun()}>
+
+            <div className="modal-actions ai-running-actions">
+              <button type="button" className="btn ghost ai-running-cancel" onClick={() => void cancelAiRun()}>
                 {t('createCard.cancelTask')}
               </button>
               <button type="button" className="btn" onClick={onMinimize}>
-                {t('createCard.minimizeToStatusBar')}
+                <Minimize2 size={13} aria-hidden="true" />
+                <span>{t('createCard.minimizeToStatusBar')}</span>
               </button>
             </div>
           </div>

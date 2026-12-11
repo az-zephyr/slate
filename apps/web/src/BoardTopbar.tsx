@@ -1,5 +1,5 @@
 import type { AgentInfo, Project } from '@slate/contracts';
-import { Globe, Plus, Search, SquareTerminal, X } from 'lucide-react';
+import { Plus, Search, SquareTerminal, X } from 'lucide-react';
 import { FilterPopover } from './FilterPopover';
 import { useI18n } from './i18n';
 import { ProjectMenu } from './ProjectMenu';
@@ -47,7 +47,7 @@ export function BoardTopbar({
   onToggleAssistant,
   onCreateCard,
 }: BoardTopbarProps) {
-  const { locale, toggleLocale, t } = useI18n();
+  const { t } = useI18n();
   const onlineAgents = agents.filter(a => a.online);
   const authIssueAgents = agents.filter(a => a.online && ['expired', 'logged_out', 'error'].includes(a.loginState));
   const runningAgents = agents.filter(a => a.activeCards.length > 0);
@@ -119,16 +119,6 @@ export function BoardTopbar({
         <span className="topbar-divider" aria-hidden="true" />
 
         <div className="topbar-actions">
-          <button
-            type="button"
-            className="assistant-trigger has-tooltip"
-            data-tooltip={locale === 'zh-CN' ? t('locale.switchToEn') : t('locale.switchToZh')}
-            aria-label={locale === 'zh-CN' ? t('locale.switchToEn') : t('locale.switchToZh')}
-            onClick={toggleLocale}
-          >
-            <Globe size={13} />
-            <span className="assistant-trigger-label">{t('locale.buttonLabel')}</span>
-          </button>
           <button
             type="button"
             className={`agent-pill has-tooltip ${authIssueAgents.length ? 'danger' : runningAgents.length ? 'accent' : onlineAgents.length ? 'success' : 'neutral'}`}

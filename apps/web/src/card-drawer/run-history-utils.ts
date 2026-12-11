@@ -129,15 +129,28 @@ export function formatAgentRunsToggleLabel(options: {
   runs: readonly CardAgentRun[];
   processing: boolean;
   locale?: 'zh-CN' | 'en';
+  nowMs?: number;
 }): string | null {
-  const { runs, processing, locale = 'zh-CN' } = options;
+  const { runs, processing, locale = 'zh-CN', nowMs } = options;
   const isEn = locale === 'en';
   if (runs.length > 1) {
+    const runningRun = runs.find(r => r.status === 'running');
+    if (runningRun) {
+      const elapsed = formatRunDuration(runningRun.startedAt, null, nowMs);
+      if (elapsed) {
+        return isEn ? `${runs.length} rounds · ${elapsed}` : `${runs.length} 轮 · ${elapsed}`;
+      }
+    }
     return isEn ? `${runs.length} rounds` : `${runs.length} 轮`;
   }
   if (runs.length === 1) {
     const single = runs[0]!;
-    if (single.stepCount > 0) return isEn ? `${single.stepCount} steps` : `${single.stepCount} 步`;
+    const duration = formatRunDuration(
+      single.startedAt,
+      single.finishedAt,
+      single.status === 'running' ? nowMs : undefined,
+    );
+    if (duration) return duration;
     if (single.status === 'running') return isEn ? 'Running' : '执行中';
     return isEn ? '1 round' : '1 轮';
   }
@@ -201,13 +214,24 @@ export function mergeCardRunStreamEvent(runs: CardAgentRun[], event: CardRunStep
   return [created, ...runs].slice(0, MAX_DISPLAYED_RUNS);
 }
 
-export function formatRunDuration(startedAt: string, finishedAt: string | null): string | null {
-  if (!finishedAt) return null;
+export function formatRunDuration(startedAt: string, finishedAt: string | null, nowMs?: number): string | null {
   const startMs = Date.parse(startedAt);
-  const endMs = Date.parse(finishedAt);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return null;
-  const totalSec = Math.round((endMs - startMs) / 1000);
-  if (totalSec < 1) return '<1s';
+  if (!Number.isFinite(startMs)) return null;
+  if (finishedAt !== null) {
+    const endMs = Date.parse(finishedAt);
+    if (!Number.isFinite(endMs) || endMs < startMs) return null;
+    const totalSec = Math.round((endMs - startMs) / 1000);
+    if (totalSec < 1) return '<1s';
+    if (totalSec < 60) return `${totalSec}s`;
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    if (mins < 60) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
+  }
+  if (nowMs === undefined || !Number.isFinite(nowMs)) return null;
+  const totalSec = Math.max(0, Math.floor((nowMs - startMs) / 1000));
   if (totalSec < 60) return `${totalSec}s`;
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;

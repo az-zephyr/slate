@@ -123,14 +123,16 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
             ? t('attachment.labelWithCount', { count: totalCount, max: maxCount })
             : t('attachment.labelOptional')}
         </span>
-        <button
-          type="button"
-          className="btn ghost xs"
-          disabled={disabled || !projectId || atLimit}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <Paperclip size={12} /> {t('attachment.addButton')}
-        </button>
+        {totalCount > 0 && (
+          <button
+            type="button"
+            className="btn ghost xs"
+            disabled={disabled || !projectId || atLimit}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Paperclip size={12} /> {t('attachment.addButton')}
+          </button>
+        )}
       </div>
 
       <input

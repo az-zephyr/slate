@@ -215,6 +215,11 @@ export function CardCommentsSection({
                     {shouldShowDriverBadge(ev.actorName, driver) && (
                       <span className="driver-badge xs">{driverLabels[driver]}</span>
                     )}
+                    {extraMentions.map(n => (
+                      <span key={n} className="mention-chip">
+                        @{n}
+                      </span>
+                    ))}
                     <time className="comment-time">{formatEventTime(ev.createdAt, locale)}</time>
                   </div>
                   <div className="issue-comment-head-right">
@@ -257,15 +262,6 @@ export function CardCommentsSection({
                   </div>
                 </header>
                 <div className="issue-comment-body">
-                  {extraMentions.length > 0 && (
-                    <div className="mention-chips">
-                      {extraMentions.map(n => (
-                        <span key={n} className="mention-chip">
-                          @{n}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                   {text && (
                     <MarkdownContent content={text} compact mentionNames={mentionNames} className="comment-md" />
                   )}

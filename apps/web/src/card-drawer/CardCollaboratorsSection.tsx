@@ -49,15 +49,29 @@ function renderStepIcon(kind: CardRunStepKind) {
   }
 }
 
+function renderStepTitle(title: string) {
+  const toolPrefix = title.startsWith('调用工具：') ? '调用工具' : title.startsWith('Tool: ') ? 'Tool' : null;
+  if (!toolPrefix) return title;
+  const toolName = title.slice(toolPrefix.length + (toolPrefix === 'Tool' ? 2 : 1)).trim();
+  if (!toolName) return title;
+  return (
+    <>
+      <span className="run-step-title-prefix">{toolPrefix}</span>
+      <code className="run-step-code">{toolName}</code>
+    </>
+  );
+}
+
 function RunStepList({ run }: { run: CardAgentRun }) {
   const { locale, t } = useI18n();
   const listRef = useRef<HTMLOListElement | null>(null);
   const didInitialScrollRef = useRef(false);
   const stepCount = run.stepCount;
   const loadedStepsLength = run.steps.length;
+  const isRunning = run.status === 'running';
 
   useEffect(() => {
-    if (run.status !== 'running' || (stepCount === 0 && loadedStepsLength === 0)) return;
+    if (!isRunning || (stepCount === 0 && loadedStepsLength === 0)) return;
     const el = listRef.current;
     if (!el) return;
     if (!didInitialScrollRef.current) {
@@ -69,37 +83,38 @@ function RunStepList({ run }: { run: CardAgentRun }) {
     if (nearBottom) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [run.status, stepCount, loadedStepsLength]);
+  }, [isRunning, stepCount, loadedStepsLength]);
 
   if (run.steps.length === 0) {
-    return (
-      <div className="run-step-empty">
-        {run.status === 'running' ? t('card.runs.initializing') : t('card.runs.noSteps')}
-      </div>
-    );
+    return <div className="run-step-empty">{isRunning ? t('card.runs.initializing') : t('card.runs.noSteps')}</div>;
   }
 
   return (
     <ol ref={listRef} className="run-step-list">
-      {run.steps.map(step => (
-        <li key={step.seq} className={`run-step-item kind-${step.kind}`}>
-          <span className={`run-step-icon kind-${step.kind}`}>{renderStepIcon(step.kind)}</span>
-          <div className="run-step-main">
-            <div className="run-step-row">
-              <span className="run-step-title">{step.title}</span>
-              <span className="run-step-time">{formatStepClock(step.at, locale)}</span>
-            </div>
-            {step.detail && (
-              <div
-                className={`run-step-detail${step.kind === 'command' || step.kind === 'slate' || step.kind === 'tool' ? ' is-mono' : ''}`}
-                title={step.detail}
-              >
-                {step.detail}
+      {run.steps.map((step, index) => {
+        const isLatestActive = isRunning && index === run.steps.length - 1;
+        return (
+          <li key={step.seq} className={`run-step-item kind-${step.kind}${isLatestActive ? ' is-latest' : ''}`}>
+            <span className={`run-step-icon kind-${step.kind}${isLatestActive ? ' is-latest' : ''}`}>
+              {renderStepIcon(step.kind)}
+            </span>
+            <div className="run-step-main">
+              <div className="run-step-row">
+                <span className="run-step-title">{renderStepTitle(step.title)}</span>
+                <span className="run-step-time">{formatStepClock(step.at, locale)}</span>
               </div>
-            )}
-          </div>
-        </li>
-      ))}
+              {step.detail && (
+                <div
+                  className={`run-step-detail${step.kind === 'command' || step.kind === 'slate' || step.kind === 'tool' ? ' is-mono' : ''}`}
+                  title={step.detail}
+                >
+                  {step.detail}
+                </div>
+              )}
+            </div>
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -109,12 +124,13 @@ interface RunRoundCardProps {
   isOpen: boolean;
   showAgentIdentity: boolean;
   parentBranch: string | null;
+  nowMs: number;
   onToggle: (runId: string) => void;
 }
 
-function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, onToggle }: RunRoundCardProps) {
+function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, nowMs, onToggle }: RunRoundCardProps) {
   const { locale, t } = useI18n();
-  const duration = formatRunDuration(run.startedAt, run.finishedAt);
+  const duration = formatRunDuration(run.startedAt, run.finishedAt, run.status === 'running' ? nowMs : undefined);
   const statusClass = getRunStatusTone(run.status);
   const showBranchChip = Boolean(run.branch && (showAgentIdentity || run.branch !== parentBranch));
 
@@ -140,7 +156,6 @@ function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, onToggle }
           )}
         </span>
         <span className="run-card-head-right">
-          <span className="run-meta-item">{t('card.runs.stepsCount', { count: run.stepCount })}</span>
           {duration && <span className="run-meta-item">{duration}</span>}
           <span className="run-meta-item">{formatEventTime(run.startedAt, locale)}</span>
         </span>
@@ -197,9 +212,19 @@ export function CardCollaboratorsSection({
   const [expandedAgentIds, setExpandedAgentIds] = useState<Record<string, boolean>>({});
   const [orphanExpanded, setOrphanExpanded] = useState(false);
   const [openRunIds, setOpenRunIds] = useState<Record<string, boolean>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const autoOpenedByGroupRef = useRef<Record<string, string>>({});
   const activeAbortRef = useRef<AbortController | null>(null);
+
+  const hasRunningRun = useMemo(() => runs.some(r => r.status === 'running'), [runs]);
+
+  useEffect(() => {
+    if (!hasRunningRun) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [hasRunningRun]);
 
   const loadRuns = useCallback(
     async (isRetry = false) => {
@@ -316,7 +341,12 @@ export function CardCollaboratorsSection({
             const status = getCollaboratorStatusInfo(p, locale);
             const branch = p.branch ?? primaryRun?.branch ?? null;
             const workDir = p.workDir ?? primaryRun?.workDir ?? null;
-            const toggleLabel = formatAgentRunsToggleLabel({ runs: agentRuns, processing: p.processing, locale });
+            const toggleLabel = formatAgentRunsToggleLabel({
+              runs: agentRuns,
+              processing: p.processing,
+              locale,
+              nowMs,
+            });
             const isExpanded = Boolean(expandedAgentIds[p.agentId]);
             const singleRun = agentRuns.length === 1 ? agentRuns[0]! : null;
 
@@ -374,7 +404,7 @@ export function CardCollaboratorsSection({
                 </div>
 
                 {isExpanded && toggleLabel && (
-                  <div className="participant-runs-panel">
+                  <div className={`participant-runs-panel${singleRun ? ' is-single' : ''}`}>
                     {loading && agentRuns.length === 0 ? (
                       <div className="run-history-state">{t('card.runs.loading')}</div>
                     ) : error && agentRuns.length === 0 ? (
@@ -391,39 +421,42 @@ export function CardCollaboratorsSection({
                     ) : singleRun ? (
                       (() => {
                         const singleTone = getRunStatusTone(singleRun.status);
-                        const singleDuration = formatRunDuration(singleRun.startedAt, singleRun.finishedAt);
                         const showRunBranch = Boolean(singleRun.branch && singleRun.branch !== p.branch);
+                        const showStatusPill = !(singleRun.status === 'running' && p.processing);
+                        const hasSingleMeta =
+                          showStatusPill || showRunBranch || Boolean(singleRun.summary) || singleRun.truncated;
                         return (
                           <>
-                            <div className="run-single-meta">
-                              <span className={`run-status-pill ${singleTone}`}>
-                                {singleRun.status === 'running' && <span className="pulse-dot" />}
-                                {t(`card.runs.status.${singleRun.status as CardRunStatus}`)}
-                              </span>
-                              {showRunBranch && singleRun.branch && (
-                                <span className="branch-chip" title={singleRun.workDir ?? singleRun.branch}>
-                                  <GitBranch size={11} aria-hidden="true" /> {singleRun.branch}
+                            {hasSingleMeta && (
+                              <div className="run-single-meta">
+                                <span className="run-single-meta-left">
+                                  {showStatusPill && (
+                                    <span className={`run-status-pill ${singleTone}`}>
+                                      {singleRun.status === 'running' && <span className="pulse-dot" />}
+                                      {t(`card.runs.status.${singleRun.status as CardRunStatus}`)}
+                                    </span>
+                                  )}
+                                  {showRunBranch && singleRun.branch && (
+                                    <span className="branch-chip" title={singleRun.workDir ?? singleRun.branch}>
+                                      <GitBranch size={11} aria-hidden="true" /> {singleRun.branch}
+                                    </span>
+                                  )}
+                                  {singleRun.summary && (
+                                    <span className={`run-summary-note ${singleTone}`} title={singleRun.summary}>
+                                      {singleRun.summary}
+                                    </span>
+                                  )}
+                                  {singleRun.truncated && (
+                                    <span className="run-truncated-note">
+                                      {t('card.runs.truncatedShort', {
+                                        kept: singleRun.steps.length,
+                                        total: singleRun.stepCount,
+                                      })}
+                                    </span>
+                                  )}
                                 </span>
-                              )}
-                              {singleRun.summary && (
-                                <span className={`run-summary-note ${singleTone}`} title={singleRun.summary}>
-                                  {singleRun.summary}
-                                </span>
-                              )}
-                              {singleRun.truncated && (
-                                <span className="run-truncated-note">
-                                  {t('card.runs.truncatedShort', {
-                                    kept: singleRun.steps.length,
-                                    total: singleRun.stepCount,
-                                  })}
-                                </span>
-                              )}
-                              <span className="run-single-meta-right">
-                                <span>{t('card.runs.stepsCount', { count: singleRun.stepCount })}</span>
-                                {singleDuration && <span>{singleDuration}</span>}
-                                <span>{formatEventTime(singleRun.startedAt, locale)}</span>
-                              </span>
-                            </div>
+                              </div>
+                            )}
                             <RunStepList run={singleRun} />
                           </>
                         );
@@ -437,6 +470,7 @@ export function CardCollaboratorsSection({
                             isOpen={Boolean(openRunIds[run.id])}
                             showAgentIdentity={false}
                             parentBranch={p.branch}
+                            nowMs={nowMs}
                             onToggle={toggleRun}
                           />
                         ))}
@@ -484,6 +518,7 @@ export function CardCollaboratorsSection({
                         isOpen={Boolean(openRunIds[run.id])}
                         showAgentIdentity
                         parentBranch={null}
+                        nowMs={nowMs}
                         onToggle={toggleRun}
                       />
                     ))}

@@ -40,6 +40,21 @@ export const en: Record<MessageKey, string> = {
   'locale.switchToZh': '切换到中文',
   'locale.buttonLabel': '中文',
 
+  'theme.switchToDark': 'Switch to dark chalkboard mode',
+  'theme.switchToLight': 'Switch to warm stationery mode',
+  'theme.neatModeOn': 'Restore natural sticky tilt',
+  'theme.neatModeOff': 'Align notes neatly',
+
+  'prefs.buttonLabel': 'Appearance & Preferences',
+  'prefs.title': 'Preferences',
+  'prefs.themeLabel': 'Theme',
+  'prefs.themeLight': 'Warm Paper',
+  'prefs.themeDark': 'Chalkboard',
+  'prefs.layoutLabel': 'Sticky Notes',
+  'prefs.layoutTilt': 'Tilted',
+  'prefs.layoutNeat': 'Aligned',
+  'prefs.languageLabel': 'Language',
+
   'status.todo': 'To Do',
   'status.doing': 'In Progress',
   'status.review': 'In Review',
@@ -193,7 +208,7 @@ export const en: Record<MessageKey, string> = {
   'attachment.labelWithCount': 'Attachments ({count}/{max})',
   'attachment.labelOptional': 'Attachments (optional)',
   'attachment.addButton': 'Add attachment',
-  'attachment.dropzoneHint': 'Drop or paste files (≤ 20MB)',
+  'attachment.dropzoneHint': 'Click to add or drop files (≤ 20MB)',
   'attachment.removeAria': 'Remove attachment {filename}',
   'attachment.uploading': 'Uploading…',
 

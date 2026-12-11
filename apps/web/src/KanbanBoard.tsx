@@ -15,6 +15,7 @@ import { api } from './api';
 import { DriverGlyph } from './BrandMarks';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { getCardStatusLabel, getPriorityLabel, useI18n } from './i18n';
+import { getCardTiltVariant } from './theme';
 
 export const BOARD_COLUMNS: { id: CardStatus; dotColor: string }[] = [
   { id: 'todo', dotColor: '#2563eb' },
@@ -91,6 +92,8 @@ const KanbanCard = memo(function KanbanCard({
     showCardDefaultPill ||
     canStart;
 
+  const tiltVariant = getCardTiltVariant(card.id);
+
   return (
     <div
       role="button"
@@ -98,7 +101,7 @@ const KanbanCard = memo(function KanbanCard({
       draggable
       onDragStart={e => onDragStart(e, card.id, card.status)}
       onDragEnd={onDragEnd}
-      className={`kanban-card ${card.color ? `has-color color-${card.color}` : ''} ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
+      className={`kanban-card tilt-${tiltVariant} ${card.color ? `has-color color-${card.color}` : ''} ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
       onClick={() => onOpen(card.id)}
       onKeyDown={e => {
         if (e.key === 'Enter' || e.key === ' ') {

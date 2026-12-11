@@ -97,8 +97,9 @@ test('mergeCardRunStreamEvent prepends new runs, deduplicates steps by seq, caps
   assert.equal(runs[0]?.steps.length, 2);
 });
 
-test('formatRunDuration formats sub-second, seconds, minutes, and hours cleanly', () => {
+test('formatRunDuration formats sub-second, seconds, minutes, hours, and live elapsed time cleanly', () => {
   assert.equal(formatRunDuration('2026-12-05T12:00:00.000Z', null), null);
+  assert.equal(formatRunDuration('2026-12-05T12:00:00.000Z', null, Date.parse('2026-12-05T12:01:25.000Z')), '1m 25s');
   assert.equal(formatRunDuration('2026-12-05T12:00:00.000Z', '2026-12-05T12:00:00.200Z'), '<1s');
   assert.equal(formatRunDuration('2026-12-05T12:00:00.000Z', '2026-12-05T12:00:42.000Z'), '42s');
   assert.equal(formatRunDuration('2026-12-05T12:00:00.000Z', '2026-12-05T12:02:15.000Z'), '2m 15s');
@@ -167,7 +168,7 @@ test('getCollaboratorStatusInfo formats running, failed, no_write, stopped, and 
   assert.equal(idle.activityLabel, '空闲');
 });
 
-test('formatAgentRunsToggleLabel and getRunStatusTone summarize round/step toggles concisely', () => {
+test('formatAgentRunsToggleLabel and getRunStatusTone summarize round/duration toggles concisely', () => {
   assert.equal(formatAgentRunsToggleLabel({ runs: [], processing: false }), null);
   assert.equal(formatAgentRunsToggleLabel({ runs: [], processing: true }), '准备中');
   assert.equal(
@@ -178,12 +179,23 @@ test('formatAgentRunsToggleLabel and getRunStatusTone summarize round/step toggl
     '执行中',
   );
   assert.equal(
-    formatAgentRunsToggleLabel({ runs: [makeRun({ status: 'completed', stepCount: 0 })], processing: false }),
+    formatAgentRunsToggleLabel({
+      runs: [makeRun({ status: 'running', stepCount: 3, finishedAt: null })],
+      processing: true,
+      nowMs: Date.parse('2026-12-05T12:00:49.000Z'),
+    }),
+    '49s',
+  );
+  assert.equal(
+    formatAgentRunsToggleLabel({
+      runs: [makeRun({ status: 'completed', stepCount: 0, finishedAt: null })],
+      processing: false,
+    }),
     '1 轮',
   );
   assert.equal(
     formatAgentRunsToggleLabel({ runs: [makeRun({ status: 'completed', stepCount: 3 })], processing: false }),
-    '3 步',
+    '30s',
   );
   assert.equal(
     formatAgentRunsToggleLabel({
@@ -191,6 +203,17 @@ test('formatAgentRunsToggleLabel and getRunStatusTone summarize round/step toggl
       processing: false,
     }),
     '2 轮',
+  );
+  assert.equal(
+    formatAgentRunsToggleLabel({
+      runs: [
+        makeRun({ id: 'r1', status: 'completed', stepCount: 3 }),
+        makeRun({ id: 'r2', status: 'running', stepCount: 5, finishedAt: null }),
+      ],
+      processing: true,
+      nowMs: Date.parse('2026-12-05T12:01:12.000Z'),
+    }),
+    '2 轮 · 1m 12s',
   );
 
   assert.equal(getRunStatusTone('running'), 'is-running');
