@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A local multi-agent task board for solo workflows. Slate connects the **Codex, Claude Code, and Antigravity** CLIs already installed on your machine onto a single board—agents maintain the task docs, checklists, and status while you set direction, resolve decisions, and sign off.
+A local multi-agent task board for solo workflows. Slate replaces constant chat-window monitoring with persistent task cards, connecting the **Codex, Claude Code, and Antigravity** CLIs already installed on your machine onto a single board—agents maintain docs, checklists, and progress while saving your attention for setting direction, resolving decisions, and final sign-off.
 
 ![Slate Board Overview](docs/assets/board-overview.png)
 
@@ -17,10 +17,11 @@ When running multiple tasks in parallel—or combining Codex, Claude Code, and A
 - Plans, decisions, and deliverables stay scattered across chat logs and are hard to revisit later;
 - Parallel agents working on the same repository can easily interfere with each other's branches and working tree.
 
-Slate moves the center of work from ephemeral threads back to persistent task cards—neither a chatbox wrapper nor a traditional ticket board maintained by hand:
+Slate moves the center of work from chronological chat threads back to current-state task cards—neither a chatbox wrapper nor a traditional ticket board maintained by hand:
 
 | Dimension | Terminal / Chat Sessions | Traditional Boards | **Slate** |
 | :--- | :--- | :--- | :--- |
+| **Attention Cost** | Switching tabs and scrolling logs to reconstruct state | Clear layout, but manual upkeep drains focus | **Steps stay folded; current state is front and center—step in only to decide or accept** |
 | **Progress Tracking** | Spread across windows, tracked mentally | Clear layout, but updated manually | **Agents update docs, checklists, and status as they work** |
 | **Multi-Agent Work** | Isolated sessions, fragmented context | No native local CLI orchestration | **Codex / Claude Code / Antigravity in parallel, with `@mentions` per card** |
 | **Decisions** | Buried in scrollback, easy to miss | No live agent loop | **Pending choices surfaced at card top & status bar; one click resumes the run** |
@@ -31,8 +32,8 @@ Slate moves the center of work from ephemeral threads back to persistent task ca
 
 ## Core Capabilities
 
-### 1. Agents Maintain the Cards; You Focus on Decisions and Sign-Off
-The main friction of traditional boards is keeping tickets up to date. In Slate, agents have full editing permissions on cards: they update Markdown/Mermaid task docs, check off checklists, split sub-cards, attach reports, files, or Git branches, and move cards through `Todo → Doing → Review`, with every change recorded in read-only history. **`Done`** is always reserved for your final sign-off.
+### 1. Cards Over Chat, Built to Protect Your Attention
+Chat threads record chronological transcripts, which forces you to re-read scrollback every time you switch back to a parallel task—while traditional boards shift the burden onto manual ticket upkeep. In Slate, raw execution steps stay folded away and agents maintain each card as a **living current-state view**: updating Markdown/Mermaid docs, checking off checklists, splitting sub-cards, attaching reports, files, or Git branches, and advancing cards through `Todo → Doing → Review` with read-only change history. You spend attention only where it matters: key decisions and final **`Done`** sign-off.
 
 ### 2. Reuses Your Signed-In Local CLIs, Fully Local
 No cloud accounts or extra API relay setup required. Running `slate` automatically detects and connects the official **Codex, Claude Code, and Antigravity** CLIs already signed in on your machine. Slate never reads, stores, or forwards your credentials, and keeps all services and SQLite data strictly on `127.0.0.1`.
