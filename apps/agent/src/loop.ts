@@ -95,7 +95,7 @@ export class AgentLoop {
     },
   ) {
     this.maxConcurrency = parseMaxConcurrency(options.maxConcurrency);
-    this.sessions = new CardSessions(options.sessionsFile);
+    this.sessions = new CardSessions(options.sessionsFile, msg => this.log(msg));
   }
 
   private log(msg: string) {
@@ -130,7 +130,13 @@ export class AgentLoop {
       for (const job of this.state.jobs) {
         if (job.phase === 'running') job.phase = 'recover';
       }
-    } catch {
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code !== 'ENOENT') {
+        this.log(
+          `事件游标文件（${this.options.cursorFile}）损坏或不兼容，已重置监听状态：${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
       this.state = { version: 2, agentId: this.options.agentId, cursor: '0', jobs: [] };
       if (!this.options.cardId) {
         let more = true;
@@ -302,14 +308,29 @@ export class AgentLoop {
 
     const project: Project = await this.api.project(card.projectId);
     const preparer = this.options.workspacePreparer ?? prepareCardWorkspace;
-    const workspace = await preparer({
-      project,
-      cardId: card.id,
-      agentId: this.options.agentId,
-      driver: this.driver.type,
-      credentialFile: this.options.credentialFile,
-      runId: latestJob.event.id,
-    });
+    let workspace: PreparedWorkspace;
+    try {
+      workspace = await preparer({
+        project,
+        cardId: card.id,
+        agentId: this.options.agentId,
+        driver: this.driver.type,
+        credentialFile: this.options.credentialFile,
+        runId: latestJob.event.id,
+      });
+    } catch (err) {
+      const reason = (err instanceof Error ? err.message : String(err)).trim().slice(0, 280) || '准备执行工作区失败';
+      this.log(`准备工作区失败 card=${card.id.slice(0, 8)}：${reason}`);
+      await this.api
+        .comment(card.id, `准备工作区失败（${reason}），请检查项目目录与 Git 状态后重试。`, latestJob.event.id)
+        .catch(e => this.log(`写入工作区失败评论异常：${e instanceof Error ? e.message : String(e)}`));
+      await this.api
+        .processingClear(card.id, { eventId: latestJob.event.id, outcome: 'failed', summary: reason })
+        .catch(e => this.log(`清理失败状态异常：${e instanceof Error ? e.message : String(e)}`));
+      for (const j of pendingJobs) j.phase = 'done';
+      await this.save();
+      return 'completed';
+    }
 
     if (signal.aborted) {
       if (!this.stopped) {
@@ -522,8 +543,12 @@ export class AgentLoop {
       return 'completed';
     } finally {
       if (timer) clearInterval(timer);
-      await flushSteps().catch(() => {});
-      await this.api.processingClear(card.id, clearPayload).catch(() => {});
+      await flushSteps().catch(err => {
+        this.log(`上报执行步骤失败：${err instanceof Error ? err.message : String(err)}`);
+      });
+      await this.api.processingClear(card.id, clearPayload).catch(err => {
+        this.log(`上报卡片执行终态失败：${err instanceof Error ? err.message : String(err)}`);
+      });
     }
   }
 

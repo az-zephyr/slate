@@ -20,7 +20,6 @@ export interface DriverRunOptions {
   addDirs?: string[];
   streamPartial?: boolean;
   skipPermissions?: boolean;
-  readOnly?: boolean;
   onSessionStarted: (sessionId: string) => Promise<void>;
   onActivity?: (text: string) => void;
   onStep?: (step: CardRunStepInput) => void;
@@ -320,12 +319,29 @@ export function classifyToolStep(toolName: string, input?: Record<string, unknow
     normalized === 'command_execution' ||
     normalized === 'shell'
   ) {
-    const cmd = firstStringField(input, ['command', 'CommandLine', 'cmd']);
+    const cmd = firstStringField(input, ['command', 'CommandLine', 'command_line', 'cmd']);
     if (cmd) return classifyCommandStep(cmd);
-    return { kind: 'command', title: '执行命令' };
+    const fallback = firstStringField(input, ['toolSummary', 'tool_summary', 'summary', 'description']);
+    return {
+      kind: 'command',
+      title: '执行命令',
+      ...(fallback ? { detail: compactOneLine(fallback, 240) } : {}),
+    };
   }
   if (normalized === 'read' || normalized === 'read_file' || normalized === 'view_file') {
-    const target = firstStringField(input, ['file_path', 'path', 'Path', 'AbsolutePath']);
+    const target = firstStringField(input, [
+      'file_path',
+      'filePath',
+      'path',
+      'Path',
+      'AbsolutePath',
+      'absolute_path',
+      'target_file',
+      'TargetFile',
+      'uri',
+      'summary',
+      'description',
+    ]);
     return {
       kind: 'tool',
       title: '读取文件',
@@ -342,7 +358,19 @@ export function classifyToolStep(toolName: string, input?: Record<string, unknow
     normalized === 'multi_replace_file_content' ||
     normalized === 'write_to_file'
   ) {
-    const target = firstStringField(input, ['file_path', 'path', 'Path', 'TargetFile']);
+    const target = firstStringField(input, [
+      'file_path',
+      'filePath',
+      'path',
+      'Path',
+      'TargetFile',
+      'target_file',
+      'AbsolutePath',
+      'absolute_path',
+      'uri',
+      'summary',
+      'description',
+    ]);
     return {
       kind: 'tool',
       title: normalized.includes('write') ? '写入文件' : '编辑文件',
@@ -350,7 +378,18 @@ export function classifyToolStep(toolName: string, input?: Record<string, unknow
     };
   }
   if (normalized === 'grep' || normalized === 'glob' || normalized === 'grep_search' || normalized === 'find_by_name') {
-    const query = firstStringField(input, ['pattern', 'Query', 'Pattern', 'path', 'SearchPath']);
+    const query = firstStringField(input, [
+      'pattern',
+      'Query',
+      'query',
+      'Pattern',
+      'path',
+      'SearchPath',
+      'search_path',
+      'SearchDirectory',
+      'summary',
+      'description',
+    ]);
     return {
       kind: 'tool',
       title: '检索工作区',
@@ -363,14 +402,30 @@ export function classifyToolStep(toolName: string, input?: Record<string, unknow
     normalized === 'webfetch' ||
     normalized === 'read_url_content'
   ) {
-    const query = firstStringField(input, ['query', 'url', 'Url']);
+    const query = firstStringField(input, ['query', 'Query', 'url', 'Url', 'summary', 'description']);
     return {
       kind: 'tool',
       title: '查阅外部资料',
       ...(query ? { detail: compactOneLine(query, 240) } : {}),
     };
   }
-  const detail = firstStringField(input, ['command', 'CommandLine', 'file_path', 'path', 'Path', 'query', 'url']);
+  const detail = firstStringField(input, [
+    'command',
+    'CommandLine',
+    'command_line',
+    'file_path',
+    'filePath',
+    'path',
+    'Path',
+    'focus',
+    'query',
+    'url',
+    'toolSummary',
+    'tool_summary',
+    'summary',
+    'description',
+    'title',
+  ]);
   return {
     kind: 'tool',
     title: `调用工具：${toolName.slice(0, 120)}`,

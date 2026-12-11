@@ -183,25 +183,6 @@ function allocateProposalId(rawId: unknown, usedIds: Set<string>, nextAuto: () =
   }
 }
 
-function buildFallbackDraft(prompt: string, body: string): AssistantCardDraft {
-  const fallbackTitle =
-    prompt
-      .split(/[\n。！？]/)[0]
-      ?.trim()
-      .slice(0, 80) || '新建任务';
-  return {
-    title: fallbackTitle,
-    body,
-    status: 'todo',
-    priority: 'medium',
-    tags: [],
-    checklist: [],
-    suggestedAgentIds: [],
-    parentId: null,
-    duplicateOfCardId: null,
-  };
-}
-
 function sanitizeCardRefs(
   rawRefs: unknown,
   cardsById: Map<string, ClaimedAssistantRunPayload['cards'][number]>,
@@ -304,15 +285,7 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
   const parsed = extractJsonObject(rawText);
 
   if (!parsed) {
-    const cleanReply = rawText.trim().slice(0, 50000) || '已完成整理。';
-    if (payload.run.kind === 'card_draft') {
-      return {
-        reply: '已整理为草稿，请核对后创建。',
-        cardRefs: [],
-        drafts: [buildFallbackDraft(payload.run.prompt, cleanReply)],
-        proposals: [],
-      };
-    }
+    const cleanReply = rawText.trim().slice(0, 50000);
     return { reply: cleanReply, cardRefs: [], drafts: [], proposals: [] };
   }
 
@@ -337,14 +310,20 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
       if (clean) drafts.push(clean);
     }
   }
-  if (payload.run.kind === 'card_draft' && drafts.length === 0) {
-    drafts.push(buildFallbackDraft(payload.run.prompt, reply || payload.run.prompt));
-  }
 
   const proposals = sanitizeProposals(parsed.proposals, cardsById, payload.agents);
 
+  const fallbackReply =
+    payload.run.kind === 'card_draft'
+      ? drafts.length > 0
+        ? '已整理为可编辑草稿，请核对后创建。'
+        : ''
+      : proposals.length > 0 || cardRefs.length > 0
+        ? '已完成看板分析。'
+        : '';
+
   return {
-    reply: reply || (payload.run.kind === 'card_draft' ? '已整理为可编辑草稿，请核对后创建。' : '已完成看板分析。'),
+    reply: reply || fallbackReply,
     ...(clarifyQuestion ? { clarifyQuestion } : {}),
     ...(splitSuggestion ? { splitSuggestion } : {}),
     cardRefs: cardRefs.slice(0, 30),

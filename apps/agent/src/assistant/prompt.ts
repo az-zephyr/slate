@@ -111,7 +111,7 @@ export function buildAssistantPrompt(
   agentName: string,
   driver: DriverType,
   attachmentsOverride?: CardAttachment[],
-  options?: { hasReadOnlyCli?: boolean; isResume?: boolean },
+  options?: { hasReadOnlyCli?: boolean; isResume?: boolean; workspaceAvailable?: boolean },
 ): string {
   const { run, project, cards, agents } = payload;
   const effectiveAttachments = attachmentsOverride ?? payload.attachments ?? [];
@@ -120,14 +120,29 @@ export function buildAssistantPrompt(
   const compactAgents = agents.map(a => ({ id: a.id, name: a.name, driver: a.driver, online: a.online }));
 
   const readOnlyCliRule = hasReadOnlyCli
-    ? '1. 绝对不要修改任何本地文件，不要运行 git 写操作，也不要执行任何写入看板的命令。你可以按需使用 PATH 上的只读 `slate` CLI（仅限 `slate list` / `slate read <cardId>` / `slate events [cursor] [limit] [cardId]` / `slate agents`）深入查看卡片完整正文、评论与待确认项；所有看板变更必须通过最终 `proposals` 交给人确认。'
-    : '1. 绝对不要修改任何本地文件，不要运行 git 写操作，也不要调用 `slate` CLI 写入看板。';
+    ? '1. 仅起草卡片或提案，不要直接动手实现任务：绝对不要修改任何本地文件，不要运行 git 写操作，也不要执行任何写入看板的命令。你可以按需使用 PATH 上的只读 `slate` CLI（仅限 `slate list` / `slate read <cardId>` / `slate events [cursor] [limit] [cardId]` / `slate agents`）深入查看卡片完整正文、评论与待确认项；所有看板变更必须通过最终 `proposals` 交给人确认。'
+    : '1. 仅起草卡片或提案，不要直接动手实现任务：绝对不要修改任何本地文件，不要运行 git 写操作，也不要调用 `slate` CLI 写入看板。';
 
   const cardsContextLine = formatCardsContext(cards, {
     includeExistingCards: run.options.includeExistingCards,
     hasReadOnlyCli,
     isResume,
   });
+
+  const hasConfiguredRoot = Boolean(project.rootPath?.trim());
+  const workspaceActive =
+    options?.workspaceAvailable !== undefined
+      ? Boolean(run.options.readWorkspace && options.workspaceAvailable)
+      : Boolean(run.options.readWorkspace && hasConfiguredRoot);
+  const workspaceGuidance = workspaceActive
+    ? [
+        `已开启只读工作区（${resolveUserPath(project.rootPath)}），请按需只读抽查（严禁写入或修改任何文件）：`,
+        '- 拆卡规划、定位代码问题、核对技术方案或排查风险时，主动只读查阅相关目录和文件（先定位目录与关键文件再精读），让标题、文档与清单贴合真实代码；',
+        '- 纯看板汇总、进度梳理或去重清理等卡片级整理以看板卡片信息为主，仅在需要核对真实实现时按需抽查，避免无意义全仓盲扫拖慢响应。',
+      ].join('\n')
+    : run.options.readWorkspace && hasConfiguredRoot
+      ? `项目配置的本地目录（${resolveUserPath(project.rootPath)}）当前不存在或不可访问，本轮无法查阅仓库代码；请仅基于项目与卡片信息整理，并提醒用户检查项目目录配置。`
+      : '本轮不需要扫描代码仓库，直接基于项目与卡片信息完成整理。';
 
   const common = [
     `你是 Slate 看板的项目级助手「${agentName}」（驱动：${driver}）。`,
@@ -137,13 +152,7 @@ export function buildAssistantPrompt(
     `项目信息：${JSON.stringify({ id: project.id, name: project.name, description: project.description, hasRootPath: Boolean(project.rootPath) })}`,
     `在线与已注册 Agent：${JSON.stringify(compactAgents)}`,
     cardsContextLine,
-    run.options.readWorkspace && project.rootPath?.trim()
-      ? [
-          `已开启只读工作区（${resolveUserPath(project.rootPath)}），请按需只读抽查（严禁写入或修改任何文件）：`,
-          '- 拆卡规划、定位代码问题、核对技术方案或排查风险时，主动只读查阅相关目录和文件（先定位目录与关键文件再精读），让标题、文档与清单贴合真实代码；',
-          '- 纯看板汇总、进度梳理或去重清理等卡片级整理以看板卡片信息为主，仅在需要核对真实实现时按需抽查，避免无意义全仓盲扫拖慢响应。',
-        ].join('\n')
-      : '本轮不需要扫描代码仓库，直接基于项目与卡片信息完成整理。',
+    workspaceGuidance,
     ...formatAssistantAttachments(effectiveAttachments),
   ];
 

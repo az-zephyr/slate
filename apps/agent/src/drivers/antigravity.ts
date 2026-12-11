@@ -21,20 +21,16 @@ import {
 export function agyArgs(
   prompt: string,
   sessionId?: string,
-  options?: { skipPermissions?: boolean; readOnly?: boolean; addDirs?: string[] },
+  options?: { skipPermissions?: boolean; addDirs?: string[] },
 ) {
   const args = ['--output-format', 'stream-json'];
-  if (options?.readOnly) {
-    args.push('--mode', 'plan', '--sandbox');
-  } else {
-    const skipPermissions =
-      options?.skipPermissions ??
-      (process.env.AGY_SKIP_PERMISSIONS === '1' || process.env.AGY_SKIP_PERMISSIONS === 'true');
-    if (skipPermissions) {
-      args.push('--dangerously-skip-permissions');
-    } else if (process.env.AGY_MODE) {
-      args.push('--mode', process.env.AGY_MODE);
-    }
+  const skipPermissions =
+    options?.skipPermissions ??
+    (process.env.AGY_SKIP_PERMISSIONS === '1' || process.env.AGY_SKIP_PERMISSIONS === 'true');
+  if (skipPermissions) {
+    args.push('--dangerously-skip-permissions');
+  } else if (process.env.AGY_MODE) {
+    args.push('--mode', process.env.AGY_MODE);
   }
   const addDirs = [...new Set((options?.addDirs ?? []).map(d => d.trim()).filter(Boolean))];
   for (const dir of addDirs) {
@@ -82,6 +78,53 @@ export function extractAgyStderrSummary(stderr: string): string | undefined {
   if (lines.length === 0) return undefined;
   const errorLine = lines.find(l => /^(error|failed|flag needs)/i.test(l)) ?? lines[0];
   return errorLine?.slice(0, 300);
+}
+
+function asObjectRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        /* ignore non-json string */
+      }
+    }
+  }
+  return undefined;
+}
+
+function extractAgyToolArgs(
+  stepUpdate: Record<string, unknown>,
+  stepType: string,
+  toolInfo?: Record<string, unknown>,
+): Record<string, unknown> {
+  const sources = [
+    stepUpdate,
+    toolInfo,
+    asObjectRecord(stepUpdate[stepType]),
+    asObjectRecord(stepUpdate.tool_args),
+    asObjectRecord(stepUpdate.tool_input),
+    asObjectRecord(stepUpdate.arguments),
+    asObjectRecord(stepUpdate.parameters),
+    asObjectRecord(stepUpdate.input),
+    asObjectRecord(stepUpdate.args),
+    asObjectRecord(toolInfo?.arguments),
+    asObjectRecord(toolInfo?.parameters),
+    asObjectRecord(toolInfo?.input),
+    asObjectRecord(toolInfo?.args),
+  ];
+  const merged: Record<string, unknown> = {};
+  for (const src of sources) {
+    if (src) Object.assign(merged, src);
+  }
+  return merged;
 }
 
 export function applyAgyStreamLine(
@@ -136,52 +179,68 @@ export function applyAgyStreamLine(
     } else if (stepType === 'agent_response' && stepState === 'DONE') {
       recordRecentEvent(state, { event: 'step_update', stepType, state: stepState });
     }
-    if (stepType === 'agent_response' && typeof stepUpdate.text_delta === 'string') {
-      if (stepIndex !== undefined && stepIndex !== state.activeStepIndex) {
-        state.activeStepIndex = stepIndex;
-        state.activeStepText = '';
+    if (stepType === 'agent_response') {
+      const fullStepText =
+        typeof stepUpdate.text === 'string'
+          ? stepUpdate.text
+          : typeof stepUpdate.content === 'string'
+            ? stepUpdate.content
+            : typeof stepUpdate.response === 'string'
+              ? stepUpdate.response
+              : undefined;
+      if (typeof stepUpdate.text_delta === 'string') {
+        if (stepIndex !== undefined && stepIndex !== state.activeStepIndex) {
+          state.activeStepIndex = stepIndex;
+          state.activeStepText = '';
+        }
+        state.activeStepText = (state.activeStepText ?? '') + stepUpdate.text_delta;
+        if (state.activeStepText.trim()) {
+          state.finalOutput = state.activeStepText;
+          callbacks?.onDelta?.(state.activeStepText);
+          callbacks?.onActivity?.(state.activeStepText.replace(/\s+/g, ' ').slice(0, 120));
+        }
+      } else if (fullStepText?.trim()) {
+        if (stepIndex !== undefined) state.activeStepIndex = stepIndex;
+        state.activeStepText = fullStepText;
+        state.finalOutput = fullStepText;
+        callbacks?.onDelta?.(fullStepText);
+        callbacks?.onActivity?.(fullStepText.replace(/\s+/g, ' ').slice(0, 120));
       }
-      state.activeStepText = (state.activeStepText ?? '') + stepUpdate.text_delta;
-      if (state.activeStepText.trim()) {
-        state.finalOutput = state.activeStepText;
-        callbacks?.onDelta?.(state.activeStepText);
-        callbacks?.onActivity?.(state.activeStepText.replace(/\s+/g, ' ').slice(0, 120));
+      if (stepState === 'DONE' && state.activeStepText?.trim()) {
+        const key = `msg:${stepIndex ?? 'final'}`;
+        const emitted = state.emittedStepKeys ?? new Set<string>();
+        state.emittedStepKeys = emitted;
+        if (!emitted.has(key)) {
+          emitted.add(key);
+          callbacks?.onStep?.({
+            kind: 'message',
+            title: '阶段回复',
+            detail: state.activeStepText.replace(/\s+/g, ' ').trim().slice(0, 240),
+          });
+        }
       }
-    } else if (stepType === 'agent_response' && stepState === 'DONE' && state.activeStepText?.trim()) {
-      const key = `msg:${stepIndex ?? 'final'}`;
-      const emitted = state.emittedStepKeys ?? new Set<string>();
-      state.emittedStepKeys = emitted;
-      if (!emitted.has(key)) {
-        emitted.add(key);
-        callbacks?.onStep?.({
-          kind: 'message',
-          title: '阶段回复',
-          detail: state.activeStepText.replace(/\s+/g, ' ').trim().slice(0, 240),
-        });
-      }
-    } else if (
-      stepType &&
-      stepType !== 'user_input' &&
-      stepType !== 'system_message' &&
-      stepType !== 'agent_response'
-    ) {
+    } else if (stepType && stepType !== 'user_input' && stepType !== 'system_message') {
+      const toolInfo = asObjectRecord(stepUpdate.tool_info) ?? asObjectRecord(stepUpdate.tool_call);
       const toolName =
         (typeof stepUpdate.tool_name === 'string' && stepUpdate.tool_name) ||
+        (typeof toolInfo?.tool_name === 'string' && toolInfo.tool_name) ||
+        (typeof toolInfo?.name === 'string' && toolInfo.name) ||
         (typeof stepUpdate.name === 'string' && stepUpdate.name) ||
         stepType;
-      callbacks?.onActivity?.(`调用工具：${toolName}`);
+      const args = extractAgyToolArgs(stepUpdate, stepType, toolInfo);
+      const classified = classifyToolStep(toolName, args);
+      callbacks?.onActivity?.(
+        classified.detail ? `${classified.title}：${classified.detail.slice(0, 80)}` : classified.title,
+      );
+      if (stepState === 'PENDING' && !classified.detail) {
+        return;
+      }
       const key = stepIndex !== undefined ? `tool:${stepIndex}:${toolName}` : `tool:${toolName}`;
       const emitted = state.emittedStepKeys ?? new Set<string>();
       state.emittedStepKeys = emitted;
       if (!emitted.has(key)) {
         emitted.add(key);
-        const args =
-          stepUpdate.args && typeof stepUpdate.args === 'object'
-            ? (stepUpdate.args as Record<string, unknown>)
-            : stepUpdate.input && typeof stepUpdate.input === 'object'
-              ? (stepUpdate.input as Record<string, unknown>)
-              : stepUpdate;
-        callbacks?.onStep?.(classifyToolStep(toolName, args));
+        callbacks?.onStep?.(classified);
       }
     }
     return;
@@ -192,8 +251,14 @@ export function applyAgyStreamLine(
     const status = typeof resultObj.status === 'string' ? resultObj.status.toUpperCase() : '';
     recordRecentEvent(state, { event: 'result', ...(status ? { status } : {}) });
     state.completed = status === 'SUCCESS' || (status === '' && resultObj.is_error !== true);
-    if (typeof resultObj.response === 'string' && resultObj.response.trim()) {
-      state.finalOutput = resultObj.response;
+    const resultText =
+      (typeof resultObj.response === 'string' && resultObj.response.trim() && resultObj.response) ||
+      (typeof resultObj.text === 'string' && resultObj.text.trim() && resultObj.text) ||
+      (typeof resultObj.output === 'string' && resultObj.output.trim() && resultObj.output) ||
+      (typeof resultObj.content === 'string' && resultObj.content.trim() && resultObj.content) ||
+      undefined;
+    if (resultText) {
+      state.finalOutput = resultText;
     }
     if (!state.completed) {
       const errText =
@@ -319,7 +384,6 @@ export function createAntigravityDriver(): CliDriver {
 
       const args = agyArgs(options.prompt, options.sessionId, {
         skipPermissions: options.skipPermissions,
-        readOnly: options.readOnly,
         addDirs: options.addDirs,
       });
       const recordedArgs = args.map(a => (a.startsWith('-p=') ? `-p=<prompt:${options.prompt.length} chars>` : a));
@@ -437,7 +501,9 @@ export function createAntigravityDriver(): CliDriver {
           ...result,
           args: recordedArgs,
           ...(recentEvents.length > 0 ? { recentEvents } : {}),
-          ...(stderrTail && (!result.completed || result.outerExit !== 0) ? { stderrTail } : {}),
+          ...(stderrTail && (!result.completed || result.outerExit !== 0 || !result.finalOutput?.trim())
+            ? { stderrTail }
+            : {}),
           startedAt,
           finishedAt: new Date().toISOString(),
         });

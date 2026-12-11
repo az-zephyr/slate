@@ -59,6 +59,14 @@ export class AssistantRunner {
     }
   }
 
+  private async reportTerminal(runId: string, body: Parameters<BoardApi['reportAssistantRunProgress']>[1]) {
+    try {
+      await this.api.reportAssistantRunProgress(runId, body);
+    } catch (err) {
+      this.log(`上报助手终态（${body.status}）失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   private async drain() {
     while (this.dirty && !this.stopped) {
       this.dirty = false;
@@ -73,9 +81,7 @@ export class AssistantRunner {
       if (!claimed) return;
 
       if (this.stopped) {
-        await this.api
-          .reportAssistantRunProgress(claimed.run.id, { status: 'cancelled', activityText: '已取消' })
-          .catch(() => {});
+        await this.reportTerminal(claimed.run.id, { status: 'cancelled', activityText: '已取消' });
         return;
       }
 
@@ -86,18 +92,16 @@ export class AssistantRunner {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         this.log(`助手任务执行异常：${message}`);
-        await this.api
-          .reportAssistantRunProgress(
-            claimed.run.id,
-            controller.signal.aborted
-              ? { status: 'cancelled', activityText: '已取消' }
-              : {
-                  status: 'failed',
-                  activityText: '执行异常',
-                  errorMessage: message.trim().slice(0, 1000) || '助手任务执行发生未预期异常',
-                },
-          )
-          .catch(() => {});
+        await this.reportTerminal(
+          claimed.run.id,
+          controller.signal.aborted
+            ? { status: 'cancelled', activityText: '已取消' }
+            : {
+                status: 'failed',
+                activityText: '执行异常',
+                errorMessage: message.trim().slice(0, 1000) || '助手任务执行发生未预期异常',
+              },
+        );
       } finally {
         if (this.active?.runId === claimed.run.id) {
           this.active = undefined;
@@ -135,7 +139,11 @@ export class AssistantRunner {
     }
 
     const resolvedRoot = project.rootPath?.trim() ? resolveUserPath(project.rootPath) : '';
-    const workDir = run.options.readWorkspace && resolvedRoot && existsSync(resolvedRoot) ? resolvedRoot : fallbackDir;
+    const workspaceAvailable = Boolean(run.options.readWorkspace && resolvedRoot && existsSync(resolvedRoot));
+    if (run.options.readWorkspace && resolvedRoot && !workspaceAvailable) {
+      this.log(`项目目录不存在或无法访问（${resolvedRoot}），已禁用本轮只读工作区查阅`);
+    }
+    const workDir = workspaceAvailable ? resolvedRoot : fallbackDir;
 
     // Stage read-only copies into an isolated run-scoped directory under .local/assistant-sandbox
     // so sandboxed CLIs can inspect attachments without polluting the real workspace (via --add-dir when needed).
@@ -158,17 +166,15 @@ export class AssistantRunner {
             try {
               await copyFile(att.localPath, stagedPath);
               return { ...att, localPath: stagedPath };
-            } catch {
-              return att;
+            } catch (err) {
+              throw new Error(`无法暂存附件「${att.filename}」：${err instanceof Error ? err.message : String(err)}`);
             }
           }),
         );
       }
 
       if (signal.aborted) {
-        await this.api
-          .reportAssistantRunProgress(run.id, { status: 'cancelled', activityText: '已取消' })
-          .catch(() => {});
+        await this.reportTerminal(run.id, { status: 'cancelled', activityText: '已取消' });
         return;
       }
 
@@ -235,6 +241,7 @@ export class AssistantRunner {
           prompt: buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments, {
             hasReadOnlyCli,
             isResume: Boolean(sessionId),
+            workspaceAvailable,
           }),
           workDir,
           binDir,
@@ -242,7 +249,7 @@ export class AssistantRunner {
           recordFile,
           sessionId,
           ...(addDirs.length > 0 ? { addDirs } : {}),
-          readOnly: true,
+          skipPermissions: true,
           streamPartial: true,
           onSessionStarted: async sid => {
             await this.api.reportAssistantRunProgress(run.id, { status: 'running', sessionId: sid }).catch(() => {});
@@ -263,35 +270,51 @@ export class AssistantRunner {
     if (res.authFailure) this.options.onAuthChanged?.();
 
     if (res.aborted || signal.aborted) {
-      await this.api
-        .reportAssistantRunProgress(run.id, { status: 'cancelled', activityText: '已取消' })
-        .catch(() => {});
+      await this.reportTerminal(run.id, { status: 'cancelled', activityText: '已取消' });
       return;
     }
 
     if (res.authFailure) {
-      await this.api
-        .reportAssistantRunProgress(run.id, {
-          status: 'failed',
-          activityText: '登录状态已失效',
-          errorMessage: res.authFailure.loginMessage ?? '本机 CLI 登录已失效，请重新登录后重试',
-        })
-        .catch(() => {});
+      await this.reportTerminal(run.id, {
+        status: 'failed',
+        activityText: '登录状态已失效',
+        errorMessage: res.authFailure.loginMessage ?? '本机 CLI 登录已失效，请重新登录后重试',
+      });
       return;
     }
 
     if (res.outerExit !== 0 || !res.completed) {
-      await this.api
-        .reportAssistantRunProgress(run.id, {
-          status: 'failed',
-          activityText: '执行失败',
-          errorMessage: res.errorMessage ?? `本地 CLI 退出异常（code=${res.outerExit ?? 'signal'}）`,
-        })
-        .catch(() => {});
+      await this.reportTerminal(run.id, {
+        status: 'failed',
+        activityText: '执行失败',
+        errorMessage: res.errorMessage ?? `本地 CLI 退出异常（code=${res.outerExit ?? 'signal'}）`,
+      });
       return;
     }
 
-    const parsed = parseAssistantOutput(res.finalOutput ?? '', payload);
+    const rawOutput = res.finalOutput?.trim() ?? '';
+    if (!rawOutput) {
+      await this.reportTerminal(run.id, {
+        status: 'failed',
+        activityText: '未返回有效内容',
+        errorMessage: '本机 Agent 本轮已结束但未返回有效输出（可能被只读模式或权限确认中断），请重试或切换其他 Agent',
+      });
+      return;
+    }
+
+    const parsed = parseAssistantOutput(rawOutput, payload);
+    if (run.kind === 'card_draft' && parsed.drafts.length === 0) {
+      const preview = parsed.reply.replace(/\s+/g, ' ').slice(0, 240);
+      await this.reportTerminal(run.id, {
+        status: 'failed',
+        activityText: '未生成有效草稿',
+        errorMessage: preview
+          ? `本机 Agent 未返回结构化卡片草稿，请重试或补充描述（原回复：${preview}）`
+          : '本机 Agent 未返回结构化卡片草稿，请重试或切换其他 Agent',
+      });
+      return;
+    }
+
     await this.api.reportAssistantRunProgress(run.id, {
       status: 'succeeded',
       activityText: run.kind === 'card_draft' ? '草稿已就绪' : '分析完成',

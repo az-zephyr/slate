@@ -21,16 +21,8 @@ import {
 const DEFAULT_MODEL = process.env.CODEX_MODEL ?? 'gpt-6.1-sol';
 const DEFAULT_EFFORT = process.env.CODEX_REASONING_EFFORT ?? 'xhigh';
 
-export function codexArgs(
-  workDir: string,
-  sessionId?: string,
-  opts?: { skipPermissions?: boolean; readOnly?: boolean },
-) {
-  const permissionArgs = opts?.readOnly
-    ? ['--sandbox', 'read-only']
-    : opts?.skipPermissions
-      ? ['--dangerously-bypass-approvals-and-sandbox']
-      : ['--approve-for-me'];
+export function codexArgs(workDir: string, sessionId?: string, opts?: { skipPermissions?: boolean }) {
+  const permissionArgs = opts?.skipPermissions ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--approve-for-me'];
   const args = [
     'exec',
     '--ignore-user-config',
@@ -308,7 +300,6 @@ export function createCodexDriver(): CliDriver {
 
       const args = codexArgs(options.workDir, options.sessionId, {
         skipPermissions: options.skipPermissions,
-        readOnly: options.readOnly,
       });
       const env = baseEnv(options.binDir, ['CODEX_HOME', 'OPENAI_API_KEY']);
       const startedAt = new Date().toISOString();

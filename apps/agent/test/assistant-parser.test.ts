@@ -322,9 +322,15 @@ describe('Assistant Prompt & Output Sanitization', () => {
       'claude-code',
     );
     expect(withoutWorkspace).toContain('本轮不需要扫描代码仓库');
+
+    const missingWorkspace = buildAssistantPrompt(basePayload, 'Claude', 'claude-code', undefined, {
+      workspaceAvailable: false,
+    });
+    expect(missingWorkspace).not.toContain('已开启只读工作区');
+    expect(missingWorkspace).toContain('当前不存在或不可访问');
   });
 
-  it('handles broken fenced JSON fallbacks and empty card_draft results', () => {
+  it('handles broken fenced JSON fallbacks without fabricating empty card_draft results', () => {
     // Corrupted trailing fence falls back to an earlier valid fenced block
     const earlierValid = parseAssistantOutput(
       [
@@ -342,31 +348,30 @@ describe('Assistant Prompt & Output Sanitization', () => {
     expect(earlierValid.drafts[0]!.title).toBe('有效草稿');
     expect(assistantRunResultSchema.safeParse(earlierValid).success).toBe(true);
 
-    // Complete parse failure falls back cleanly for both chat and card_draft
+    // Complete parse failure preserves plain text reply for chat and returns empty drafts for card_draft (never fabricates)
     const chatFallback = parseAssistantOutput(
       '当前无阻塞风险，可继续推进。',
       makePayload({ kind: 'assistant_chat', prompt: '排查风险' }),
     );
     expect(chatFallback).toEqual({ reply: '当前无阻塞风险，可继续推进。', cardRefs: [], drafts: [], proposals: [] });
 
-    const draftFallback = parseAssistantOutput(
+    const emptyChat = parseAssistantOutput('   ', makePayload({ kind: 'assistant_chat', prompt: '排查风险' }));
+    expect(emptyChat).toEqual({ reply: '', cardRefs: [], drafts: [], proposals: [] });
+
+    const draftNoJson = parseAssistantOutput(
       '纯文本回复，没有 JSON 块。',
       makePayload({ kind: 'card_draft', prompt: '补齐 parser 边界测试。更多细节在后面' }),
     );
-    expect(draftFallback.drafts).toHaveLength(1);
-    expect(draftFallback.drafts[0]!.title).toBe('补齐 parser 边界测试');
-    expect(draftFallback.drafts[0]!.body).toBe('纯文本回复，没有 JSON 块。');
-    expect(assistantRunResultSchema.safeParse(draftFallback).success).toBe(true);
+    expect(draftNoJson.drafts).toEqual([]);
+    expect(draftNoJson.reply).toBe('纯文本回复，没有 JSON 块。');
 
-    // Valid JSON with empty drafts still synthesizes a fallback draft in card_draft mode
+    // Valid JSON with empty drafts stays empty so AssistantRunner fails fast instead of fabricating a fake card
     const emptyDrafts = parseAssistantOutput(
       '这是一段整理说明。\n```slate-json\n{"drafts": []}\n```',
       makePayload({ kind: 'card_draft', prompt: '优化看板加载速度' }),
     );
-    expect(emptyDrafts.drafts).toHaveLength(1);
-    expect(emptyDrafts.drafts[0]!.title).toBe('优化看板加载速度');
-    expect(emptyDrafts.drafts[0]!.body).toBe('这是一段整理说明。');
-    expect(assistantRunResultSchema.safeParse(emptyDrafts).success).toBe(true);
+    expect(emptyDrafts.drafts).toEqual([]);
+    expect(emptyDrafts.reply).toBe('这是一段整理说明。');
   });
 
   it('filters empty update_card patches, caps long fallback summaries, and sanitizes draft fields', () => {
@@ -464,5 +469,12 @@ describe('Assistant Prompt & Output Sanitization', () => {
     expect(resumePrompt).toContain(`共 ${manyCards.length} 张`);
     expect(resumePrompt).not.toContain('优先卡片索引');
     expect(resumePrompt).not.toContain(`卡片-${ASSISTANT_INLINE_CARD_LIMIT + 4}`);
+
+    // All drivers (including Antigravity) share read-only slate CLI guidance and concise non-execution rule
+    const agyLargePrompt = buildAssistantPrompt(payload, 'Antigravity', 'antigravity', undefined, {
+      hasReadOnlyCli: true,
+    });
+    expect(agyLargePrompt).toContain('slate list --status/--search/--tag/--limit/--offset');
+    expect(agyLargePrompt).toContain('仅起草卡片或提案，不要直接动手实现任务');
   });
 });

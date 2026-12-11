@@ -19,19 +19,10 @@ import {
 
 export function claudeArgs(
   sessionId?: string,
-  opts?: { streamPartial?: boolean; skipPermissions?: boolean; readOnly?: boolean; addDirs?: string[] },
+  opts?: { streamPartial?: boolean; skipPermissions?: boolean; addDirs?: string[] },
 ) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
-  if (opts?.readOnly) {
-    args.push(
-      '--permission-mode',
-      'dontAsk',
-      '--allowedTools',
-      'Read,Grep,Glob,LS,Bash(slate *)',
-      '--disallowedTools',
-      'Edit,Write,NotebookEdit',
-    );
-  } else if (opts?.skipPermissions) {
+  if (opts?.skipPermissions) {
     args.push('--dangerously-skip-permissions');
   } else {
     args.push('--permission-mode', 'acceptEdits');
@@ -173,12 +164,12 @@ export function createClaudeCodeDriver(): CliDriver {
       const args = claudeArgs(options.sessionId, {
         streamPartial: options.streamPartial,
         skipPermissions: options.skipPermissions,
-        readOnly: options.readOnly,
         addDirs: options.addDirs,
       });
       const env = baseEnv(options.binDir, ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']);
       const startedAt = new Date().toISOString();
       let sessionSave: Promise<void> | undefined;
+      let stderrTail = '';
 
       await atomicJson(options.recordFile, { ...result, args, startedAt });
       if (options.signal.aborted) {
@@ -192,6 +183,7 @@ export function createClaudeCodeDriver(): CliDriver {
         let stdoutTail = '';
         let stderr = '';
         let streamedText = '';
+        let sawResultEvent = false;
         let closed = false;
         let spawnFailed = false;
         let clearKill: (() => void) | undefined;
@@ -228,6 +220,7 @@ export function createClaudeCodeDriver(): CliDriver {
               }
             }
             if (ev.type === 'result') {
+              sawResultEvent = true;
               result.completed = ev.is_error !== true;
               if (typeof ev.result === 'string' && ev.result.trim()) {
                 result.finalOutput = ev.result;
@@ -302,6 +295,7 @@ export function createClaudeCodeDriver(): CliDriver {
           closed = true;
           result.outerExit = spawnFailed ? -1 : code;
           result.signal = sig;
+          stderrTail = stripAnsi(stderr).trim().slice(-2000);
           const runFailed = !result.aborted && (code !== 0 || !result.completed);
           if (runFailed && !result.authFailure) {
             const authErr = detectAuthFailure(
@@ -316,8 +310,18 @@ export function createClaudeCodeDriver(): CliDriver {
             result.errorMessage = result.authFailure.loginMessage;
             runtimeAuthFailure = { failure: result.authFailure, detectedAtMs: Date.now() };
           } else {
-            if (!result.completed && code === 0 && !result.aborted) result.completed = true;
             if (result.completed && code === 0) runtimeAuthFailure = null;
+            if (runFailed && !result.errorMessage) {
+              const stderrLine = stderrTail
+                .split(/\r?\n/)
+                .map(l => l.trim())
+                .filter(l => l && !/^warning:/i.test(l))[0];
+              result.errorMessage =
+                stderrLine?.slice(0, 300) ??
+                (code === 0 && !sawResultEvent
+                  ? 'Claude Code CLI 未返回完成事件即退出（可能被权限限制或内部异常中断）'
+                  : undefined);
+            }
           }
           if (
             options.sessionId &&
@@ -339,7 +343,15 @@ export function createClaudeCodeDriver(): CliDriver {
       try {
         await sessionSave;
       } finally {
-        await atomicJson(options.recordFile, { ...result, args, startedAt, finishedAt: new Date().toISOString() });
+        await atomicJson(options.recordFile, {
+          ...result,
+          args,
+          ...(stderrTail && (!result.completed || result.outerExit !== 0 || !result.finalOutput?.trim())
+            ? { stderrTail }
+            : {}),
+          startedAt,
+          finishedAt: new Date().toISOString(),
+        });
       }
       return result;
     },

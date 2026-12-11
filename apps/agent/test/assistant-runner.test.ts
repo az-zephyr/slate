@@ -292,13 +292,13 @@ describe('AssistantRunner', () => {
     }
   });
 
-  it('enforces readOnly driver mode and injects read-only slate CLI when credentialFile is configured', async () => {
+  it('runs driver with skipPermissions and injects read-only slate CLI when credentialFile is configured', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-ro-'));
     try {
       const runA = makePayload('66666666-6666-4666-8666-666666666609', '盘点高风险卡片');
       const queue = [runA];
       const drained = deferred<void>();
-      const captured: Array<{ readOnly?: boolean; binDir: string; prompt: string }> = [];
+      const captured: Array<{ skipPermissions?: boolean; binDir: string; prompt: string }> = [];
       const expectedBinDir = path.join(tmp, 'ro-bin');
 
       const driver: CliDriver = {
@@ -307,7 +307,7 @@ describe('AssistantRunner', () => {
         binaryPath: () => '/usr/local/bin/claude',
         checkAuth: async () => ({ loginState: 'logged_in' }),
         run: async opts => {
-          captured.push({ readOnly: opts.readOnly, binDir: opts.binDir, prompt: opts.prompt });
+          captured.push({ skipPermissions: opts.skipPermissions, binDir: opts.binDir, prompt: opts.prompt });
           return {
             driver: 'claude-code',
             sessionId: 'sess-ro',
@@ -347,10 +347,11 @@ describe('AssistantRunner', () => {
       await runner.stop();
 
       expect(captured).toHaveLength(1);
-      expect(captured[0]?.readOnly).toBe(true);
+      expect(captured[0]?.skipPermissions).toBe(true);
       expect(captured[0]?.binDir).toBe(expectedBinDir);
       expect(captured[0]?.prompt).toContain('只读 `slate` CLI');
       expect(captured[0]?.prompt).toContain('slate read <cardId>');
+      expect(captured[0]?.prompt).toContain('不要直接动手实现任务');
       expect(captured[0]?.prompt).toContain('绝对不要修改任何本地文件');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -679,6 +680,94 @@ describe('AssistantRunner', () => {
 
       expect(driverCalls).toBe(0);
       expect(reported).toEqual([{ runId: runA.run.id, status: 'cancelled' }]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('fails fast on empty finalOutput and invalid card_draft, and warns when readWorkspace rootPath is missing', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-empty-'));
+    try {
+      const missingRoot = path.join(tmp, 'does-not-exist');
+      const runEmpty = makePayload('66666666-6666-4666-8666-666666666631', '梳理下仓库目前的工作');
+      runEmpty.run.kind = 'card_draft';
+      runEmpty.run.options.readWorkspace = true;
+      runEmpty.project.rootPath = missingRoot;
+
+      const runNoDraft = makePayload('66666666-6666-4666-8666-666666666632', '整理一个发布任务');
+      runNoDraft.run.kind = 'card_draft';
+
+      const queue = [runEmpty, runNoDraft];
+      const drained = deferred<void>();
+      const prompts: string[] = [];
+      const reported: Array<{ runId: string; status: string; activityText?: string; errorMessage?: string | null }> =
+        [];
+
+      const driver: CliDriver = {
+        type: 'antigravity',
+        authMode: 'local_session',
+        binaryPath: () => '/usr/local/bin/agy',
+        checkAuth: async () => ({ loginState: 'logged_in' }),
+        run: async opts => {
+          prompts.push(opts.prompt);
+          const isFirst = prompts.length === 1;
+          return {
+            driver: 'antigravity',
+            sessionId: null,
+            outerExit: 0,
+            signal: null,
+            completed: true,
+            aborted: false,
+            finalOutput: isFirst ? '   ' : '抱歉，当前目录缺少上下文，无法生成草稿。',
+          };
+        },
+      };
+
+      const runner = new AssistantRunner(
+        {
+          claimAssistantRun: async () => {
+            const next = queue.shift() ?? null;
+            if (!next) drained.resolve();
+            return { claimed: next };
+          },
+          reportAssistantRunProgress: async (runId, body) => {
+            reported.push({
+              runId,
+              status: body.status,
+              activityText: body.activityText,
+              errorMessage: body.errorMessage,
+            });
+            return runEmpty.run as ProjectAssistantRun;
+          },
+        },
+        driver,
+        {
+          agentId: AGENT_ID,
+          agentName: 'Antigravity',
+          recordsDir: tmp,
+        },
+      );
+
+      runner.trigger();
+      await drained.promise;
+      await runner.stop();
+
+      expect(prompts[0]).toContain('当前不存在或不可访问');
+      expect(prompts[0]).not.toContain('已开启只读工作区');
+      expect(reported).toEqual([
+        {
+          runId: runEmpty.run.id,
+          status: 'failed',
+          activityText: '未返回有效内容',
+          errorMessage: expect.stringContaining('未返回有效输出'),
+        },
+        {
+          runId: runNoDraft.run.id,
+          status: 'failed',
+          activityText: '未生成有效草稿',
+          errorMessage: expect.stringContaining('抱歉，当前目录缺少上下文，无法生成草稿。'),
+        },
+      ]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

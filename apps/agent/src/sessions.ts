@@ -21,7 +21,10 @@ const storeSchema = z.object({
 export class CardSessions {
   private cards: Record<string, SessionBinding> = {};
   private saves = Promise.resolve();
-  constructor(private readonly file: string) {}
+  constructor(
+    private readonly file: string,
+    private readonly log?: (msg: string) => void,
+  ) {}
 
   async init() {
     try {
@@ -32,7 +35,7 @@ export class CardSessions {
         this.cards = {};
         return;
       }
-      // Ignore incompatible v1 session store and start fresh.
+      this.log?.(`会话缓存文件（${this.file}）损坏或不兼容，已清空重置：${e instanceof Error ? e.message : String(e)}`);
       this.cards = {};
     }
   }

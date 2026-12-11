@@ -91,6 +91,20 @@ describe('Workspace & On-Demand Worktree', () => {
           expect(rt).toMatchObject({ parallelMode: 'auto', projectRoot: repoDir, workDir, branch: null });
         }
       }
+
+      // Explicit worktree mode fails loudly instead of silently falling back to an empty actor dir
+      const blockedCardId = '99999999-3333-4333-8333-333333333399';
+      const blockedTarget = path.join(repoDir, '.slate-worktrees', blockedCardId.slice(0, 8), actorShort);
+      mkdirSync(path.dirname(blockedTarget), { recursive: true });
+      writeFileSync(blockedTarget, 'blocking file');
+      await expect(
+        prepareCardWorkspace({
+          ...baseOpts,
+          cardId: blockedCardId,
+          project: proj('worktree', repoDir),
+          runId: 'blocked-wt',
+        }),
+      ).rejects.toThrow(/创建独立 Git worktree 失败/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

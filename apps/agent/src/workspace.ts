@@ -79,14 +79,13 @@ export async function prepareCardWorkspace(options: {
     const mode = project.parallelMode;
     if (mode === 'worktree' && gitAvailable) {
       const target = resolveCardWorktreeTarget(resolvedRoot, { cardId, agentId, driver });
-      if ((await ensureWorktree(resolvedRoot, target.worktreeDir, target.branch)).ok) {
-        workDir = target.worktreeDir;
-        branch = target.branch;
-        isSandboxOrIsolated = false;
-      } else {
-        workDir = path.join(resolvedRoot, '.slate-actors', cardShort, actorShort);
-        await mkdir(workDir, { recursive: true });
+      const wt = await ensureWorktree(resolvedRoot, target.worktreeDir, target.branch);
+      if (!wt.ok) {
+        throw new Error(`创建独立 Git worktree 失败：${wt.error}`);
       }
+      workDir = target.worktreeDir;
+      branch = target.branch;
+      isSandboxOrIsolated = false;
     } else if (mode === 'shared') {
       workDir = resolvedRoot;
       isSandboxOrIsolated = false;

@@ -241,63 +241,56 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
     expect(extractAgyStderrSummary('warning: only a warning')).toBeUndefined();
   });
 
-  it('enforces true read-only sandbox flags across all CLI drivers and slims initial buildPrompt payload', () => {
-    // 1. Codex readOnly overrides skipPermissions and uses --sandbox read-only
-    const codexRo = codexArgs('/tmp/repo', 'sess-ro', { readOnly: true, skipPermissions: true });
-    expect(codexRo).toEqual(expect.arrayContaining(['--sandbox', 'read-only', 'resume', 'sess-ro']));
-    expect(codexRo).not.toContain('--approve-for-me');
-    expect(codexRo).not.toContain('--dangerously-bypass-approvals-and-sandbox');
+  it('passes skipPermissions and deduplicated addDirs across CLI drivers and slims initial buildPrompt payload', () => {
+    // 1. Codex skipPermissions uses --dangerously-bypass-approvals-and-sandbox
+    const codexSkip = codexArgs('/tmp/repo', 'sess-ro', { skipPermissions: true });
+    expect(codexSkip).toEqual(
+      expect.arrayContaining(['--dangerously-bypass-approvals-and-sandbox', 'resume', 'sess-ro']),
+    );
+    expect(codexSkip).not.toContain('--approve-for-me');
 
-    // 2. Claude Code readOnly enforces dontAsk + read-only allowlist + write disallowlist
-    const claudeRo = claudeArgs('sess-ro', {
-      readOnly: true,
+    // 2. Claude Code skipPermissions + deduplicated addDirs + streamPartial
+    const claudeSkip = claudeArgs('sess-ro', {
       skipPermissions: true,
       streamPartial: true,
       addDirs: ['/tmp/att-a', ' /tmp/att-a ', '/tmp/att-b', ''],
     });
-    expect(claudeRo).toEqual(
+    expect(claudeSkip).toEqual(
       expect.arrayContaining([
-        '--permission-mode',
-        'dontAsk',
-        '--allowedTools',
-        'Read,Grep,Glob,LS,Bash(slate *)',
-        '--disallowedTools',
-        'Edit,Write,NotebookEdit',
+        '--dangerously-skip-permissions',
         '--add-dir',
         '/tmp/att-a',
         '/tmp/att-b',
         '--include-partial-messages',
       ]),
     );
-    expect(claudeRo.filter(a => a === '--add-dir')).toHaveLength(2);
-    expect(claudeRo).not.toContain('acceptEdits');
-    expect(claudeRo).not.toContain('--dangerously-skip-permissions');
+    expect(claudeSkip.filter(a => a === '--add-dir')).toHaveLength(2);
+    expect(claudeSkip).not.toContain('--permission-mode');
 
-    // 3. Antigravity readOnly enforces --mode plan --sandbox even when AGY_SKIP_PERMISSIONS=1
-    const prevAgySkip = process.env.AGY_SKIP_PERMISSIONS;
-    process.env.AGY_SKIP_PERMISSIONS = '1';
+    // 3. Antigravity skipPermissions uses --dangerously-skip-permissions + deduplicated addDirs
+    const prevAgyMode = process.env.AGY_MODE;
+    process.env.AGY_MODE = 'plan';
     try {
-      const agyRo = agyArgs('analyze board', 'conv-ro', {
-        readOnly: true,
+      const agySkip = agyArgs('analyze board', 'conv-ro', {
         skipPermissions: true,
         addDirs: ['/tmp/att-a', '/tmp/att-a'],
       });
-      expect(agyRo).toEqual([
+      expect(agySkip).toEqual([
         '--output-format',
         'stream-json',
-        '--mode',
-        'plan',
-        '--sandbox',
+        '--dangerously-skip-permissions',
         '--add-dir',
         '/tmp/att-a',
         '--resume',
         'conv-ro',
         '-p=analyze board',
       ]);
-      expect(agyRo).not.toContain('--dangerously-skip-permissions');
+      expect(agySkip).not.toContain('--mode');
+      expect(agySkip).not.toContain('--sandbox');
+      expect(agySkip).not.toContain('--settings');
     } finally {
-      if (prevAgySkip === undefined) delete process.env.AGY_SKIP_PERMISSIONS;
-      else process.env.AGY_SKIP_PERMISSIONS = prevAgySkip;
+      if (prevAgyMode === undefined) delete process.env.AGY_MODE;
+      else process.env.AGY_MODE = prevAgyMode;
     }
 
     // 4. buildPrompt omits bulky revisions snapshots and trims >30 initial events while keeping trigger event
@@ -463,6 +456,49 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
       { kind: 'slate', title: '调用 slate read（读取卡片）', detail: 'slate read' },
       { kind: 'message', title: '阶段回复', detail: '已完成排查并更新文档' },
     ]);
+
+    // Extract tool details from nested tool_info.parameters and defer detail-less PENDING updates
+    const nestedState: AgyStreamState = { sessionId: null, completed: false };
+    const nestedSteps: Array<{ kind: string; title: string; detail?: string }> = [];
+    const nestedCallbacks = { onStep: (s: { kind: string; title: string; detail?: string }) => nestedSteps.push(s) };
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: { step_index: 3, step_type: 'read_file', state: 'PENDING' },
+      }),
+      nestedState,
+      nestedCallbacks,
+    );
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: {
+          step_index: 3,
+          step_type: 'read_file',
+          state: 'ACTIVE',
+          tool_info: { tool_name: 'read_file', parameters: { Path: 'apps/web/src/style.css' } },
+        },
+      }),
+      nestedState,
+      nestedCallbacks,
+    );
+    applyAgyStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: {
+          step_index: 4,
+          step_type: 'run_command',
+          state: 'ACTIVE',
+          run_command: { CommandLine: 'pnpm check' },
+        },
+      }),
+      nestedState,
+      nestedCallbacks,
+    );
+    expect(nestedSteps).toEqual([
+      { kind: 'tool', title: '读取文件', detail: 'apps/web/src/style.css' },
+      { kind: 'command', title: '执行命令', detail: 'pnpm check' },
+    ]);
   });
 
   it('parses Codex stream-json errors, transient recovery, steps, and stderr summaries', () => {
@@ -624,6 +660,47 @@ exit 1`,
       expect(codexErr.authFailure).toBeUndefined();
       expect(codexErr.errorMessage).toBe('Error: model not found');
       expect(JSON.parse(readFileSync(codexErrRecord, 'utf8')).stderrTail).toContain('Error: model not found');
+
+      // 6. Claude Code exit 0 without any result event must NOT silently report completed=true
+      process.env.CLAUDE_BIN = writeFakeBin(
+        'fake-claude-silent-exit',
+        `cat >/dev/null
+echo 'permission denied in dontAsk mode' >&2
+exit 0`,
+      );
+      const claudeSilentRecord = path.join(tmp, 'claude-silent.json');
+      const claudeSilent = await createClaudeCodeDriver().run({
+        prompt: 'run task',
+        workDir: tmp,
+        binDir,
+        signal: new AbortController().signal,
+        recordFile: claudeSilentRecord,
+        onSessionStarted: async () => {},
+      });
+      expect(claudeSilent.completed).toBe(false);
+      expect(claudeSilent.errorMessage).toContain('permission denied in dontAsk mode');
+      expect(JSON.parse(readFileSync(claudeSilentRecord, 'utf8')).stderrTail).toContain(
+        'permission denied in dontAsk mode',
+      );
+
+      // 7. Antigravity preserves stderrTail even when status=SUCCESS yields empty finalOutput
+      process.env.AGY_BIN = writeFakeBin(
+        'fake-agy-empty',
+        `echo 'plan approval required' >&2
+printf '%s\\n' '{"event":"init","conversation_id":"a-empty"}'
+printf '%s\\n' '{"event":"result","result":{"conversation_id":"a-empty","status":"SUCCESS"}}'`,
+      );
+      const agyEmptyRecord = path.join(tmp, 'agy-empty.json');
+      const agyEmpty = await createAntigravityDriver().run({
+        prompt: 'draft card',
+        workDir: tmp,
+        binDir,
+        signal: new AbortController().signal,
+        recordFile: agyEmptyRecord,
+        onSessionStarted: async () => {},
+      });
+      expect(agyEmpty.finalOutput).toBeUndefined();
+      expect(JSON.parse(readFileSync(agyEmptyRecord, 'utf8')).stderrTail).toContain('plan approval required');
     } finally {
       if (prevClaude === undefined) delete process.env.CLAUDE_BIN;
       else process.env.CLAUDE_BIN = prevClaude;
