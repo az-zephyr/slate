@@ -30,6 +30,8 @@ cpSync(path.join(root, 'apps/api/dist'), path.join(cliDir, 'dist/api'), { recurs
 cpSync(path.join(root, 'apps/agent/dist'), path.join(cliDir, 'dist/agent'), { recursive: true });
 cpSync(path.join(root, 'apps/web/dist'), path.join(cliDir, 'dist/web'), { recursive: true });
 cpSync(path.join(root, 'scripts/slate-cli.mjs'), path.join(cliDir, 'scripts/slate-cli.mjs'));
+cpSync(path.join(root, 'scripts/slate-cli-help.mjs'), path.join(cliDir, 'scripts/slate-cli-help.mjs'));
+cpSync(path.join(root, 'scripts/slate-cli-compact.mjs'), path.join(cliDir, 'scripts/slate-cli-compact.mjs'));
 cpSync(path.join(root, 'scripts/git-worktree.mjs'), path.join(cliDir, 'scripts/git-worktree.mjs'));
 cpSync(path.join(root, 'skills/slate-card/SKILL.md'), path.join(cliDir, 'skills/slate-card/SKILL.md'));
 cpSync(path.join(root, 'README.md'), path.join(cliDir, 'README.md'));

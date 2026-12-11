@@ -78,6 +78,10 @@ export function resolveCardWorktreeTarget(repoDir, { cardId, agentId, driver }) 
 }
 
 export async function ensureWorktree(repoDir, worktreeDir, branch) {
+  const rel = path.relative(repoDir, worktreeDir);
+  if (rel === '.slate-worktrees' || rel.startsWith(`.slate-worktrees${path.sep}`)) {
+    await ensureGitInfoExclude(repoDir, ['.slate-worktrees/']);
+  }
   try {
     if ((await stat(worktreeDir)).isDirectory()) return { ok: true, created: false, workDir: worktreeDir, branch };
     return { ok: false, created: false, error: `目标路径已存在但不是目录：${worktreeDir}` };

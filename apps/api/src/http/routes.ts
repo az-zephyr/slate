@@ -310,8 +310,42 @@ export function registerRoutes(
       if (!existing.rowCount) throw new HttpError(404, 'Project not found');
       const count = (await client.query<{ c: number }>('SELECT COUNT(*) AS c FROM projects')).rows[0]!.c;
       if (count <= 1) throw new HttpError(422, 'At least one project must be kept');
+      const runningCardAgents = (
+        await client.query<{ agent_id: string; card_id: string }>(
+          `SELECT cp.agent_id, cp.card_id
+           FROM card_participants cp
+           JOIN cards c ON c.id = cp.card_id
+           WHERE c.project_id = $1
+             AND (cp.state = 'running' OR (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+          [id],
+        )
+      ).rows;
+      const runningAssistantRuns = (
+        await client.query<{ id: string; agent_id: string }>(
+          `SELECT id, agent_id
+           FROM project_assistant_runs
+           WHERE project_id = $1 AND status = 'running'`,
+          [id],
+        )
+      ).rows;
       attachmentPaths = await collectStoragePathsForProject(client, id);
       await client.query('DELETE FROM projects WHERE id = $1', [id]);
+      for (const running of runningCardAgents) {
+        notifyAfterCommit(client, streams.publish, {
+          type: 'command',
+          command: 'stop-agent',
+          agentId: running.agent_id,
+          cardId: running.card_id,
+        });
+      }
+      for (const run of runningAssistantRuns) {
+        notifyAfterCommit(client, streams.publish, {
+          type: 'command',
+          command: 'stop-assistant-run',
+          agentId: run.agent_id,
+          runId: run.id,
+        });
+      }
       notifyAfterCommit(client, streams.publish, { type: 'board_updated', reason: 'project_deleted' });
     });
     if (attachmentPaths.length > 0) {

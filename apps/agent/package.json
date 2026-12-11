@@ -6,7 +6,7 @@
     "start": "tsx src/cli.ts",
     "start:multi": "tsx src/multi.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run && node --test ../../scripts/slate-cli.test.mjs"
+    "test": "vitest run && node --test ../../scripts/slate-cli.test.mjs ../../scripts/slate-cli-files.test.mjs ../../scripts/slate-cli-compact.test.mjs"
   },
   "dependencies": {
     "@slate/contracts": "workspace:*",

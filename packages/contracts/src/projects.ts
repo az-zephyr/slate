@@ -1,0 +1,181 @@
+import { z } from 'zod';
+import { type DriverType, driverTypeSchema, httpUrlSchema, pathText, shortText } from './shared.ts';
+
+export const authModeSchema = z.enum(['device_flow', 'local_session', 'api_key', 'none']);
+export type AuthMode = z.infer<typeof authModeSchema>;
+
+export const loginStateSchema = z.enum(['unknown', 'logged_in', 'logged_out', 'expired', 'error']);
+export type LoginState = z.infer<typeof loginStateSchema>;
+
+export const loginRequestStatusSchema = z.enum([
+  'pending',
+  'starting',
+  'waiting_user',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'expired',
+]);
+export type LoginRequestStatus = z.infer<typeof loginRequestStatusSchema>;
+
+export const parallelModeSchema = z.enum(['auto', 'worktree', 'isolated_dir', 'shared']);
+export type ParallelMode = z.infer<typeof parallelModeSchema>;
+
+export const projectCreateSchema = z
+  .object({
+    name: shortText,
+    description: z.string().trim().max(2000).default(''),
+    rootPath: pathText.default(''),
+    defaultAgentId: z.string().uuid().nullable().optional(),
+    parallelMode: parallelModeSchema.default('auto'),
+  })
+  .strict();
+export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
+
+export const projectUpdateSchema = z
+  .object({
+    name: shortText.optional(),
+    description: z.string().trim().max(2000).optional(),
+    rootPath: pathText.optional(),
+    defaultAgentId: z.string().uuid().nullable().optional(),
+    parallelMode: parallelModeSchema.optional(),
+  })
+  .strict();
+export type ProjectUpdateInput = z.infer<typeof projectUpdateSchema>;
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  rootPath: string;
+  defaultAgentId: string | null;
+  parallelMode: ParallelMode;
+  createdAt: string;
+}
+
+export const agentRegisterSchema = z
+  .object({
+    name: shortText,
+    driver: driverTypeSchema,
+    authMode: authModeSchema.optional(),
+    projectId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
+export type AgentRegisterInput = z.infer<typeof agentRegisterSchema>;
+
+export const agentUpdateSchema = z
+  .object({
+    name: shortText.optional(),
+    enabled: z.boolean().optional(),
+    projectId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
+export type AgentUpdateInput = z.infer<typeof agentUpdateSchema>;
+
+export const agentPresenceReportSchema = z
+  .object({
+    adapterInstanceId: z.string().trim().min(1).max(80),
+    hostLabel: z.string().trim().min(1).max(200),
+    sseConnected: z.boolean(),
+    lastEventCursor: z.string().regex(/^\d+$/),
+    driver: driverTypeSchema.optional(),
+    authMode: authModeSchema.optional(),
+    loginState: loginStateSchema,
+    loginMessage: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type AgentPresenceReport = z.infer<typeof agentPresenceReportSchema>;
+
+export const agentLoginProgressSchema = z
+  .object({
+    status: z.enum(['starting', 'waiting_user', 'succeeded', 'failed', 'cancelled', 'expired']),
+    verificationUri: httpUrlSchema(500).optional(),
+    userCode: z.string().trim().min(1).max(40).optional(),
+    expiresAt: z.string().trim().datetime({ offset: true }).max(40).optional(),
+    message: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type AgentLoginProgress = z.infer<typeof agentLoginProgressSchema>;
+
+export interface AgentLoginRequest {
+  id: string;
+  status: LoginRequestStatus;
+  verificationUri?: string;
+  userCode?: string;
+  expiresAt: string;
+  message?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentActiveCard {
+  cardId: string;
+  title: string;
+  activityText: string;
+  workDir: string | null;
+  branch: string | null;
+  leaseUntil: string;
+}
+
+export interface AgentInfo {
+  id: string;
+  name: string;
+  driver: DriverType;
+  authMode: AuthMode;
+  projectId: string | null;
+  enabled: boolean;
+  online: boolean;
+  sseConnected: boolean;
+  hostLabel: string | null;
+  adapterInstanceId: string | null;
+  lastHeartbeatAt: string | null;
+  lastEventCursor: string | null;
+  loginState: LoginState;
+  loginMessage: string | null;
+  loginReportedAt: string | null;
+  activeCards: AgentActiveCard[];
+  loginRequest: AgentLoginRequest | null;
+  createdAt: string;
+}
+
+export interface AgentPresenceAck {
+  ok: true;
+  pendingLoginRequest: Pick<
+    AgentLoginRequest,
+    'id' | 'status' | 'expiresAt' | 'message' | 'createdAt' | 'updatedAt'
+  > | null;
+}
+
+export interface AgentRedetectFailure {
+  driver: DriverType;
+  message: string;
+}
+
+export interface AgentRedetectResult {
+  detected: DriverType[];
+  started: DriverType[];
+  alreadyRunning: DriverType[];
+  pending: DriverType[];
+  failed: AgentRedetectFailure[];
+}
+
+export interface AgentIdentity {
+  id: string;
+  name: string;
+  driver: DriverType;
+  authMode: AuthMode;
+  projectId: string | null;
+  enabled: boolean;
+}
+
+export const localDirectoryPickSchema = z
+  .object({
+    initialPath: pathText.optional(),
+  })
+  .strict();
+export type LocalDirectoryPickInput = z.infer<typeof localDirectoryPickSchema>;
+
+export interface LocalDirectoryPickResult {
+  path: string | null;
+  cancelled: boolean;
+}

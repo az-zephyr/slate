@@ -31,7 +31,7 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- [ ] 定向减法体检：`packages/contracts/src/index.ts`（902 行）已超 ~800 行阈值，按业务域（项目与 Agent、卡片与协作、运行步骤流、项目助手等）扁平拆分并由 `index.ts` 统一重导出，同时顺带清理未引用的死代码或冗余导出。
+- （暂无）
 
 ---
 
@@ -39,9 +39,9 @@
 
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
-| 2026-12-08 01:39 | 真实故障与数据一致性 | 修复 `AssistantRunner` 在准备/执行/上报 `succeeded` 抛未预期异常时仅打日志不回传终态导致项目助手任务永久卡在 `running` 的故障，同时补齐异常路径的临时附件目录清理与准备阶段取消跳过拉起 CLI，并补充对应单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): report terminal status when assistant run throws or aborts during setup` |
-| 2026-12-08 09:39 | 真实故障与数据一致性 | 修复 `AgentLoop` 持久化状态时从未清理已完成任务导致 `agent-cursor-*.json` 与内存 `state.jobs` 无限增长的问题：在 `save()` 前裁剪 `phase === 'done'` 且 `serverSeq <= cursor` 的历史记录，保留活跃与游标之后的任务并补充单测 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): prune completed jobs at or below cursor when persisting loop state` |
-| 2026-12-08 17:40 | 真实故障与数据一致性 | 修复 `stopCardAgent` 及卡片移回 `todo` 自动止停时仅将 `card_participants` 置为 `paused`、未同步收口 `card_agent_runs` 导致离线/崩溃止停后运行记录长期卡在 `running` 的问题：新增 `stopRunningCardRuns` 同步置为 `stopped` 并推送 `card_run_step` SSE，同时补充对应单测 | `pnpm check` / `pnpm build` 全通过 | `fix(api): close running card_agent_runs when stopping an agent` |
+| 2026-12-10 01:38 | 真实故障与数据一致性 | 修复绑定 Git 仓库在 `auto` / `worktree` 模式及 `slate worktree` 下创建的 `.slate-actors/` 与 `.slate-worktrees/` 未写入 `.git/info/exclude` 导致宿主仓库 `git status` 被未跟踪目录污染的问题，并补充工作区与 CLI 单测验证宿主仓库保持干净 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): exclude managed .slate-actors and .slate-worktrees via git info/exclude` |
+| 2026-12-10 09:40 | 定向减法体检与文档同步 | 将 1117 行的 `scripts/slate-cli.mjs` 按职责扁平拆分为帮助/错误格式化（`slate-cli-help.mjs`）、精简投影（`slate-cli-compact.mjs`）与命令分发主入口并同步 `scripts/build-cli.mjs` 打包清单；将 1146 行的 `scripts/slate-cli.test.mjs` 按业务域拆分为核心命令、文件/Worktree、精简投影 3 个测试文件与共享夹具 | `pnpm check` / `pnpm build` 全通过 | `refactor(cli): split slate-cli help, compact projections, and domain tests` |
+| 2026-12-10 17:41 | 真实故障与数据一致性 | 修复删除运行中卡片或项目时未通知本地 Agent 中止执行，且 `AgentLoop` 遇到 404/403 终态错误会误标 `recover` 并触发 `onIdle -> tick` 死循环的问题；为 `BoardApi` 补齐带状态码的 `BoardApiError`，并在 API 与 Agent 单测中覆盖删除停机和 404 丢弃行为 | `pnpm check` / `pnpm build` 全通过 | `fix(agent): stop active runs on delete and drop 404/403 loop jobs` |
 
 ---
 

@@ -132,6 +132,9 @@ export async function prepareCardWorkspace(options: {
       `请阅读并遵循 ${relSkillDir}/SKILL.md，使用 PATH 上的 slate CLI 读写与编辑任务卡片。\n`,
       { mode: 0o600 },
     );
+    if (projectRoot) {
+      await ensureGitInfoExclude(projectRoot, ['.slate-actors/']);
+    }
   } else {
     // Keep real business Git repos & worktrees clean without touching .gitignore or user AGENTS.md/CLAUDE.md.
     await ensureGitInfoExclude(workDir, ['.agents/skills/slate-card/', '.claude/skills/slate-card/']);

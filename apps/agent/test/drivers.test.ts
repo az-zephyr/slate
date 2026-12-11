@@ -29,7 +29,7 @@ import {
   findExecutable,
 } from '../src/drivers/types.js';
 import { resolveUserPath } from '../src/local.js';
-import { buildPrompt } from '../src/loop.js';
+import { buildPrompt } from '../src/prompt.js';
 
 describe('CLI Drivers, Args & Stream Parsing', () => {
   it('builds valid headless args for codex, claude-code, and antigravity', () => {

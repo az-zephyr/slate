@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CardEvent } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
-import { AgentLoop, buildPrompt, CARD_FETCH_EVENT_LIMIT, isTargetedToAgent } from '../src/loop.js';
+import { BoardApiError } from '../src/api.js';
+import { AgentLoop, CARD_FETCH_EVENT_LIMIT, isTargetedToAgent } from '../src/loop.js';
+import { buildPrompt } from '../src/prompt.js';
 import {
   makeCommentEvent,
   makeLoopOptions,
@@ -710,6 +712,67 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       };
       expect(persisted.cursor).toBe('6');
       expect(persisted.jobs.map(j => [j.event.id, j.phase])).toEqual([[futureDone.id, 'done']]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('drops card jobs without looping into recover when the card is deleted (HTTP 404)', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-loop-404-test-'));
+    try {
+      const evQueued = makeCommentEvent({
+        id: '55555555-5555-4555-8555-555555555404',
+        serverSeq: '1',
+        text: '@Codex 处理已删卡片',
+      });
+
+      let cardFetches = 0;
+      let driverCalls = 0;
+      let poll = 0;
+      const loop = new AgentLoop(
+        {
+          events: async () => {
+            poll += 1;
+            return poll === 1
+              ? { events: [evQueued], nextCursor: '1', hasMore: false }
+              : { events: [], nextCursor: '1', hasMore: false };
+          },
+          card: async () => {
+            cardFetches += 1;
+            throw new BoardApiError(404, '看板 API 404: 卡片不存在');
+          },
+          project: async () => makeTestProject(tmp),
+          comment: async () => evQueued,
+          processing: async () => ({ ok: true }),
+          processingClear: async () => ({ ok: true }),
+        },
+        makeTestDriver(async () => {
+          driverCalls += 1;
+          return makeSuccessResult('codex', 'unused');
+        }),
+        makeLoopOptions(tmp, { cardId: TEST_CARD_ID }),
+      );
+
+      let idleCount = 0;
+      const settled = new Promise<void>(resolve => {
+        loop.onIdle = () => {
+          idleCount += 1;
+          // Mirror watchEvents: re-tick on idle; if 404 had left a recover job this would loop infinitely.
+          void loop.tick().then(() => {
+            if (!loop.busy) resolve();
+          });
+        };
+      });
+
+      await loop.init();
+      await loop.tick();
+      await settled;
+      await loop.stop();
+
+      expect(cardFetches).toBe(1);
+      expect(driverCalls).toBe(0);
+      expect(idleCount).toBe(1);
+      expect(loop.state.jobs).toEqual([]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
