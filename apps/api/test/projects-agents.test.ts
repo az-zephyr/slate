@@ -745,4 +745,78 @@ describe('Projects & Agents API', () => {
       await trackedApp.close();
     }
   });
+
+  it('publishes stop commands for running card and assistant runs when deleting an agent', async () => {
+    const published: BoardNotification[] = [];
+    const streams = new BoardEventStreams();
+    const originalPublish = streams.publish;
+    streams.publish = n => {
+      published.push(n);
+      originalPublish(n);
+    };
+    const trackedApp = await createApp({
+      pool: db.pool,
+      sandboxRoot: sandboxDir,
+      uploadsRoot: uploadsDir,
+      streams,
+    });
+    try {
+      const reg = (
+        await trackedApp.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+      ).json();
+      const agentHeaders = { authorization: `Bearer ${reg.token}` };
+      const project = (
+        await trackedApp.inject({
+          method: 'POST',
+          url: '/v1/projects',
+          payload: { name: '测试项目', defaultAgentId: reg.agent.id },
+        })
+      ).json();
+      const card = (
+        await trackedApp.inject({
+          method: 'POST',
+          url: '/v1/cards',
+          payload: { projectId: project.id, title: '运行中卡片', status: 'doing' },
+        })
+      ).json();
+      await trackedApp.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/processing`,
+        headers: agentHeaders,
+        payload: { activityText: '处理中' },
+      });
+      const assistantRun = (
+        await trackedApp.inject({
+          method: 'POST',
+          url: '/v1/assistant/runs',
+          payload: { projectId: project.id, kind: 'assistant_chat', prompt: '盘点进展', agentId: reg.agent.id },
+        })
+      ).json();
+      const claimRes = await trackedApp.inject({
+        method: 'POST',
+        url: '/v1/agents/assistant-runs/claim',
+        headers: agentHeaders,
+        payload: {},
+      });
+      expect(claimRes.statusCode).toBe(200);
+
+      published.length = 0;
+      const delRes = await trackedApp.inject({ method: 'DELETE', url: `/v1/agents/${reg.agent.id}` });
+      expect(delRes.statusCode).toBe(200);
+      expect(published).toContainEqual({
+        type: 'command',
+        command: 'stop-agent',
+        agentId: reg.agent.id,
+        cardId: card.id,
+      });
+      expect(published).toContainEqual({
+        type: 'command',
+        command: 'stop-assistant-run',
+        agentId: reg.agent.id,
+        runId: assistantRun.id,
+      });
+    } finally {
+      await trackedApp.close();
+    }
+  });
 });

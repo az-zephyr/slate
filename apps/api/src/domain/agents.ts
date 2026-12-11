@@ -304,8 +304,26 @@ export async function updateAgent(
 
 export async function deleteAgent(pool: Pool, agentId: string, publish?: PublishNotification) {
   await transaction(pool, async client => {
-    const res = await client.query('DELETE FROM agents WHERE id = $1', [agentId]);
-    if (!res.rowCount) throw new HttpError(404, 'Agent not found');
+    const existing = await client.query('SELECT 1 FROM agents WHERE id = $1', [agentId]);
+    if (!existing.rowCount) throw new HttpError(404, 'Agent not found');
+    const runningCards = (
+      await client.query<{ card_id: string }>(
+        `SELECT card_id
+         FROM card_participants
+         WHERE agent_id = $1
+           AND (state = 'running' OR (processing_until IS NOT NULL AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+        [agentId],
+      )
+    ).rows;
+    const runningAssistantRuns = (
+      await client.query<{ id: string }>(
+        `SELECT id
+         FROM project_assistant_runs
+         WHERE agent_id = $1 AND status = 'running'`,
+        [agentId],
+      )
+    ).rows;
+    await client.query('DELETE FROM agents WHERE id = $1', [agentId]);
     const clearedProjects = (
       await client.query<{ id: string }>(
         'UPDATE projects SET default_agent_id = NULL WHERE default_agent_id = $1 RETURNING id',
@@ -317,6 +335,22 @@ export async function deleteAgent(pool: Pool, agentId: string, publish?: Publish
       client,
       clearedProjects.map(p => p.id),
     );
+    for (const running of runningCards) {
+      notifyAfterCommit(client, publish, {
+        type: 'command',
+        command: 'stop-agent',
+        agentId,
+        cardId: running.card_id,
+      });
+    }
+    for (const run of runningAssistantRuns) {
+      notifyAfterCommit(client, publish, {
+        type: 'command',
+        command: 'stop-assistant-run',
+        agentId,
+        runId: run.id,
+      });
+    }
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_deleted' });
   });
   return { ok: true as const };
