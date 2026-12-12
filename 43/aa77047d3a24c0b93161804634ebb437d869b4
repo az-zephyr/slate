@@ -1,0 +1,27 @@
+apps/web/src/card-drawer/CardCollaboratorsSection.tsx
+  s_0e43e4c89f4756::t_db9c7b6403628c 372
+apps/web/src/BoardTopbar.tsx
+  s_0e43e4c89f4756::t_6ee8fa5d1246f6 145
+apps/web/src/style.css
+  s_0e43e4c89f4756::t_6ee8fa5d1246f6 1205,1213,1228-1232,6269-6282
+  s_0e43e4c89f4756::t_e603ded10e129b 1791-1799,2011-2039,2092-2117,2184-2188,2191-2192,2194-2196,2198-2211,2236,2240-2274,2286-2389,2424-2444,2726-2727
+  s_0e43e4c89f4756::t_1b67126afaacff 6223-6228
+  s_0e43e4c89f4756::t_db9c7b6403628c 2962,2991,3096-3097,3108-3114
+  s_0e43e4c89f4756::t_62548f4d65bf87 1519-1522
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.4.5",
+  "base_commit_sha": "43aa77047d3a24c0b93161804634ebb437d869b4",
+  "prompts": {},
+  "sessions": {
+    "s_0e43e4c89f4756": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2685d-5add-7bd2-9a41-353e98186d65",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "allenZhang <allenzhang570@gmail.com>"
+    }
+  }
+}
