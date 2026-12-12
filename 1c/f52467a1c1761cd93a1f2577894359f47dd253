@@ -1,0 +1,36 @@
+docs/assets/promo/checks.txt
+  s_0ad37255e2c98b::t_078ba68c1383bc 1-56
+docs/assets/promo/bundle.txt
+  s_0ad37255e2c98b::t_078ba68c1383bc 1-68
+README.en.md
+  s_0ad37255e2c98b::t_fcad585b9d0edc 17,28,53,55
+  s_0ad37255e2c98b::t_410d29d9fad743 1,5
+  s_0ad37255e2c98b::t_c6612ea6805dcc 3,7,11,13,15,19-22,24,26,30,32,34,36-41,43,45,47,49,51,57,59-65,67,69,72-76,79,81,84-87,90
+  s_0ad37255e2c98b::t_abe9891bfdf10a 9
+README.md
+  s_0ad37255e2c98b::t_fcad585b9d0edc 13,17,28,40,53,55
+  s_0ad37255e2c98b::t_abe9891bfdf10a 9
+  s_0ad37255e2c98b::t_410d29d9fad743 1
+  s_0ad37255e2c98b::t_d94028d1dfd29f 3,5,7,11,15,19-22,24,26,30,32,34,36-39,41,43,45,47,49,51,57,59-65,67,69,72-76,79,81,84-87,90
+docs/assets/promo/run.md
+  s_0ad37255e2c98b::t_078ba68c1383bc 2,6,8-33,35-50
+  s_0ad37255e2c98b::t_410d29d9fad743 3-4
+  s_0ad37255e2c98b::t_3bce09387f38bc 1,7,34
+  s_0ad37255e2c98b::t_abe9891bfdf10a 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.4.5",
+  "base_commit_sha": "1cf52467a1c1761cd93a1f2577894359f47dd253",
+  "prompts": {},
+  "sessions": {
+    "s_0ad37255e2c98b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a57-b378-7453-9f87-c91096483d3d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "allenZhang <allenzhang570@gmail.com>"
+    }
+  }
+}
