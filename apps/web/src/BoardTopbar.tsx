@@ -142,6 +142,7 @@ export function BoardTopbar({
             type="button"
             className={`assistant-trigger has-tooltip ${assistantOpen ? 'active' : ''}`}
             data-tooltip={t('topbar.assistantTooltip')}
+            aria-label={t('topbar.assistantLabel')}
             aria-pressed={assistantOpen}
             onClick={onToggleAssistant}
           >

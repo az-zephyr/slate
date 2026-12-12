@@ -369,7 +369,7 @@ export function CardCollaboratorsSection({
                   </div>
                   <div className="participant-right">
                     {branch && (
-                      <span className="branch-chip has-tooltip" data-tooltip={workDir ?? branch}>
+                      <span className="branch-chip has-tooltip tooltip-right" data-tooltip={workDir ?? branch}>
                         <GitBranch size={11} aria-hidden="true" /> {branch}
                       </span>
                     )}

@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from 'react';
 export type ThemeMode = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'slate.theme';
-const NEAT_STORAGE_KEY = 'slate.neatMode';
 
 function readStoredTheme(): ThemeMode {
   try {
@@ -15,46 +14,31 @@ function readStoredTheme(): ThemeMode {
   return 'light';
 }
 
-function readStoredNeatMode(): boolean {
-  try {
-    return window.localStorage.getItem(NEAT_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function applyThemePreferences(theme: ThemeMode, neatMode: boolean): void {
+export function applyThemePreferences(theme: ThemeMode): void {
   document.documentElement.dataset.theme = theme;
-  document.documentElement.dataset.neat = neatMode ? 'true' : 'false';
 }
 
 export function initThemePreferences(): void {
-  applyThemePreferences(readStoredTheme(), readStoredNeatMode());
+  applyThemePreferences(readStoredTheme());
 }
 
 export function useThemePreferences() {
   const [theme, setTheme] = useState<ThemeMode>(readStoredTheme);
-  const [neatMode, setNeatMode] = useState<boolean>(readStoredNeatMode);
 
   useEffect(() => {
-    applyThemePreferences(theme, neatMode);
+    applyThemePreferences(theme);
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-      window.localStorage.setItem(NEAT_STORAGE_KEY, neatMode ? '1' : '0');
     } catch {
       // Ignore storage write errors
     }
-  }, [theme, neatMode]);
+  }, [theme]);
 
   const toggleTheme = useCallback(() => {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const toggleNeatMode = useCallback(() => {
-    setNeatMode(prev => !prev);
-  }, []);
-
-  return { theme, neatMode, setTheme, setNeatMode, toggleTheme, toggleNeatMode };
+  return { theme, setTheme, toggleTheme };
 }
 
 /** Deterministic tilt variant (1..4) so sticky notes keep a stable subtle angle across renders. */

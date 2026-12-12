@@ -53,6 +53,8 @@ export function BoardStatusBar({
   return (
     <footer className="status-bar" role="contentinfo" aria-label={t('statusBar.ariaLabel')}>
       <div className="status-bar-left">
+        <PreferencesPopover />
+        {currentProject && <span className="status-bar-sep" aria-hidden="true" />}
         {currentProject && (
           <StatusBarProjectControls
             key={currentProject.id}
@@ -110,8 +112,6 @@ export function BoardStatusBar({
               ? t('statusBar.archivedTotal', { count: cards.length })
               : t('statusBar.total', { count: cards.length })}
         </span>
-        <span className="status-bar-sep" aria-hidden="true" />
-        <PreferencesPopover />
       </div>
     </footer>
   );
