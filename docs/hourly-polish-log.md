@@ -31,7 +31,7 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- [ ] **定向减法体检与测试分层**：`apps/api/test/projects-agents.test.ts`（822 行）已超过 `AGENTS.md` 约 800 行单文件阈值，按独立业务域拆分为 `projects.test.ts` 与 `agents.test.ts`（并顺带清理重复测试样板）
+- [ ] **定向减法体检**：`apps/web/src/card-drawer/CardCommentsSection.tsx`（820 行）已超过 `AGENTS.md` 约 800 行单文件阈值，按独立职责（评论列表/单条展示与回复输入区）做扁平拆分
 
 ---
 
@@ -41,6 +41,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-12 01:41 | 真实故障与数据一致性 | 修复 `DELETE /v1/agents/:id`（`deleteAgent`）删除运行中 Agent 时未向本地接入进程推送 `stop-agent` 与 `stop-assistant-run` 指令、导致本地 CLI 子进程在后台孤儿空转的问题，补齐与删卡/删项目一致的停机闭环及单测覆盖 | `pnpm check` / `pnpm build` 全通过 | `fix(api): publish stop commands for active runs when deleting an agent` |
 | 2026-12-12 09:37 | 真实可感知体验缺陷 | 修复 `ProjectAssistantPanel` 未按当前项目过滤在线 Agent（复用 `filterEligibleAgentsForProject`），避免绑定到其他项目的项目级 Agent 出现在助手选择器或被默认选中导致发送时触发 `403` | `pnpm check` / `pnpm build` 全通过 | `fix(web): filter project assistant online agents by active project` |
+| 2026-12-12 17:38 | 定向减法体检与测试分层 | 将超过 800 行阈值的 `apps/api/test/projects-agents.test.ts`（822 行）按业务域拆分为 `projects.test.ts`（423 行）与 `agents.test.ts`（323 行），统一在 `beforeEach` 注入事件流监听并精简重复请求样板（净减 76 行、保留全部断言） | `pnpm check` / `pnpm build` 全通过 | `refactor(api): split projects-agents test into domain files` |
 
 ---
 
