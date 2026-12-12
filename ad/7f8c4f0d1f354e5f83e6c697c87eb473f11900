@@ -1,0 +1,20 @@
+tests/e2e/slate.spec.ts
+  s_b0bdb83a877a0d::t_3a1b6d81ad5b99 89-90
+  s_b0bdb83a877a0d::t_9741e0191a2566 92-94,97-98,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.4.5",
+  "base_commit_sha": "ad7f8c4f0d1f354e5f83e6c697c87eb473f11900",
+  "prompts": {},
+  "sessions": {
+    "s_b0bdb83a877a0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268d9-cf2a-7423-bbd3-12dc4d0a62d0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "allenZhang <allenzhang570@gmail.com>"
+    }
+  }
+}
