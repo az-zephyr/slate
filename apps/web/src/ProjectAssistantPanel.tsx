@@ -11,6 +11,7 @@ import { CheckCircle2, RotateCcw, Send, Square, SquareTerminal, X } from 'lucide
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
+import { filterEligibleAgentsForProject } from './card-drawer/utils';
 import { getCardStatusLabel, joinLocaleList, useI18n } from './i18n';
 import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
@@ -53,7 +54,10 @@ export function ProjectAssistantPanel({
       })),
     [t],
   );
-  const onlineAgents = useMemo(() => agents.filter(a => a.enabled && a.online), [agents]);
+  const onlineAgents = useMemo(
+    () => filterEligibleAgentsForProject(agents, project?.id).filter(a => a.online),
+    [agents, project?.id],
+  );
   const defaultAgentId = useMemo(() => {
     if (project?.defaultAgentId && onlineAgents.some(a => a.id === project.defaultAgentId)) {
       return project.defaultAgentId;
