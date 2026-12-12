@@ -1,11 +1,12 @@
-import { AlignJustify, Globe, Moon, Settings, StickyNote, Sun } from 'lucide-react';
+import { Globe, Moon, Settings, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from './i18n';
 import { useThemePreferences } from './theme';
 
 export function PreferencesPopover() {
   const { locale, setLocale, t } = useI18n();
-  const { theme, neatMode, setTheme, setNeatMode } = useThemePreferences();
+  const { theme, toggleTheme } = useThemePreferences();
+  const isDarkMode = theme === 'dark';
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -53,82 +54,115 @@ export function PreferencesPopover() {
           aria-label={t('prefs.title')}
           className="status-popover-panel prefs-popover-panel"
         >
-          <div className="prefs-popover-title">{t('prefs.title')}</div>
+          <div className="prefs-popover-header">{t('prefs.title')}</div>
 
-          <div className="prefs-group">
-            <span className="prefs-group-label">{t('prefs.themeLabel')}</span>
-            <div className="prefs-segmented" role="radiogroup" aria-label={t('prefs.themeLabel')}>
+          <div className="prefs-popover-body">
+            <div className="prefs-row">
+              <span className="prefs-row-label">
+                {isDarkMode ? <Moon size={13} aria-hidden="true" /> : <Sun size={13} aria-hidden="true" />}
+                <span>{t('prefs.themeLabel')}</span>
+              </span>
               <button
                 type="button"
-                role="radio"
-                aria-checked={theme === 'light'}
-                className={`prefs-seg-btn ${theme === 'light' ? 'active' : ''}`}
-                onClick={() => setTheme('light')}
+                role="switch"
+                aria-checked={isDarkMode}
+                aria-label={isDarkMode ? t('theme.switchToLight') : t('theme.switchToDark')}
+                title={isDarkMode ? t('theme.switchToLight') : t('theme.switchToDark')}
+                className={`theme-toggle-container ${isDarkMode ? 'dark' : 'light'}`}
+                onClick={toggleTheme}
               >
-                <Sun size={13} aria-hidden="true" />
-                <span>{t('prefs.themeLight')}</span>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={theme === 'dark'}
-                className={`prefs-seg-btn ${theme === 'dark' ? 'active' : ''}`}
-                onClick={() => setTheme('dark')}
-              >
-                <Moon size={13} aria-hidden="true" />
-                <span>{t('prefs.themeDark')}</span>
+                {/* Background Stars (Dark mode only) */}
+                <span
+                  className="star"
+                  aria-hidden="true"
+                  style={{ width: '2px', height: '2px', top: '5px', left: '9px' }}
+                />
+                <span
+                  className="star"
+                  aria-hidden="true"
+                  style={{ width: '1.5px', height: '1.5px', top: '15px', left: '13px' }}
+                />
+                <span
+                  className="star"
+                  aria-hidden="true"
+                  style={{ width: '2px', height: '2px', top: '5px', left: '21px' }}
+                />
+                <span
+                  className="star"
+                  aria-hidden="true"
+                  style={{ width: '1px', height: '1px', top: '19px', left: '8px' }}
+                />
+                <span
+                  className="star"
+                  aria-hidden="true"
+                  style={{ width: '1.5px', height: '1.5px', top: '9px', left: '40px' }}
+                />
+
+                {/* Foreground Clouds (Light mode only) */}
+                <span
+                  className="cloud"
+                  aria-hidden="true"
+                  style={{ width: '12px', height: '12px', left: '10px', bottom: '-9px' }}
+                />
+                <span
+                  className="cloud"
+                  aria-hidden="true"
+                  style={{ width: '14px', height: '14px', left: '19px', bottom: '-8px' }}
+                />
+                <span
+                  className="cloud"
+                  aria-hidden="true"
+                  style={{ width: '17px', height: '17px', left: '29px', bottom: '-7px' }}
+                />
+                <span
+                  className="cloud"
+                  aria-hidden="true"
+                  style={{ width: '15px', height: '15px', left: '40px', bottom: '-5px' }}
+                />
+
+                {/* Main Handle (Sun / Moon) */}
+                <span className="theme-toggle-handle" aria-hidden="true">
+                  <span
+                    className="moon-crater"
+                    style={{ width: '3.5px', height: '3.5px', top: '3.5px', left: '6px' }}
+                  />
+                  <span
+                    className="moon-crater"
+                    style={{ width: '4.5px', height: '4.5px', top: '10px', left: '3.5px' }}
+                  />
+                  <span
+                    className="moon-crater"
+                    style={{ width: '2.5px', height: '2.5px', top: '12px', left: '11.5px' }}
+                  />
+                </span>
               </button>
             </div>
-          </div>
 
-          <div className="prefs-group">
-            <span className="prefs-group-label">{t('prefs.layoutLabel')}</span>
-            <div className="prefs-segmented" role="radiogroup" aria-label={t('prefs.layoutLabel')}>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={!neatMode}
-                className={`prefs-seg-btn ${!neatMode ? 'active' : ''}`}
-                onClick={() => setNeatMode(false)}
-              >
-                <StickyNote size={13} aria-hidden="true" />
-                <span>{t('prefs.layoutTilt')}</span>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={neatMode}
-                className={`prefs-seg-btn ${neatMode ? 'active' : ''}`}
-                onClick={() => setNeatMode(true)}
-              >
-                <AlignJustify size={13} aria-hidden="true" />
-                <span>{t('prefs.layoutNeat')}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="prefs-group">
-            <span className="prefs-group-label">{t('prefs.languageLabel')}</span>
-            <div className="prefs-segmented" role="radiogroup" aria-label={t('prefs.languageLabel')}>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={locale === 'zh-CN'}
-                className={`prefs-seg-btn ${locale === 'zh-CN' ? 'active' : ''}`}
-                onClick={() => setLocale('zh-CN')}
-              >
-                <Globe size={12} aria-hidden="true" />
-                <span>中文</span>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={locale === 'en'}
-                className={`prefs-seg-btn ${locale === 'en' ? 'active' : ''}`}
-                onClick={() => setLocale('en')}
-              >
-                <span>English</span>
-              </button>
+            <div className="prefs-row">
+              <span className="prefs-row-label">
+                <Globe size={13} aria-hidden="true" />
+                <span>{t('prefs.languageLabel')}</span>
+              </span>
+              <div className="prefs-segmented" role="radiogroup" aria-label={t('prefs.languageLabel')}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={locale === 'zh-CN'}
+                  className={`prefs-seg-btn ${locale === 'zh-CN' ? 'active' : ''}`}
+                  onClick={() => setLocale('zh-CN')}
+                >
+                  <span>中文</span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={locale === 'en'}
+                  className={`prefs-seg-btn ${locale === 'en' ? 'active' : ''}`}
+                  onClick={() => setLocale('en')}
+                >
+                  <span>EN</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

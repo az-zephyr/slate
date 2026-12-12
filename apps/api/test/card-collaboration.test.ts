@@ -627,4 +627,66 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       reason: 'deleted',
     });
   });
+
+  it('auto-populates replyTo for agent comments triggered by a comment event, but not for card_created triggers', async () => {
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
+    ).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '回复归属测试', rootPath: sandboxDir },
+      })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '回复测试卡', mentions: [reg.agent.id] },
+      })
+    ).json();
+    const createEvent = card.events[0];
+
+    // 1. Triggered by card_created -> independent agent comment should NOT get replyTo
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: { eventId: createEvent.id, activityText: '处理建卡' },
+    });
+    const standalone = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        headers: { authorization: `Bearer ${reg.token}` },
+        payload: { text: '独立架构摸底结论' },
+      })
+    ).json();
+    expect(standalone.data.replyTo).toBeUndefined();
+
+    // 2. Triggered by a human comment -> agent reply should auto-populate replyTo
+    const humanComment = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        payload: { text: '能给几个重点方向吗', mentions: [reg.agent.id] },
+      })
+    ).json();
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: { eventId: humanComment.id, activityText: '回答问题' },
+    });
+    const agentReply = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        headers: { authorization: `Bearer ${reg.token}` },
+        payload: { text: '建议聚焦以下方向' },
+      })
+    ).json();
+    expect(agentReply.data.replyTo).toBe(humanComment.id);
+  });
 });

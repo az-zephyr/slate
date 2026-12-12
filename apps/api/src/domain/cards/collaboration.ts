@@ -53,6 +53,27 @@ export async function addComment(
       if (!replyEvent) throw new HttpError(400, 'Reply target event not found');
     }
 
+    let resolvedReplyTo = input.replyTo;
+    if (!resolvedReplyTo && actor.kind === 'agent') {
+      const activeReplyTarget = (
+        await client.query<{ id: string }>(
+          `SELECT e.id
+             FROM card_participants cp
+             JOIN card_events e
+               ON e.card_id = cp.card_id
+              AND e.id = cp.processing_event_id
+            WHERE cp.card_id = $1
+              AND cp.agent_id = $2
+              AND cp.processing_event_id IS NOT NULL
+              AND e.type = 'comment'`,
+          [cardId, actor.id],
+        )
+      ).rows[0];
+      if (activeReplyTarget) {
+        resolvedReplyTo = activeReplyTarget.id;
+      }
+    }
+
     let mentionAgents: Array<{ id: string; name: string; driver: DriverType }> = [];
     let targetActorIds: string[] = [];
     let routingReason: RoutingReason = 'none';
@@ -131,7 +152,7 @@ export async function addComment(
         targetActorIds,
         routingReason,
         ...(uniqueAttachmentIds.length > 0 ? { attachmentIds: uniqueAttachmentIds } : {}),
-        ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+        ...(resolvedReplyTo ? { replyTo: resolvedReplyTo } : {}),
         ...(input.relatesTo ? { relatesTo: input.relatesTo } : {}),
       },
       publish,

@@ -655,9 +655,6 @@ body {
 .kanban-card.tilt-4 {
   --tilt: 0.75deg;
 }
-:root[data-neat="true"] .kanban-card {
-  --tilt: 0deg;
-}
 
 /* Matte Washi Tape at Top Center */
 .kanban-card::before {
@@ -834,41 +831,82 @@ body {
   transform: translateY(0);
 }
 
+.prefs-trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .prefs-popover-panel {
-  left: auto;
-  right: 0;
-  width: 256px;
-  padding: 14px;
-  border-radius: 16px;
-  gap: 12px;
+  left: 0;
+  right: auto;
+  width: 220px;
+  padding: 0;
+  border-radius: 14px;
+  gap: 0;
+  overflow: hidden;
+  border-color: var(--border-strong);
+  box-shadow:
+    var(--shadow-lg),
+    inset 0 1px 0 rgba(255, 253, 248, 0.08);
 }
 
-.prefs-popover-title {
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--ink);
-  padding-bottom: 8px;
-  border-bottom: 1px dashed var(--edge-subtle);
+:root[data-theme="light"] .prefs-popover-panel {
+  box-shadow:
+    var(--shadow-lg),
+    inset 0 1px 0 rgba(255, 253, 248, 0.72);
 }
 
-.prefs-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.prefs-group-label {
+.prefs-popover-header {
+  padding: 9px 14px 8px;
   font-size: 11.5px;
   font-weight: 650;
+  letter-spacing: 0.01em;
   color: var(--ink-muted);
+  border-bottom: 1px solid var(--edge-subtle);
+}
+
+.prefs-popover-body {
+  padding: 4px 14px 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.prefs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+}
+
+.prefs-row + .prefs-row {
+  border-top: 1px solid var(--edge-subtle);
+}
+
+.prefs-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.prefs-row-label svg {
+  color: var(--ink-muted);
+  flex-shrink: 0;
 }
 
 .prefs-segmented {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  width: 96px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
   background: var(--surface-well);
   border: 1px solid var(--edge-subtle);
   box-shadow: var(--neu-in-sm);
@@ -878,16 +916,16 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 8px;
+  height: 100%;
+  padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ink-muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
   transition:
     background 0.14s ease,
     color 0.14s ease,
@@ -897,14 +935,140 @@ body {
 .prefs-seg-btn:hover {
   color: var(--ink);
 }
+.prefs-seg-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 .prefs-seg-btn.active {
   background: var(--surface-raised);
-  border-color: var(--edge-highlight);
+  border-color: var(--border-strong);
   box-shadow: var(--neu-out-sm);
   color: var(--ink);
 }
-.prefs-seg-btn.active svg {
-  color: var(--accent);
+
+/* Sun / Moon Scenic Theme Toggle (ported from InsightWeaver) */
+.theme-toggle-container {
+  width: 56px;
+  height: 28px;
+  padding: 0;
+  position: relative;
+  cursor: pointer;
+  border-radius: 100px;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition:
+    background 0.6s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.theme-toggle-container:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.theme-toggle-container.light {
+  background: linear-gradient(180deg, #4da1ff 0%, #a29bfe 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.1),
+    0 3px 8px rgba(77, 161, 255, 0.22);
+}
+
+.theme-toggle-container.dark {
+  background: linear-gradient(180deg, #1e272e 0%, #0f172a 100%);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.5),
+    0 3px 12px rgba(0, 0, 0, 0.34),
+    0 0 0 1px rgba(99, 102, 241, 0.14);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.theme-toggle-handle {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  position: absolute;
+  top: 3px;
+  transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+  z-index: 10;
+}
+
+.theme-toggle-container.light .theme-toggle-handle {
+  left: 3px;
+  background: radial-gradient(circle at 30% 30%, #ffd32a, #f1c40f);
+  box-shadow:
+    0 0 10px rgba(241, 196, 15, 0.8),
+    0 0 20px rgba(241, 196, 15, 0.3);
+}
+
+.theme-toggle-container.dark .theme-toggle-handle {
+  left: 31px;
+  background: radial-gradient(circle at 30% 30%, #f1f2f6, #ced6e0);
+  box-shadow:
+    inset -2px -2px 4px rgba(0, 0, 0, 0.1),
+    0 0 10px rgba(206, 214, 224, 0.4);
+}
+
+.moon-crater {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.08);
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0.5);
+  transition: all 0.4s ease;
+}
+.theme-toggle-container.dark .moon-crater {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.cloud {
+  position: absolute;
+  z-index: 12;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 50%;
+  transition: all 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+  filter: blur(0.5px);
+  pointer-events: none;
+}
+.theme-toggle-container.dark .cloud {
+  transform: translateY(35px) scale(0.8);
+  opacity: 0;
+}
+.theme-toggle-container.light .cloud {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+}
+
+@keyframes themeTwinkle {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+.star {
+  position: absolute;
+  background: #ffffff;
+  border-radius: 50%;
+  opacity: 0;
+  transition: all 0.5s ease;
+  box-shadow: 0 0 4px #ffffff;
+}
+.theme-toggle-container.dark .star {
+  opacity: 0.8;
+  animation: themeTwinkle 3s infinite ease-in-out;
+}
+.theme-toggle-container.dark .star:nth-child(2) {
+  animation-delay: 1s;
+}
+.theme-toggle-container.dark .star:nth-child(3) {
+  animation-delay: 2s;
 }
 
 /* ==========================================================================
@@ -1310,7 +1474,6 @@ body {
   background: var(--ink);
 }
 
-:root[data-theme="dark"] .issue-comment-card,
 :root[data-theme="dark"] .assistant-panel,
 :root[data-theme="dark"] .assistant-header,
 :root[data-theme="dark"] .assistant-composer {
