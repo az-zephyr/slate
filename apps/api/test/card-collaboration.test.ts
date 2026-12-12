@@ -628,7 +628,7 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
     });
   });
 
-  it('auto-populates replyTo for agent comments triggered by a comment event, but not for card_created triggers', async () => {
+  it('preserves explicit replyTo without implicitly binding agent comments to active processing events', async () => {
     const reg = (
       await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
     ).json();
@@ -646,26 +646,7 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
         payload: { projectId: project.id, title: '回复测试卡', mentions: [reg.agent.id] },
       })
     ).json();
-    const createEvent = card.events[0];
 
-    // 1. Triggered by card_created -> independent agent comment should NOT get replyTo
-    await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card.id}/processing`,
-      headers: { authorization: `Bearer ${reg.token}` },
-      payload: { eventId: createEvent.id, activityText: '处理建卡' },
-    });
-    const standalone = (
-      await app.inject({
-        method: 'POST',
-        url: `/v1/cards/${card.id}/comments`,
-        headers: { authorization: `Bearer ${reg.token}` },
-        payload: { text: '独立架构摸底结论' },
-      })
-    ).json();
-    expect(standalone.data.replyTo).toBeUndefined();
-
-    // 2. Triggered by a human comment -> agent reply should auto-populate replyTo
     const humanComment = (
       await app.inject({
         method: 'POST',
@@ -679,14 +660,27 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       headers: { authorization: `Bearer ${reg.token}` },
       payload: { eventId: humanComment.id, activityText: '回答问题' },
     });
-    const agentReply = (
+
+    // Omitting replyTo keeps the comment independent instead of forcing a reply link
+    const standalone = (
       await app.inject({
         method: 'POST',
         url: `/v1/cards/${card.id}/comments`,
         headers: { authorization: `Bearer ${reg.token}` },
-        payload: { text: '建议聚焦以下方向' },
+        payload: { text: '独立架构摸底结论' },
       })
     ).json();
-    expect(agentReply.data.replyTo).toBe(humanComment.id);
+    expect(standalone.data.replyTo).toBeUndefined();
+
+    // Passing explicit replyTo preserves the reply link
+    const explicitReply = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        headers: { authorization: `Bearer ${reg.token}` },
+        payload: { text: '建议聚焦以下方向', replyTo: humanComment.id },
+      })
+    ).json();
+    expect(explicitReply.data.replyTo).toBe(humanComment.id);
   });
 });
