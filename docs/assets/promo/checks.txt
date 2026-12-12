@@ -1,0 +1,56 @@
+@slate/contracts@0.0.0
+# tests 13
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 110.911833
+@slate/api@
+ ✓ test/static-web.test.ts (2 tests) 129ms
+ ✓ test/card-runs.test.ts (3 tests) 197ms
+ ✓ test/assistant.test.ts (4 tests) 256ms
+ ✓ test/projects-agents.test.ts (6 tests) 319ms
+ ✓ test/cards.test.ts (6 tests) 342ms
+ ✓ test/attachments.test.ts (5 tests) 380ms
+ ✓ test/card-collaboration.test.ts (7 tests) 379ms
+ ✓ test/body-preview.test.ts (6 tests) 2ms
+ ✓ test/decisions.test.ts (2 tests) 139ms
+ ✓ test/agent-redetect.test.ts (3 tests) 81ms
+ ✓ test/local-directory.test.ts (3 tests) 76ms
+ Test Files  11 passed (11)
+      Tests  47 passed (47)
+   Duration  1.21s (transform 682ms, setup 0ms, collect 3.13s, tests 2.30s, environment 1ms, prepare 734ms)
+@slate/agent@
+ ✓ test/assistant-runner.test.ts (9 tests) 34ms
+ ✓ test/assistant-parser.test.ts (6 tests) 79ms
+ ✓ test/loop-attachments.test.ts (2 tests) 154ms
+ ✓ test/loop-concurrency.test.ts (4 tests) 171ms
+ ✓ test/loop.test.ts (7 tests) 224ms
+ ✓ test/local-credential.test.ts (6 tests) 42ms
+ ✓ test/presence.test.ts (6 tests) 15ms
+ ✓ test/watch.test.ts (3 tests) 7ms
+ ✓ test/board-api.test.ts (6 tests) 10ms
+ ✓ test/workspace.test.ts (4 tests) 1405ms
+   ✓ Workspace & On-Demand Worktree > prepares actor dirs in auto mode while preserving explicit worktree mode  698ms
+   ✓ Workspace & On-Demand Worktree > installs native slate-card skills in shared and worktree repos while keeping git status clean and preserving user guide files  698ms
+ ✓ test/drivers.test.ts (8 tests) 3116ms
+   ✓ CLI Drivers, Args & Stream Parsing > avoids false auth failures on completed runs and extracts Codex runtime auth/stderr errors  3105ms
+ Test Files  11 passed (11)
+      Tests  61 passed (61)
+   Duration  3.51s (transform 611ms, setup 0ms, collect 1.38s, tests 5.26s, environment 1ms, prepare 678ms)
+# tests 15
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 586.981167
+@slate/web@
+# tests 28
+# pass 28
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 139.045125
