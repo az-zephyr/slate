@@ -44,12 +44,20 @@ export async function addComment(
 
     let replyEvent: { id: string; actor_kind: 'human' | 'agent'; actor_id: string } | undefined;
     if (input.replyTo) {
-      replyEvent = (
-        await client.query<{ id: string; actor_kind: 'human' | 'agent'; actor_id: string }>(
-          'SELECT id, actor_kind, actor_id FROM card_events WHERE card_id = $1 AND id = $2',
-          [cardId, input.replyTo],
-        )
-      ).rows[0];
+      const seqMatch = /^#?([1-9]\d{0,17})$/.exec(input.replyTo.trim());
+      replyEvent = seqMatch
+        ? (
+            await client.query<{ id: string; actor_kind: 'human' | 'agent'; actor_id: string }>(
+              "SELECT id, actor_kind, actor_id FROM card_events WHERE card_id = $1 AND type = 'comment' AND server_seq = $2",
+              [cardId, Number(seqMatch[1])],
+            )
+          ).rows[0]
+        : (
+            await client.query<{ id: string; actor_kind: 'human' | 'agent'; actor_id: string }>(
+              'SELECT id, actor_kind, actor_id FROM card_events WHERE card_id = $1 AND id = $2',
+              [cardId, input.replyTo],
+            )
+          ).rows[0];
       if (!replyEvent) throw new HttpError(400, 'Reply target event not found');
     }
 
@@ -131,7 +139,7 @@ export async function addComment(
         targetActorIds,
         routingReason,
         ...(uniqueAttachmentIds.length > 0 ? { attachmentIds: uniqueAttachmentIds } : {}),
-        ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+        ...(replyEvent ? { replyTo: replyEvent.id } : {}),
         ...(input.relatesTo ? { relatesTo: input.relatesTo } : {}),
       },
       publish,

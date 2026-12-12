@@ -474,6 +474,8 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       expect(fresh).toContain('## 任务正文\n这是一段很长的任务正文_MARKER');
       expect(fresh.match(/本次触发指令/g)?.length).toBe(1);
       expect(fresh).toContain('- 用户：早期历史评论');
+      expect(fresh).toContain(`[#${olderEv.serverSeq}]`);
+      expect(fresh).toContain(`- 触发评论：#${triggerEv.serverSeq}`);
       expect(fresh).not.toContain('我：');
       expect(fresh).toContain('待确认问题');
       expect(fresh).not.toContain('已结束历史问题');
@@ -519,6 +521,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       });
       expect(resumePure.startsWith('顺便把标题微调下\n')).toBe(true);
       expect(resumePure).toContain('卡片状态：doing · v4');
+      expect(resumePure).toContain(`触发评论=#${followUpEv.serverSeq}`);
       expect(resumePure).toContain('slate read --events 0');
       expect(resumePure).toContain('- 用户 更新了任务正文（body · v4）');
       expect(resumePure).not.toContain('我：');

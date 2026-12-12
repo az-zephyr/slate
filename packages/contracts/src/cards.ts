@@ -118,12 +118,21 @@ export const cardStatusChangeSchema = z
   .strict();
 export type CardStatusChangeInput = z.infer<typeof cardStatusChangeSchema>;
 
+const commentReplyRefSchema = z.union([
+  z.string().uuid(),
+  z
+    .string()
+    .trim()
+    .regex(/^#?[1-9]\d{0,17}$/, 'Expected comment UUID or sequence number (e.g. #42)'),
+  z.number().int().positive().transform(String),
+]);
+
 export const commentCreateSchema = z
   .object({
     text: z.string().trim().max(20000).default(''),
     mentions: z.array(z.string().uuid()).max(10).default([]),
     attachmentIds: z.array(z.string().uuid()).max(COMMENT_MAX_ATTACHMENTS).default([]),
-    replyTo: z.string().uuid().optional(),
+    replyTo: commentReplyRefSchema.optional(),
     relatesTo: z.string().uuid().optional(),
   })
   .strict()

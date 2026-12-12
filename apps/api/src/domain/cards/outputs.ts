@@ -146,6 +146,98 @@ export async function addCardOutput(
   return { output: hydratedOutput, card: await getCardDetail(pool, actor, cardId, uploadsRoot) };
 }
 
+export async function deleteCardOutput(
+  pool: Pool,
+  actor: RequestActor,
+  cardId: string,
+  outputId: string,
+  publish?: PublishNotification,
+  uploadsRoot = config.uploadsDir,
+): Promise<{ ok: true; removedOutput: CardOutput; card: CardDetail }> {
+  let removedOutput!: CardOutput;
+  let storagePaths: string[] = [];
+
+  await transaction(pool, async client => {
+    const current = await readCardRow(client, cardId);
+    assertAgentProjectAccess(actor, current.project_id);
+
+    const outputs = JSON.parse(current.outputs) as CardOutput[];
+    const idx = outputs.findIndex(o => o.id === outputId);
+    if (idx === -1) throw new HttpError(404, 'Output not found');
+
+    removedOutput = outputs[idx]!;
+    const nextOutputs = outputs.filter((_, i) => i !== idx);
+
+    const attRows = (
+      await client.query<{ id: string; storage_path: string }>(
+        'SELECT id, storage_path FROM card_attachments WHERE card_id = $1 AND output_id = $2',
+        [cardId, outputId],
+      )
+    ).rows;
+    storagePaths = attRows.map(r => r.storage_path).filter(Boolean);
+    if (attRows.length > 0) {
+      await client.query('DELETE FROM card_attachments WHERE card_id = $1 AND output_id = $2', [cardId, outputId]);
+    }
+
+    await client.query(
+      `UPDATE cards SET outputs = $2, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id = $1`,
+      [cardId, JSON.stringify(nextOutputs)],
+    );
+
+    if (actor.kind === 'agent') {
+      await touchParticipant(client, cardId, actor.id, undefined, `移除了产出：${removedOutput.label}`);
+    }
+
+    await appendEvent(
+      client,
+      current.project_id,
+      cardId,
+      actor,
+      'card_updated',
+      {
+        summary: `移除了产出「${removedOutput.label}」`,
+        changedFields: ['outputs'],
+        outputAction: 'deleted',
+        outputId: removedOutput.id,
+        output: removedOutput,
+      },
+      publish,
+    );
+  });
+
+  for (const relPath of storagePaths) {
+    await unlink(path.join(uploadsRoot, relPath)).catch(() => {});
+  }
+
+  return {
+    ok: true as const,
+    removedOutput,
+    card: await getCardDetail(pool, actor, cardId, uploadsRoot),
+  };
+}
+
+async function resolveLocalOutputPath(outputPath: string, baseDir: string, workDir?: string | null): Promise<string> {
+  const expanded = expandTilde(outputPath);
+  const candidates: string[] = [];
+  if (path.isAbsolute(expanded)) {
+    candidates.push(expanded);
+  } else {
+    // Prefer the author's matching checkout even when the project has a file with the same name.
+    if (workDir?.trim()) candidates.push(path.resolve(resolveUserPath(workDir), expanded));
+    candidates.push(path.resolve(resolveUserPath(baseDir), expanded));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      return await realpath(candidate);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') break;
+    }
+  }
+  throw new HttpError(404, `Local file not found: ${outputPath}`);
+}
+
 async function resolveOutputTarget(
   pool: Pool,
   actor: RequestActor,
@@ -189,11 +281,18 @@ async function resolveOutputTarget(
 
   if (!output.path?.trim()) throw new HttpError(400, 'This output has no associated local file path');
 
-  const proj = (
-    await pool.query<{ root_path: string }>('SELECT root_path FROM projects WHERE id = $1', [row.project_id])
+  const workspace = (
+    await pool.query<{ root_path: string; work_dir: string | null }>(
+      `SELECT p.root_path, cp.work_dir
+       FROM projects p
+       LEFT JOIN card_participants cp ON cp.card_id = $2 AND cp.agent_id = $3 AND cp.branch = $4
+       WHERE p.id = $1`,
+      [row.project_id, cardId, output.actorKind === 'agent' ? output.actorId : null, output.branch || null],
+    )
   ).rows[0];
+  // An agent-reported directory can locate a file, but cannot grant access outside these roots.
   const allowedRoots: string[] = [];
-  for (const candidate of [proj?.root_path, sandboxRoot]) {
+  for (const candidate of [workspace?.root_path, sandboxRoot]) {
     if (!candidate?.trim()) continue;
     try {
       allowedRoots.push(await realpath(resolveUserPath(candidate)));
@@ -202,16 +301,8 @@ async function resolveOutputTarget(
     }
   }
 
-  const baseDir = proj?.root_path?.trim() ? resolveUserPath(proj.root_path) : resolveUserPath(sandboxRoot);
-  const expandedOutputPath = expandTilde(output.path);
-  const rawPath = path.isAbsolute(expandedOutputPath) ? expandedOutputPath : path.resolve(baseDir, expandedOutputPath);
-  let actualPath: string;
-  try {
-    actualPath = await realpath(rawPath);
-  } catch {
-    throw new HttpError(404, `Local file not found: ${output.path}`);
-  }
-
+  const baseDir = workspace?.root_path?.trim() || sandboxRoot;
+  const actualPath = await resolveLocalOutputPath(output.path, baseDir, workspace?.work_dir);
   const inAllowed = allowedRoots.some(root => isPathInsideRoot(root, actualPath));
   if (!inAllowed)
     throw new HttpError(403, 'Access is restricted to output files inside the project workspace or sandbox directory');

@@ -163,6 +163,7 @@ function normalizeAskOptions(rawOptions) {
 function parseOutputArgs(argv, defaults) {
   let cardId = defaults.cardId;
   let cardIdSet = false;
+  let deleteId;
   let filePath;
   let label;
   let summary;
@@ -173,7 +174,12 @@ function parseOutputArgs(argv, defaults) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
-    if (token === '--file') {
+    if (token === '--delete') {
+      const val = argv[i + 1];
+      if (!val || val.startsWith('--')) throw new Error('output --delete 缺少 outputId');
+      deleteId = val;
+      i += 1;
+    } else if (token === '--file') {
       const val = argv[i + 1];
       if (!val || val.startsWith('--')) throw new Error('output --file 缺少文件路径');
       filePath = val;
@@ -218,7 +224,7 @@ function parseOutputArgs(argv, defaults) {
     }
   }
 
-  return { cardId, filePath, label, summary, filename, mimeType, branch, url };
+  return { cardId, deleteId, filePath, label, summary, filename, mimeType, branch, url };
 }
 
 async function uploadLocalFile(request, { filePath, projectId, cardId, filename, mimeType }) {
@@ -386,6 +392,17 @@ export function createSlateCommand(request, defaults) {
     if (command === 'output') {
       const parsed = parseOutputArgs(argv, defaults);
       if (!parsed.cardId) throw new Error('请提供 cardId');
+
+      if (parsed.deleteId) {
+        if (parsed.filePath) {
+          throw new Error('output --delete 不能与 --file 同时使用');
+        }
+        return compactOutputMutation(
+          await request(`/cards/${parsed.cardId}/outputs/${encodeURIComponent(parsed.deleteId)}`, {
+            method: 'DELETE',
+          }),
+        );
+      }
 
       if (parsed.filePath) {
         if (!defaults.projectId) throw new Error('缺少 projectId，无法上传产出文件');
@@ -624,8 +641,10 @@ export async function main(
 
     let inputObj;
     const outputUsesFile = command === 'output' && rest.includes('--file');
+    const outputDeletes = command === 'output' && rest.includes('--delete');
     const needsStdin =
-      ['create', 'update', 'comment', 'ask'].includes(command) || (command === 'output' && !outputUsesFile);
+      ['create', 'update', 'comment', 'ask'].includes(command) ||
+      (command === 'output' && !outputUsesFile && !outputDeletes);
     const optionalStdin = (command === 'status' || outputUsesFile) && !stdin.isTTY;
     if (needsStdin || optionalStdin) {
       let raw = '';

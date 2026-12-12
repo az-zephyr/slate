@@ -75,6 +75,7 @@ import {
   createCard,
   createCardDecision,
   deleteCard,
+  deleteCardOutput,
   dismissCardDecision,
   getCardDetail,
   getOutputLocalPath,
@@ -462,6 +463,17 @@ export function registerRoutes(
     return reply
       .code(201)
       .send(await addCardOutput(pool, request.actor, idParam(request), data, streams.publish, options.uploadsRoot));
+  });
+
+  app.delete('/v1/cards/:id/outputs/:outputId', async request => {
+    return deleteCardOutput(
+      pool,
+      request.actor,
+      idParam(request),
+      idParam(request, 'outputId'),
+      streams.publish,
+      options.uploadsRoot,
+    );
   });
 
   app.post('/v1/cards/:id/decisions', async (request, reply) => {

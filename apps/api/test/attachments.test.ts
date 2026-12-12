@@ -664,6 +664,55 @@ describe('Card & Comment Attachments API', () => {
     expect(existsSync(imgOut.attachment.localPath)).toBe(false);
   });
 
+  it('previews and reveals relative paths in the matching worktree of the output author', async () => {
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Dev', driver: 'codex' } })
+    ).json();
+    const headers = { authorization: `Bearer ${reg.token}` };
+    const project = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: 'Worktree', rootPath: sandboxDir } })
+    ).json();
+    const card = (
+      await app.inject({ method: 'POST', url: '/v1/cards', payload: { projectId: project.id, title: 'Code' } })
+    ).json();
+    const url = `/v1/cards/${card.id}`;
+    const branch = 'slate/test/codex';
+    const workDir = path.join(sandboxDir, '.slate-worktrees', 'test', 'codex');
+    mkdirSync(path.join(workDir, 'scripts'), { recursive: true });
+    const file = 'scripts/run.ts';
+    const workFile = path.join(workDir, file);
+    writeFileSync(workFile, 'worktree');
+    await app.inject({ method: 'POST', url: `${url}/processing`, headers, payload: { workDir, branch } });
+
+    async function addOutput(outputPath: string, outputBranch?: string) {
+      const payload = { path: outputPath, branch: outputBranch };
+      const res = await app.inject({ method: 'POST', url: `${url}/outputs`, headers, payload });
+      return `${url}/outputs/${res.json().output.id}`;
+    }
+    const output = await addOutput(file, branch);
+    const preview = await app.inject({ method: 'GET', url: `${output}/preview` });
+    expect(preview.json()).toMatchObject({ path: file, localPath: realpathSync(workFile), content: 'worktree' });
+
+    mkdirSync(path.join(sandboxDir, 'scripts'));
+    const rootFile = path.join(sandboxDir, file);
+    writeFileSync(rootFile, 'main');
+    await app.inject({ method: 'POST', url: `${output}/reveal` });
+    expect(revealedPaths).toEqual([realpathSync(workFile)]);
+    const rootOutputs = [await addOutput(file), await addOutput(file, 'other'), await addOutput(rootFile, branch)];
+    for (const other of rootOutputs) {
+      const result = await app.inject({ method: 'GET', url: `${other}/preview` });
+      expect(result.json().content).toBe('main');
+    }
+    rmSync(workFile);
+    const fallback = await app.inject({ method: 'GET', url: `${output}/preview` });
+    expect(fallback.json().localPath).toBe(realpathSync(rootFile));
+
+    writeFileSync(path.join(uploadsDir, 'outside.txt'), 'outside');
+    await app.inject({ method: 'POST', url: `${url}/processing`, headers, payload: { workDir: uploadsDir, branch } });
+    const outside = await addOutput('outside.txt', branch);
+    expect((await app.inject({ method: 'GET', url: `${outside}/preview` })).statusCode).toBe(403);
+  });
+
   it('auto-populates output label from filename when label is omitted', async () => {
     const reg = (
       await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
@@ -726,6 +775,44 @@ describe('Card & Comment Attachments API', () => {
       payload: { summary: '只有摘要' },
     });
     expect(emptyRes.statusCode).toBe(400);
+
+    // 4. Both human and agent can delete outputs; managed files are removed and audit events are recorded
+    expect(existsSync(mdOut.attachment.localPath)).toBe(true);
+    const humanDelRes = await app.inject({
+      method: 'DELETE',
+      url: `/v1/cards/${card.id}/outputs/${mdOut.id}`,
+    });
+    expect(humanDelRes.statusCode).toBe(200);
+    expect(humanDelRes.json().removedOutput.id).toBe(mdOut.id);
+    expect(humanDelRes.json().card.outputs.map((o: { id: string }) => o.id)).toEqual([imgOut.id]);
+    expect(existsSync(mdOut.attachment.localPath)).toBe(false);
+
+    const agentDelRes = await app.inject({
+      method: 'DELETE',
+      url: `/v1/cards/${card.id}/outputs/${imgOut.id}`,
+      headers: agentHeader,
+    });
+    expect(agentDelRes.statusCode).toBe(200);
+    expect(agentDelRes.json().card.outputs).toEqual([]);
+    expect(existsSync(imgOut.attachment.localPath)).toBe(false);
+
+    const auditEvents = agentDelRes
+      .json()
+      .card.events.filter(
+        (e: { type: string; data: { outputAction?: string } }) =>
+          e.type === 'card_updated' && e.data.outputAction === 'deleted',
+      );
+    expect(auditEvents).toHaveLength(2);
+    expect(auditEvents[0].data.summary).toBe('移除了产出「Lorelei 项目架构概览.md」');
+    expect(auditEvents[1].data.summary).toBe('移除了产出「系统架构图.png」');
+    expect(auditEvents[1].actorKind).toBe('agent');
+
+    // Deleting an already-removed output returns 404
+    const missingDelRes = await app.inject({
+      method: 'DELETE',
+      url: `/v1/cards/${card.id}/outputs/${mdOut.id}`,
+    });
+    expect(missingDelRes.statusCode).toBe(404);
 
     await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}` });
   });

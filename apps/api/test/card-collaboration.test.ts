@@ -672,7 +672,7 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
     ).json();
     expect(standalone.data.replyTo).toBeUndefined();
 
-    // Passing explicit replyTo preserves the reply link
+    // Passing explicit replyTo preserves the reply link (both UUID and #serverSeq)
     const explicitReply = (
       await app.inject({
         method: 'POST',
@@ -682,5 +682,23 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       })
     ).json();
     expect(explicitReply.data.replyTo).toBe(humanComment.id);
+
+    const seqReply = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${card.id}/comments`,
+        headers: { authorization: `Bearer ${reg.token}` },
+        payload: { text: '按序号回复原评论', replyTo: `#${humanComment.serverSeq}` },
+      })
+    ).json();
+    expect(seqReply.data.replyTo).toBe(humanComment.id);
+
+    const missingSeqReply = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/comments`,
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: { text: '不存在的序号', replyTo: '#999999' },
+    });
+    expect(missingSeqReply.statusCode).toBe(400);
   });
 });
