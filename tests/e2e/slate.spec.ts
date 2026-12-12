@@ -86,15 +86,18 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   const composer = drawer.getByPlaceholder(/写下评论/);
   await composer.fill('@Anti');
   await drawer
-    .getByRole('listbox', { name: '选择要 @ 的 Agent' })
-    .getByRole('button', { name: /Antigravity/ })
+    .getByRole('listbox', { name: '选择要指派的 Agent' })
+    .getByRole('option', { name: /Antigravity/ })
     .click();
-  await expect(composer).toHaveValue('@Antigravity ');
+  // The selected agent is a separate chip, not part of the editable comment text.
+  await expect(drawer.getByText('@Antigravity', { exact: true })).toBeVisible();
+  await expect(composer).toHaveValue('');
   await composer.pressSequentially('再微调下间距');
   await drawer.getByRole('button', { name: '发表评论' }).click();
-  await expect(drawer.locator('.issue-comment-card').getByText('@Antigravity 再微调下间距')).toBeVisible();
+  const sentComment = drawer.getByRole('article').filter({ hasText: '再微调下间距' });
+  await expect(sentComment.getByText('@Antigravity', { exact: true })).toBeVisible();
   await expect(composer).toHaveValue('');
-  await expect(drawer.getByText('Antigravity · 等待响应')).toBeVisible();
+  await expect(sentComment.getByText('Antigravity · 等待响应')).toBeVisible();
 
   // Human approves card via custom Select combobox (review -> done)
   await drawer.getByRole('combobox', { name: '卡片状态' }).click();
