@@ -317,7 +317,7 @@ export function parseAssistantOutput(rawText: string, payload: ClaimedAssistantR
     payload.run.kind === 'card_draft'
       ? drafts.length > 0
         ? '已整理为可编辑草稿，请核对后创建。'
-        : ''
+        : clarifyQuestion || ''
       : proposals.length > 0 || cardRefs.length > 0
         ? '已完成看板分析。'
         : '';

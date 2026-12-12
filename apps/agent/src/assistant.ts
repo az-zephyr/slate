@@ -139,11 +139,17 @@ export class AssistantRunner {
     }
 
     const resolvedRoot = project.rootPath?.trim() ? resolveUserPath(project.rootPath) : '';
-    const workspaceAvailable = Boolean(run.options.readWorkspace && resolvedRoot && existsSync(resolvedRoot));
-    if (run.options.readWorkspace && resolvedRoot && !workspaceAvailable) {
-      this.log(`项目目录不存在或无法访问（${resolvedRoot}），已禁用本轮只读工作区查阅`);
+    if (run.options.readWorkspace && resolvedRoot && !existsSync(resolvedRoot)) {
+      const errorMessage = `项目目录不存在或无法访问（${resolvedRoot}），请检查项目目录配置后重试`;
+      this.log(errorMessage);
+      await this.reportTerminal(run.id, {
+        status: 'failed',
+        activityText: '项目目录不可访问',
+        errorMessage,
+      });
+      return;
     }
-    const workDir = workspaceAvailable ? resolvedRoot : fallbackDir;
+    const workDir = run.options.readWorkspace && resolvedRoot ? resolvedRoot : fallbackDir;
 
     // Stage read-only copies into an isolated run-scoped directory under .local/assistant-sandbox
     // so sandboxed CLIs can inspect attachments without polluting the real workspace (via --add-dir when needed).
@@ -241,7 +247,6 @@ export class AssistantRunner {
           prompt: buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments, {
             hasReadOnlyCli,
             isResume: Boolean(sessionId),
-            workspaceAvailable,
           }),
           workDir,
           binDir,
@@ -297,13 +302,13 @@ export class AssistantRunner {
       await this.reportTerminal(run.id, {
         status: 'failed',
         activityText: '未返回有效内容',
-        errorMessage: '本机 Agent 本轮已结束但未返回有效输出（可能被只读模式或权限确认中断），请重试或切换其他 Agent',
+        errorMessage: '本机 Agent 本轮已结束但未返回有效输出，请重试或切换其他 Agent',
       });
       return;
     }
 
     const parsed = parseAssistantOutput(rawOutput, payload);
-    if (run.kind === 'card_draft' && parsed.drafts.length === 0) {
+    if (run.kind === 'card_draft' && parsed.drafts.length === 0 && !parsed.clarifyQuestion) {
       const preview = parsed.reply.replace(/\s+/g, ' ').slice(0, 240);
       await this.reportTerminal(run.id, {
         status: 'failed',
@@ -317,7 +322,7 @@ export class AssistantRunner {
 
     await this.api.reportAssistantRunProgress(run.id, {
       status: 'succeeded',
-      activityText: run.kind === 'card_draft' ? '草稿已就绪' : '分析完成',
+      activityText: run.kind === 'card_draft' ? (parsed.drafts.length > 0 ? '草稿已就绪' : '待补充澄清') : '分析完成',
       ...(res.sessionId ? { sessionId: res.sessionId } : {}),
       result: parsed,
     });

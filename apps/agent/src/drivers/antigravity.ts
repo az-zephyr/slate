@@ -81,23 +81,7 @@ export function extractAgyStderrSummary(stderr: string): string | undefined {
 }
 
 function asObjectRecord(value: unknown): Record<string, unknown> | undefined {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-      try {
-        const parsed = JSON.parse(trimmed) as unknown;
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return parsed as Record<string, unknown>;
-        }
-      } catch {
-        /* ignore non-json string */
-      }
-    }
-  }
-  return undefined;
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function extractAgyToolArgs(
@@ -105,26 +89,14 @@ function extractAgyToolArgs(
   stepType: string,
   toolInfo?: Record<string, unknown>,
 ): Record<string, unknown> {
-  const sources = [
-    stepUpdate,
-    toolInfo,
-    asObjectRecord(stepUpdate[stepType]),
-    asObjectRecord(stepUpdate.tool_args),
-    asObjectRecord(stepUpdate.tool_input),
-    asObjectRecord(stepUpdate.arguments),
-    asObjectRecord(stepUpdate.parameters),
-    asObjectRecord(stepUpdate.input),
-    asObjectRecord(stepUpdate.args),
-    asObjectRecord(toolInfo?.arguments),
-    asObjectRecord(toolInfo?.parameters),
-    asObjectRecord(toolInfo?.input),
-    asObjectRecord(toolInfo?.args),
-  ];
-  const merged: Record<string, unknown> = {};
-  for (const src of sources) {
-    if (src) Object.assign(merged, src);
-  }
-  return merged;
+  return {
+    ...stepUpdate,
+    ...asObjectRecord(stepUpdate[stepType]),
+    ...asObjectRecord(stepUpdate.args),
+    ...asObjectRecord(stepUpdate.input),
+    ...asObjectRecord(toolInfo?.parameters),
+    ...asObjectRecord(toolInfo?.args),
+  };
 }
 
 export function applyAgyStreamLine(

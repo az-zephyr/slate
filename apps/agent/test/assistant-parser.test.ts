@@ -322,12 +322,6 @@ describe('Assistant Prompt & Output Sanitization', () => {
       'claude-code',
     );
     expect(withoutWorkspace).toContain('本轮不需要扫描代码仓库');
-
-    const missingWorkspace = buildAssistantPrompt(basePayload, 'Claude', 'claude-code', undefined, {
-      workspaceAvailable: false,
-    });
-    expect(missingWorkspace).not.toContain('已开启只读工作区');
-    expect(missingWorkspace).toContain('当前不存在或不可访问');
   });
 
   it('handles broken fenced JSON fallbacks without fabricating empty card_draft results', () => {
