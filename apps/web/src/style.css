@@ -835,7 +835,10 @@ textarea {
   pointer-events: none;
 }
 
-/* Bespoke Slate-Family Geometric Marks & Refined Driver Chip */
+/* Agent icons and actor marks */
+.driver-icon {
+  flex-shrink: 0;
+}
 .mark-tile {
   display: inline-flex;
   align-items: center;
@@ -1697,6 +1700,9 @@ textarea {
 }
 .has-tooltip.tooltip-top.tooltip-left::after {
   left: 0;
+}
+.has-tooltip.tooltip-top.tooltip-left::after,
+.has-tooltip.tooltip-top.tooltip-right::after {
   transform: translateY(2px);
 }
 .has-tooltip:hover::after,
@@ -2007,151 +2013,189 @@ textarea {
   z-index: 0;
 }
 
+/* A thread owns one root and a single, chronological list of replies. */
+.comment-thread {
+  --comment-gutter: 44px;
+  --reply-gutter: 32px;
+  padding: 14px 0;
+}
+.comment-thread:first-of-type {
+  padding-top: 0;
+}
+.comment-thread + .comment-thread {
+  border-top: 1px solid var(--border);
+}
+.comment-replies {
+  margin-left: var(--comment-gutter);
+}
 .issue-comment-card {
-  position: relative;
-  z-index: 1;
-  background: transparent;
-  border: 0;
-  border-top: 1px dashed var(--border);
-  border-radius: 0;
-  padding: 14px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  transition: background-color 0.25s ease;
+  display: grid;
+  grid-template-columns: var(--comment-gutter) minmax(0, 1fr);
+  border-radius: var(--radius-sm);
+  transition: background-color 0.2s ease;
 }
-.issue-comment-card:first-of-type {
-  border-top: 0;
-  padding-top: 4px;
-}
-.issue-comment-card.is-reply {
-  margin-left: 18px;
-  margin-top: 0;
-  margin-bottom: 6px;
-  padding: 10px 8px 10px 14px;
-  border-top: 0;
-  border-left: 2px solid var(--border-strong);
-}
-.issue-comment-card.is-reply + .issue-comment-card:not(.is-reply) {
-  margin-top: 4px;
+.comment-replies .issue-comment-card {
+  grid-template-columns: var(--reply-gutter) minmax(0, 1fr);
+  margin-top: 12px;
 }
 .issue-comment-card.is-highlighted {
-  background: rgba(37, 99, 235, 0.08);
-  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
 }
-.issue-comment-head {
+.comment-avatar {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--accent-soft);
+}
+.issue-comment-card.human .comment-avatar {
+  background: var(--citrus-soft);
+}
+.comment-replies .comment-avatar {
+  width: 23px;
+  height: 23px;
+}
+.issue-comment-body {
+  min-width: 0;
+}
+.comment-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-bottom: 4px;
 }
 .issue-comment-author {
   display: flex;
-  align-items: center;
+  flex: 1;
+  min-width: 0;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 2px 10px;
+  color: var(--ink-secondary);
   font-size: 13px;
-  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.issue-comment-author strong {
+  font-weight: 600;
+}
+.comment-time {
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .issue-comment-author .mention-chip {
   font-size: 11.5px;
   padding: 1px 7px;
   line-height: 1.4;
 }
-.issue-comment-head-right {
+.comment-replies .issue-comment-author {
+  font-size: 12.5px;
+}
+.comment-reply-target {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.comment-reply-target span {
+  font-weight: 500;
+  color: var(--accent);
+}
+.comment-reply-target:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.issue-comments-area .comment-md > :last-child {
+  margin-bottom: 0;
+}
+.comment-md :not(pre) > code {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.comment-meta .response-pills {
+  max-width: 45%;
+}
+.comment-meta .response-pills,
+.comment-meta .resp-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.comment-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-.issue-comment-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  opacity: 0.4;
-  transition: opacity 0.14s ease;
-}
-.issue-comment-card:hover .issue-comment-actions,
-.issue-comment-card:focus-within .issue-comment-actions {
-  opacity: 1;
+  gap: 4px;
 }
 .comment-action-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   border: 0;
+  padding: 3px 4px;
   background: transparent;
   color: var(--ink-muted);
-  font-size: 11.5px;
-  font-weight: 550;
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
-  cursor: pointer;
-  transition:
-    color 0.14s ease,
-    background-color 0.14s ease;
-}
-.comment-action-btn:hover {
-  color: var(--ink);
-  background: var(--surface-subtle);
-}
-.comment-action-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.comment-time {
-  font-size: 11.5px;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-.issue-comment-body {
-  padding-left: 32px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.comment-reply-quote {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  align-self: flex-start;
-  border: 0;
-  background: var(--surface-subtle);
-  color: var(--ink-muted);
   font-size: 12px;
-  line-height: 1.4;
-  padding: 3px 8px;
+  font-weight: 500;
   border-radius: var(--radius-xs);
   cursor: pointer;
-  text-align: left;
-  transition:
-    color 0.14s ease,
-    background-color 0.14s ease;
 }
-.comment-reply-quote svg {
-  flex: none;
-  opacity: 0.7;
+.comment-action-btn:hover,
+.comment-action-btn[aria-expanded="true"] {
+  background: var(--surface-subtle);
+  color: var(--accent);
 }
-.comment-reply-quote-author {
-  flex: none;
-  font-weight: 600;
-  color: var(--ink-secondary, var(--ink));
+@media (hover: hover) {
+  .issue-comment-card:not(:hover, :focus-within) .comment-copy {
+    opacity: 0;
+  }
 }
-.comment-reply-quote-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.comment-reply-quote:hover {
-  color: var(--ink);
-  background: var(--border);
-}
-.comment-reply-quote:focus-visible {
+.comment-action-btn:focus-visible,
+.comment-reply-target:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
+}
+.comment-replies .thread-toggle {
+  margin: 5px 0 0 var(--reply-gutter);
+  padding-left: 0;
+  font-weight: 500;
+}
+@media (max-width: 560px) {
+  .comment-thread {
+    --comment-gutter: 35px;
+    --reply-gutter: 27px;
+  }
+  .comment-avatar {
+    width: 27px;
+    height: 27px;
+  }
+  .comment-replies .comment-avatar {
+    width: 20px;
+    height: 20px;
+  }
+  .comment-meta,
+  .issue-comment-author {
+    column-gap: 8px;
+  }
+  .issue-comment-author .mention-chip,
+  .comment-reply-target {
+    order: 1;
+  }
+  .comment-meta .response-pills {
+    order: 1;
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+@media (max-width: 360px) {
+  .comment-action-btn:not(.comment-copy) svg {
+    display: none;
+  }
 }
 .comment-md-block {
   display: flex;
@@ -2199,6 +2243,7 @@ textarea {
   outline-offset: 1px;
 }
 .comment-response-detail {
+  margin-bottom: 6px;
   font-size: 12px;
   line-height: 1.5;
   padding: 6px 10px;
@@ -2465,68 +2510,131 @@ textarea {
   overflow-y: auto;
 }
 
-/* Unified Single-Container Issue Comment Composer */
+/* The same form sits at the bottom or directly below the active reply target. */
 .issue-composer {
-  margin-top: 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  display: flex;
-  flex-direction: column;
-  transition:
-    border-color 0.14s ease,
-    box-shadow 0.14s ease;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: end;
+  min-width: 0;
 }
-.issue-composer:focus-within {
-  border-color: var(--accent);
-  box-shadow: var(--focus-ring);
+.issue-comments-area > .issue-composer {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
 }
-.issue-composer-context {
+.issue-comment-card > .issue-composer {
+  grid-column: 2;
+  margin: 6px 0;
+}
+.issue-composer-context,
+.comment-reply-context {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
-  padding: 8px 12px 0;
-}
-.reply-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 600;
-  background: var(--accent-soft);
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 12px;
   color: var(--accent);
-  padding: 2px 4px 2px 8px;
-  border-radius: var(--radius-xs);
+  overflow-wrap: anywhere;
+}
+.issue-composer > :not(.composer-input-wrap, .composer-submit) {
+  grid-column: 1 / -1;
+}
+.comment-reply-context button {
+  margin-left: auto;
 }
 .issue-composer textarea {
+  display: block;
   width: 100%;
-  border: 0;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  padding: 12px 16px 8px;
+  field-sizing: content;
+  min-height: 38px;
+  max-height: min(36vh, 14lh);
   resize: vertical;
-  min-height: 76px;
-  outline: none;
-  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  background: var(--surface);
   font-size: 13.5px;
   line-height: 1.55;
   color: var(--ink);
+  caret-color: var(--ink-secondary);
+}
+.issue-composer textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 .issue-composer textarea::placeholder {
   color: var(--ink-muted);
+  font-size: 12.5px;
+  opacity: 0.78;
+  transition: opacity 0.12s ease;
 }
-.issue-composer .composer-attachments {
-  padding: 0 12px 8px;
+.issue-composer textarea:focus::placeholder {
+  opacity: 0;
 }
-.issue-composer .inline-add-error {
-  margin: 0 12px 8px;
+.issue-composer .composer-submit {
+  min-height: 38px;
+  white-space: nowrap;
 }
-.issue-composer .composer-footer {
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-subtle);
-  border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px);
+.composer-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+@media (max-width: 560px) {
+  .issue-comment-card > .issue-composer {
+    grid-column: 1 / -1;
+  }
+  .issue-composer {
+    column-gap: 6px;
+    position: relative;
+  }
+  .issue-composer .composer-input-wrap {
+    position: static;
+  }
+  .issue-composer .mention-option {
+    gap: 5px;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .issue-comments-area .has-tooltip::after {
+    width: max-content;
+    max-width: 45vw;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .issue-composer .composer-submit {
+    padding-inline: 10px;
+  }
+  .comment-reply-context {
+    flex-wrap: nowrap;
+  }
+  .comment-reply-context button {
+    flex-shrink: 0;
+  }
+}
+@media (pointer: coarse) {
+  .comment-actions {
+    margin-block: -4px;
+  }
+  .comment-avatar {
+    margin-top: 4px;
+  }
+  .comment-replies .comment-avatar {
+    margin-top: 8px;
+  }
+  .comment-action-btn,
+  .thread-toggle,
+  .issue-composer .composer-submit,
+  .issue-composer textarea {
+    min-height: 44px;
+  }
+  .issue-composer textarea {
+    font-size: 16px;
+  }
 }
 .composer-route-hint {
   font-size: 12px;
@@ -3740,6 +3848,11 @@ textarea {
   background: var(--surface-subtle);
   color: var(--ink);
 }
+.output-icon-action.danger:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
 .output-icon-action:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -4142,34 +4255,6 @@ textarea {
 .composer-box textarea:focus {
   border-color: var(--accent);
 }
-.composer-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.composer-submit {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.composer-hint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  flex-wrap: nowrap;
-}
-.composer-hint > .btn {
-  flex-shrink: 0;
-}
-@media (max-width: 560px) {
-  .composer-hint {
-    flex-wrap: wrap;
-    gap: 6px 8px;
-  }
-}
-
 .mention-popover {
   position: absolute;
   bottom: calc(100% + 6px);
@@ -6913,9 +6998,9 @@ textarea {
 
 /* Comment Attachments */
 .issue-composer.drag-over {
-  border-color: var(--accent);
+  border-radius: var(--radius-sm);
   background: var(--accent-soft);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+  box-shadow: var(--focus-ring);
 }
 .composer-attachments {
   margin-top: 2px;

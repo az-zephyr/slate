@@ -110,8 +110,10 @@ const KanbanCard = memo(function KanbanCard({
         }
       }}
     >
-      {card.status === 'review' && <Bookmark className="note-bookmark" size={19} aria-hidden="true" />}
-      {card.status === 'done' && <CircleCheckBig className="note-stamp" size={18} aria-hidden="true" />}
+      {needsDecision && <Bookmark className="note-bookmark" size={19} aria-hidden="true" />}
+      {!needsDecision && card.status === 'done' && (
+        <CircleCheckBig className="note-stamp" size={18} aria-hidden="true" />
+      )}
       <div className="card-content">
         <div className="card-head-row">
           <h3 className="card-title">{card.title}</h3>

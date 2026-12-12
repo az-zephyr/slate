@@ -1,9 +1,10 @@
 import type { CardEvent } from '@slate/contracts';
 
-export const COMMENTS_PAGE_SIZE = 20;
+const COMMENTS_PAGE_SIZE = 20;
+export const REPLY_PREVIEW_SIZE = 2;
 export const COMMENT_COLLAPSE_THRESHOLD_PX = 280;
 
-export function getCommentReplyToId(ev: CardEvent): string | null {
+function getCommentReplyToId(ev: CardEvent): string | null {
   const raw = ev.data.replyTo;
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
@@ -34,40 +35,57 @@ export function getDefaultExpandedCommentIds(comments: readonly CardEvent[]): Se
   return expanded;
 }
 
-export function sliceVisibleComments(
-  comments: readonly CardEvent[],
-  showAll: boolean,
-  pageSize = COMMENTS_PAGE_SIZE,
-): { visibleComments: CardEvent[]; hiddenCount: number } {
-  if (showAll || comments.length <= pageSize) {
-    return { visibleComments: [...comments], hiddenCount: 0 };
-  }
-  const hiddenCount = comments.length - pageSize;
-  return {
-    visibleComments: comments.slice(hiddenCount),
-    hiddenCount,
-  };
+interface CommentThread {
+  root: CardEvent;
+  replies: { event: CardEvent; target: CardEvent | null }[];
 }
 
-/**
- * Build a compact plain-text single-line excerpt for reply quote bars.
- */
-export function formatCommentExcerpt(ev: CardEvent, attachmentFallback: string, maxLen = 84): string {
-  const raw = typeof ev.data.text === 'string' ? ev.data.text : '';
-  const cleaned = raw
-    .replace(/```[\s\S]*?```/g, ' [code] ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^>\s?/gm, '')
-    .replace(/[*_~]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (!cleaned) {
-    return (ev.attachments?.length ?? 0) > 0 ? attachmentFallback : '';
+// Events arrive in server order. Keep the exact parent for navigation, even
+// when several generations of replies share a single visual level.
+export function getCommentThreads(
+  comments: readonly CardEvent[],
+  showAll: boolean,
+  expandedIds: ReadonlySet<string>,
+  replyingToId: string | null,
+) {
+  const byId = new Map<string, { event: CardEvent; thread: CommentThread }>();
+  const threads: CommentThread[] = [];
+  const visible = new Set<CommentThread>();
+  for (const [index, event] of comments.entries()) {
+    const parentId = getCommentReplyToId(event);
+    const parent = parentId ? byId.get(parentId) : undefined;
+    const thread = parent?.thread ?? { root: event, replies: [] };
+    if (parent) {
+      const target = parent.event === thread.root ? null : parent.event;
+      thread.replies.push({ event, target });
+    } else {
+      threads.push(thread);
+    }
+    byId.set(event.id, { event, thread });
+    // Page by recent activity, keeping old roots together with new replies.
+    if (
+      showAll ||
+      index >= comments.length - COMMENTS_PAGE_SIZE ||
+      event.id === replyingToId ||
+      expandedIds.has(thread.root.id)
+    ) {
+      visible.add(thread);
+    }
   }
-  if (cleaned.length <= maxLen) return cleaned;
-  return `${cleaned.slice(0, maxLen - 1).trimEnd()}…`;
+
+  const visibleThreads = threads
+    .filter(thread => visible.has(thread))
+    .map(({ root, replies }) => {
+      const preview = replies.slice(-REPLY_PREVIEW_SIZE);
+      const editingEarlierReply = replies.slice(0, -REPLY_PREVIEW_SIZE).some(row => row.event.id === replyingToId);
+      const expanded = expandedIds.has(root.id) || editingEarlierReply;
+      return {
+        root,
+        replies: expanded ? replies : preview,
+        replyCount: replies.length,
+        expanded,
+        editingEarlierReply,
+      };
+    });
+  return { visibleThreads, hiddenCount: threads.length - visibleThreads.length };
 }

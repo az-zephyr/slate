@@ -20,6 +20,9 @@
   --ink-secondary: #534b40;
   --ink-muted: #685f52;
 
+  --brand-orange: #e85828;
+  --brand-blue: #3262d9;
+
   --citrus: #ee6433;
   --citrus-cta: #a13913;
   --citrus-hover: #902f0c;
@@ -109,6 +112,9 @@
   --ink: #f4efe7;
   --ink-secondary: #ded8cc;
   --ink-muted: #bcb5a9;
+
+  --brand-orange: #ffad82;
+  --brand-blue: #a3c4ff;
 
   --citrus: #ff7649;
   --citrus-cta: #ffad82;
@@ -301,7 +307,8 @@ body {
 
 .brand-mark {
   height: 32px;
-  padding: 0 6px 0 3px;
+  gap: 3px;
+  padding-right: 6px;
 }
 
 .topbar-divider {
@@ -952,11 +959,14 @@ body {
   border-radius: 100px;
   overflow: hidden;
   flex-shrink: 0;
+  /* Animate the sky's two colors without swapping gradient images. */
+  background: linear-gradient(180deg, currentColor, transparent) border-box;
   transition:
-    background 0.6s cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 0.35s ease,
+    background-color 0.35s ease,
     box-shadow 0.2s ease,
     border-color 0.2s ease;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid transparent;
 }
 .theme-toggle-container:focus-visible {
   outline: none;
@@ -964,14 +974,16 @@ body {
 }
 
 .theme-toggle-container.light {
-  background: linear-gradient(180deg, #4da1ff 0%, #a29bfe 100%);
+  color: #498fe0;
+  background-color: #a6d4ff;
   box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, 0.1),
-    0 3px 8px rgba(77, 161, 255, 0.22);
+    inset 0 2px 4px rgba(13, 69, 124, 0.3),
+    0 2px 5px rgba(66, 119, 174, 0.16);
 }
 
 .theme-toggle-container.dark {
-  background: linear-gradient(180deg, #1e272e 0%, #0f172a 100%);
+  color: #1e272e;
+  background-color: #0f172a;
   box-shadow:
     inset 0 2px 8px rgba(0, 0, 0, 0.5),
     0 3px 12px rgba(0, 0, 0, 0.34),
@@ -991,10 +1003,12 @@ body {
 
 .theme-toggle-container.light .theme-toggle-handle {
   left: 3px;
-  background: radial-gradient(circle at 30% 30%, #ffd32a, #f1c40f);
+  background: radial-gradient(circle at 32% 24%, #ffe57c, #ffd345 54%, #ffbd24);
   box-shadow:
-    0 0 10px rgba(241, 196, 15, 0.8),
-    0 0 20px rgba(241, 196, 15, 0.3);
+    inset 0 1px 1px rgba(255, 250, 172, 0.75),
+    0 1px 2px rgba(169, 104, 28, 0.28),
+    0 0 5px 2px rgba(255, 242, 189, 0.5),
+    0 0 11px 4px rgba(255, 244, 207, 0.22);
 }
 
 .theme-toggle-container.dark .theme-toggle-handle {
@@ -1018,22 +1032,43 @@ body {
   transform: scale(1);
 }
 
-.cloud {
+.theme-toggle-sky {
   position: absolute;
-  z-index: 12;
-  background: rgba(255, 255, 255, 0.95);
-  border-radius: 50%;
-  transition: all 0.7s cubic-bezier(0.4, 0, 0.2, 1);
-  filter: blur(0.5px);
+  inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
+  transition: opacity 0.35s ease;
 }
-.theme-toggle-container.dark .cloud {
-  transform: translateY(35px) scale(0.8);
+.theme-toggle-sky path {
+  --cloud-drift: 1.5px;
+  animation: themeCloudDrift 8s ease-in-out -4s infinite alternate;
+  transition: transform 0.45s ease;
+}
+.theme-toggle-sky path:last-child {
+  --cloud-drift: 3px;
+  animation-duration: 4s;
+  animation-delay: -2s;
+}
+.theme-toggle-container.dark .theme-toggle-sky {
   opacity: 0;
 }
-.theme-toggle-container.light .cloud {
-  transform: translateY(0) scale(1);
-  opacity: 1;
+.theme-toggle-container.dark .theme-toggle-sky path {
+  animation-play-state: paused;
+  transform: translateY(6px);
+}
+.theme-toggle-container.dark .theme-toggle-sky path:last-child {
+  transform: translateY(15px);
+}
+
+/* Keep the breeze independent of the transform used for day/night transitions. */
+@keyframes themeCloudDrift {
+  from {
+    translate: var(--cloud-drift) 0.5px;
+  }
+  to {
+    translate: calc(-1 * var(--cloud-drift)) -0.5px;
+  }
 }
 
 @keyframes themeTwinkle {

@@ -3,15 +3,18 @@ import {
   type CardAttachment,
   type CardEvent,
   COMMENT_MAX_ATTACHMENTS,
+  type CommentCreateInput,
   driverLabels,
 } from '@slate/contracts';
 import { AtSign, FileText, Loader2, Paperclip, Reply, X } from 'lucide-react';
 import {
   type ClipboardEvent,
+  type Dispatch,
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
   type Ref,
+  type SetStateAction,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -35,6 +38,26 @@ export interface CardCommentComposerHandle {
   dismissMentionPopover: () => boolean;
 }
 
+interface CommentDraft {
+  text: string;
+  mentions: string[];
+  attachments: CardAttachment[];
+  uploading: { tempId: string; filename: string }[];
+  removingIds: Set<string>;
+  attachError: string;
+}
+
+const emptyDraft: CommentDraft = {
+  text: '',
+  mentions: [],
+  attachments: [],
+  uploading: [],
+  removingIds: new Set(),
+  attachError: '',
+};
+
+export type CommentDrafts = Record<string, CommentDraft>;
+
 interface CardCommentComposerProps {
   ref?: Ref<CardCommentComposerHandle>;
   projectId: string;
@@ -44,14 +67,12 @@ interface CardCommentComposerProps {
   pending: boolean;
   replyTo: CardEvent | null;
   onClearReply: () => void;
-  onSubmitComment: (payload: {
-    text: string;
-    mentions: string[];
-    attachmentIds?: string[];
-    replyTo?: string;
-  }) => Promise<boolean>;
+  drafts: CommentDrafts;
+  setDrafts: Dispatch<SetStateAction<CommentDrafts>>;
+  onSubmitComment: (payload: CommentCreateInput) => Promise<boolean>;
 }
 
+const sendShortcut = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ ↵' : 'Ctrl ↵';
 let commentUploadSeq = 0;
 
 /**
@@ -66,19 +87,27 @@ export function CardCommentComposer({
   effectiveDefaultAgent,
   pending,
   replyTo,
+  drafts,
+  setDrafts,
   onClearReply,
   onSubmitComment,
 }: CardCommentComposerProps) {
   const { locale, t } = useI18n();
-  const [commentText, setCommentText] = useState('');
-  const [mentions, setMentions] = useState<string[]>([]);
+  // Uploads and edits belong to the original target even if the user switches replies.
+  const draftId = replyTo?.id ?? 'new';
+  const draft = drafts[draftId] ?? emptyDraft;
+  const { text: commentText, mentions, attachments: draftAttachments, uploading, removingIds, attachError } = draft;
+  const updateDraft = useCallback(
+    (change: (current: CommentDraft) => Partial<CommentDraft>) => {
+      setDrafts(prev => {
+        const current = prev[draftId] ?? emptyDraft;
+        return { ...prev, [draftId]: { ...current, ...change(current) } };
+      });
+    },
+    [draftId, setDrafts],
+  );
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
-
-  const [draftAttachments, setDraftAttachments] = useState<CardAttachment[]>([]);
-  const [uploading, setUploading] = useState<Array<{ tempId: string; filename: string }>>([]);
-  const [removingIds, setRemovingIds] = useState<Set<string>>(() => new Set());
-  const [attachError, setAttachError] = useState('');
   const [dragOver, setDragOver] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -122,10 +151,11 @@ export function CardCommentComposer({
 
   function assignAgent(agent: AgentInfo) {
     if (!agent.enabled) return;
-    setMentions(prev => (prev.includes(agent.id) ? prev : [...prev, agent.id]));
-    if (mentionQuery !== null) {
-      setCommentText(prev => prev.replace(/(^|\n)[ \t]*@[^\s@]*$|([ \t]+)@[^\s@]*$/, '$1'));
-    }
+    updateDraft(current => ({
+      mentions: current.mentions.includes(agent.id) ? current.mentions : [...current.mentions, agent.id],
+      text:
+        mentionQuery === null ? current.text : current.text.replace(/(^|\n)[ \t]*@[^\s@]*$|([ \t]+)@[^\s@]*$/, '$1'),
+    }));
     setMentionQuery(null);
     setMentionIdx(0);
     textareaRef.current?.focus();
@@ -150,7 +180,7 @@ export function CardCommentComposer({
         undefined,
         { locale },
       );
-      setAttachError(validationErr ?? '');
+      updateDraft(() => ({ attachError: validationErr ?? '' }));
       if (valid.length === 0) return;
 
       const batch = valid.map(file => {
@@ -162,7 +192,9 @@ export function CardCommentComposer({
         };
       });
 
-      setUploading(prev => [...prev, ...batch.map(b => ({ tempId: b.tempId, filename: b.filename }))]);
+      updateDraft(current => ({
+        uploading: [...current.uploading, ...batch.map(b => ({ tempId: b.tempId, filename: b.filename }))],
+      }));
       countRef.current += batch.length;
 
       const uploadErrors: string[] = [];
@@ -173,37 +205,38 @@ export function CardCommentComposer({
             file: item.file,
             filename: item.filename,
           });
-          setDraftAttachments(prev => [...prev, uploaded]);
+          updateDraft(current => ({ attachments: [...current.attachments, uploaded] }));
         } catch (err) {
           uploadErrors.push(
             `${item.filename}${locale === 'en' ? ': ' : '：'}${err instanceof Error ? err.message : t('attachment.addFailed')}`,
           );
         } finally {
-          setUploading(prev => prev.filter(u => u.tempId !== item.tempId));
+          updateDraft(current => ({ uploading: current.uploading.filter(u => u.tempId !== item.tempId) }));
         }
       }
 
       if (uploadErrors.length > 0) {
-        setAttachError(prev => [prev, ...uploadErrors].filter(Boolean).join(locale === 'en' ? '; ' : '；'));
+        updateDraft(current => ({
+          attachError: [current.attachError, ...uploadErrors].filter(Boolean).join(locale === 'en' ? '; ' : '；'),
+        }));
       }
     },
-    [pending, projectId, locale, t],
+    [pending, projectId, locale, t, updateDraft],
   );
 
   async function handleRemoveDraftAttachment(att: CardAttachment) {
     if (pending || removingIds.has(att.id)) return;
-    setRemovingIds(prev => new Set(prev).add(att.id));
-    setAttachError('');
+    updateDraft(current => ({ removingIds: new Set(current.removingIds).add(att.id), attachError: '' }));
     try {
       await deleteAttachment(att.id);
-      setDraftAttachments(prev => prev.filter(item => item.id !== att.id));
+      updateDraft(current => ({ attachments: current.attachments.filter(item => item.id !== att.id) }));
     } catch (err) {
-      setAttachError(err instanceof Error ? err.message : t('attachment.removeFailed'));
+      updateDraft(() => ({ attachError: err instanceof Error ? err.message : t('attachment.removeFailed') }));
     } finally {
-      setRemovingIds(prev => {
-        const next = new Set(prev);
+      updateDraft(current => {
+        const next = new Set(current.removingIds);
         next.delete(att.id);
-        return next;
+        return { removingIds: next };
       });
     }
   }
@@ -227,7 +260,7 @@ export function CardCommentComposer({
   }
 
   function handleComposerChange(val: string) {
-    setCommentText(val);
+    updateDraft(() => ({ text: val }));
     const match = /(?:^|\s)@([^\s@]*)$/.exec(val);
     if (match) {
       setMentionQuery(match[1]!);
@@ -268,6 +301,12 @@ export function CardCommentComposer({
       setMentionQuery(null);
       return;
     }
+    if (e.key === 'Escape' && replyTo) {
+      e.preventDefault();
+      e.stopPropagation();
+      onClearReply();
+      return;
+    }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       void sendComment();
@@ -284,9 +323,12 @@ export function CardCommentComposer({
     locale,
   });
 
+  const replyingToAgent =
+    replyTo?.actorKind === 'agent' && isAgentEligibleForProject(agentById.get(replyTo.actorId), projectId);
   const canSubmit =
     !pending &&
     uploading.length === 0 &&
+    removingIds.size === 0 &&
     !routing.blockedByDisabledMention &&
     (Boolean(commentText.trim()) || draftAttachments.length > 0);
 
@@ -298,20 +340,22 @@ export function CardCommentComposer({
     const ok = await onSubmitComment({
       text,
       mentions,
-      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+      attachmentIds,
       ...(replyTo ? { replyTo: replyTo.id } : {}),
     });
     if (ok) {
-      setCommentText('');
-      setMentions([]);
-      onClearReply();
+      setDrafts(prev => {
+        const next = { ...prev };
+        delete next[draftId];
+        return next;
+      });
       setMentionQuery(null);
-      setDraftAttachments([]);
-      setAttachError('');
     }
   }
 
   const totalDraftCount = draftAttachments.length + uploading.length;
+  const placeholder = replyTo ? t('card.comments.replyPlaceholder') : t('card.comments.placeholder');
+  const submitLabel = replyTo ? t('card.comments.submitReply') : t('card.comments.submit');
 
   return (
     <form
@@ -331,22 +375,17 @@ export function CardCommentComposer({
       }}
       onDrop={handleComposerDrop}
     >
-      {(replyTo || mentions.length > 0) && (
+      {replyTo && (
+        <div className="comment-reply-context">
+          <Reply size={13} aria-hidden="true" />
+          <span>{t('card.comments.replyingTo', { name: replyTo.actorName })}</span>
+          <button type="button" className="comment-action-btn" onClick={onClearReply} disabled={pending}>
+            {t('card.comments.cancelReplyAria')}
+          </button>
+        </div>
+      )}
+      {mentions.length > 0 && (
         <div className="issue-composer-context">
-          {replyTo && (
-            <div className="reply-pill">
-              <Reply size={11} aria-hidden="true" />
-              <span>{t('card.comments.replyingTo', { name: replyTo.actorName })}</span>
-              <button
-                type="button"
-                className="icon-btn xs"
-                onClick={onClearReply}
-                aria-label={t('card.comments.cancelReplyAria')}
-              >
-                <X size={11} />
-              </button>
-            </div>
-          )}
           {mentions.map(id => {
             const ag = agentById.get(id);
             const unavailable = !isAgentEligibleForProject(ag, projectId);
@@ -357,7 +396,7 @@ export function CardCommentComposer({
                 <button
                   type="button"
                   aria-label={t('card.comments.removeMentionAria', { name: ag?.name ?? 'Agent' })}
-                  onClick={() => setMentions(prev => prev.filter(x => x !== id))}
+                  onClick={() => updateDraft(current => ({ mentions: current.mentions.filter(x => x !== id) }))}
                 >
                   <X size={11} aria-hidden="true" />
                 </button>
@@ -399,14 +438,26 @@ export function CardCommentComposer({
         )}
         <textarea
           ref={textareaRef}
-          rows={3}
+          rows={1}
+          autoFocus={Boolean(replyTo)}
           value={commentText}
           onChange={e => handleComposerChange(e.target.value)}
           onKeyDown={handleComposerKeyDown}
-          placeholder={t('card.comments.placeholder')}
+          aria-label={replyTo ? t('card.comments.replyingTo', { name: replyTo.actorName }) : placeholder}
+          placeholder={placeholder}
           disabled={pending}
         />
       </div>
+
+      <button
+        type="submit"
+        className="btn primary small composer-submit has-tooltip tooltip-top"
+        data-tooltip={sendShortcut}
+        aria-keyshortcuts="Meta+Enter Control+Enter"
+        disabled={!canSubmit}
+      >
+        {uploading.length > 0 ? t('attachment.uploading') : submitLabel}
+      </button>
 
       <input
         ref={fileInputRef}
@@ -473,53 +524,48 @@ export function CardCommentComposer({
         </div>
       )}
 
-      <div className="composer-footer">
-        <div className="composer-hint">
-          <button
-            type="button"
-            className={`btn ghost xs has-tooltip ${mentionQuery !== null ? 'active' : ''}`}
-            data-tooltip={
-              enabledProjectAgents.length > 0 ? t('card.comments.assignTooltip') : t('card.comments.noAssignableAgent')
-            }
-            aria-expanded={mentionQuery !== null}
-            disabled={pending || enabledProjectAgents.length === 0}
-            onClick={() => {
-              setMentionQuery(prev => (prev === null ? '' : null));
-              setMentionIdx(0);
-              textareaRef.current?.focus();
-            }}
-          >
-            <AtSign size={12} /> {t('card.comments.assignAgent')}
-          </button>
-          <button
-            type="button"
-            className="btn ghost xs has-tooltip"
-            data-tooltip={
-              totalDraftCount >= COMMENT_MAX_ATTACHMENTS
-                ? t('card.comments.attachLimitTooltip', { max: COMMENT_MAX_ATTACHMENTS })
-                : t('card.comments.attachTooltip')
-            }
-            disabled={pending || totalDraftCount >= COMMENT_MAX_ATTACHMENTS}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Paperclip size={12} />{' '}
-            {totalDraftCount > 0
-              ? t('card.comments.attachWithCount', { count: totalDraftCount })
-              : t('card.comments.attach')}
-          </button>
-          {routing.text && (
-            <span
-              className={`composer-route-hint${routing.blockedByDisabledMention ? ' is-warning' : ''}`}
-              title={routing.text}
-              role={routing.blockedByDisabledMention ? 'alert' : undefined}
-            >
-              {routing.text}
-            </span>
-          )}
-        </div>
-        <button type="submit" className="btn primary small composer-submit" disabled={!canSubmit}>
-          {uploading.length > 0 ? t('attachment.uploading') : t('card.comments.submit')}
+      <div className="composer-hint">
+        <button
+          type="button"
+          className={`btn ghost xs has-tooltip tooltip-top tooltip-left ${mentionQuery !== null ? 'active' : ''}`}
+          data-tooltip={
+            enabledProjectAgents.length > 0 ? t('card.comments.assignTooltip') : t('card.comments.noAssignableAgent')
+          }
+          aria-expanded={mentionQuery !== null}
+          disabled={pending || enabledProjectAgents.length === 0}
+          onClick={() => {
+            setMentionQuery(prev => (prev === null ? '' : null));
+            setMentionIdx(0);
+            textareaRef.current?.focus();
+          }}
+        >
+          <AtSign size={12} /> {t('card.comments.assignAgent')}
         </button>
+        <button
+          type="button"
+          className="btn ghost xs has-tooltip tooltip-top tooltip-right"
+          data-tooltip={
+            totalDraftCount >= COMMENT_MAX_ATTACHMENTS
+              ? t('card.comments.attachLimitTooltip', { max: COMMENT_MAX_ATTACHMENTS })
+              : t('card.comments.attachTooltip')
+          }
+          disabled={pending || totalDraftCount >= COMMENT_MAX_ATTACHMENTS}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <Paperclip size={12} />{' '}
+          {totalDraftCount > 0
+            ? t('card.comments.attachWithCount', { count: totalDraftCount })
+            : t('card.comments.attach')}
+        </button>
+        {routing.text && (!replyingToAgent || mentions.length > 0) && (
+          <span
+            className={`composer-route-hint${routing.blockedByDisabledMention ? ' is-warning' : ''}`}
+            title={routing.text}
+            role={routing.blockedByDisabledMention ? 'alert' : undefined}
+          >
+            {routing.text}
+          </span>
+        )}
       </div>
     </form>
   );

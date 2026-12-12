@@ -103,6 +103,12 @@ export function revealCardOutput(cardId: string, outputId: string): Promise<{ ok
   });
 }
 
+export function deleteCardOutput(cardId: string, outputId: string): Promise<{ ok: true }> {
+  return api<{ ok: true }>(`/cards/${cardId}/outputs/${outputId}`, {
+    method: 'DELETE',
+  });
+}
+
 export function deleteAttachment(attachmentId: string): Promise<{ ok: true }> {
   return api<{ ok: true }>(`/attachments/${attachmentId}`, { method: 'DELETE' });
 }
