@@ -222,7 +222,7 @@ export function compactCardMutation(card) {
 }
 
 export function compactOutputMutation(res) {
-  if (!res || typeof res !== 'object' || Array.isArray(res) || !res.output || typeof res.output !== 'object') {
+  if (!res || typeof res !== 'object' || Array.isArray(res)) {
     return res;
   }
   const card =
@@ -234,8 +234,18 @@ export function compactOutputMutation(res) {
           outputCount: Array.isArray(res.card.outputs) ? res.card.outputs.length : res.card.outputCount,
         }
       : undefined;
-  return {
-    output: res.output,
-    ...(card ? { card } : {}),
-  };
+  if (res.output && typeof res.output === 'object') {
+    return {
+      output: res.output,
+      ...(card ? { card } : {}),
+    };
+  }
+  if (res.removedOutput && typeof res.removedOutput === 'object') {
+    return {
+      ok: true,
+      removedOutput: res.removedOutput,
+      ...(card ? { card } : {}),
+    };
+  }
+  return res;
 }

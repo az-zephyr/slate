@@ -56,9 +56,15 @@ export function BoardTopbar({
     <header className="topbar">
       <div className="topbar-left">
         <span className="brand-mark">
-          <svg className="brand-slabs" width="11" height="22" viewBox="0 0 11 22" fill="none" aria-hidden="true">
-            <rect x="0" y="4" width="6.5" height="14" rx="2" transform="skewX(-14)" fill="var(--citrus-cta)" />
-            <rect x="7.5" y="7" width="4" height="11" rx="1.5" transform="skewX(-14)" fill="var(--accent)" />
+          <svg className="brand-slabs" width="16" height="18" viewBox="0 0 16 18" aria-hidden="true">
+            <path
+              d="M3.25 2.5L6.3 2C7.55 1.8 8.5 2.35 8.2 3.8L5.85 14C5.55 15.4 5 15.95 4.05 15.95Q2.7 15.95 2.55 14.25L1.4 4.85Q1.15 2.85 3.25 2.5Z"
+              fill="var(--brand-orange)"
+            />
+            <path
+              d="M11.25 5L12.75 5.2Q14.6 5.45 14.05 7.25L11.85 14.5Q11.35 16 9.8 16H8.5Q6.8 16 7.2 14.25L9.1 6.55Q9.5 4.75 11.25 5Z"
+              fill="var(--brand-blue)"
+            />
           </svg>
           <span className="brand-word">slate</span>
         </span>

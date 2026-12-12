@@ -685,19 +685,25 @@ describe('AssistantRunner', () => {
     }
   });
 
-  it('fails fast on empty finalOutput and invalid card_draft, and warns when readWorkspace rootPath is missing', async () => {
+  it('fails fast on missing readWorkspace rootPath, empty finalOutput, and invalid card_draft', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-empty-'));
     try {
       const missingRoot = path.join(tmp, 'does-not-exist');
-      const runEmpty = makePayload('66666666-6666-4666-8666-666666666631', '梳理下仓库目前的工作');
+      const runMissingRoot = makePayload('66666666-6666-4666-8666-666666666630', '梳理下仓库目前的工作');
+      runMissingRoot.run.kind = 'card_draft';
+      runMissingRoot.run.options.readWorkspace = true;
+      runMissingRoot.project.rootPath = missingRoot;
+
+      const runEmpty = makePayload('66666666-6666-4666-8666-666666666631', '梳理下任务');
       runEmpty.run.kind = 'card_draft';
-      runEmpty.run.options.readWorkspace = true;
-      runEmpty.project.rootPath = missingRoot;
 
       const runNoDraft = makePayload('66666666-6666-4666-8666-666666666632', '整理一个发布任务');
       runNoDraft.run.kind = 'card_draft';
 
-      const queue = [runEmpty, runNoDraft];
+      const runClarifyOnly = makePayload('66666666-6666-4666-8666-666666666633', '优化一下');
+      runClarifyOnly.run.kind = 'card_draft';
+
+      const queue = [runMissingRoot, runEmpty, runNoDraft, runClarifyOnly];
       const drained = deferred<void>();
       const prompts: string[] = [];
       const reported: Array<{ runId: string; status: string; activityText?: string; errorMessage?: string | null }> =
@@ -710,7 +716,7 @@ describe('AssistantRunner', () => {
         checkAuth: async () => ({ loginState: 'logged_in' }),
         run: async opts => {
           prompts.push(opts.prompt);
-          const isFirst = prompts.length === 1;
+          const idx = prompts.length;
           return {
             driver: 'antigravity',
             sessionId: null,
@@ -718,7 +724,12 @@ describe('AssistantRunner', () => {
             signal: null,
             completed: true,
             aborted: false,
-            finalOutput: isFirst ? '   ' : '抱歉，当前目录缺少上下文，无法生成草稿。',
+            finalOutput:
+              idx === 1
+                ? '   '
+                : idx === 2
+                  ? '抱歉，当前目录缺少上下文，无法生成草稿。'
+                  : '需要你确认下具体范围。\n```slate-json\n{"clarifyQuestion":"你想优化看板加载性能，还是卡片抽屉交互？","drafts":[]}\n```',
           };
         },
       };
@@ -752,9 +763,15 @@ describe('AssistantRunner', () => {
       await drained.promise;
       await runner.stop();
 
-      expect(prompts[0]).toContain('当前不存在或不可访问');
-      expect(prompts[0]).not.toContain('已开启只读工作区');
+      // Missing rootPath fails fast before invoking the driver
+      expect(prompts).toHaveLength(3);
       expect(reported).toEqual([
+        {
+          runId: runMissingRoot.run.id,
+          status: 'failed',
+          activityText: '项目目录不可访问',
+          errorMessage: expect.stringContaining('项目目录不存在或无法访问'),
+        },
         {
           runId: runEmpty.run.id,
           status: 'failed',
@@ -766,6 +783,12 @@ describe('AssistantRunner', () => {
           status: 'failed',
           activityText: '未生成有效草稿',
           errorMessage: expect.stringContaining('抱歉，当前目录缺少上下文，无法生成草稿。'),
+        },
+        {
+          runId: runClarifyOnly.run.id,
+          status: 'succeeded',
+          activityText: '待补充澄清',
+          errorMessage: undefined,
         },
       ]);
     } finally {

@@ -172,6 +172,37 @@ test('slate upload sends binary file attachments and comment supports attachment
     1,
   );
   assert.match(stderrOutEmpty.output(), /filename\/label/);
+
+  // 9. output --delete sends DELETE /cards/:id/outputs/:outputId and returns compact result
+  const deleteFetcher = async (url, init = {}) => {
+    requests.push({ url, init });
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        removedOutput: { id: 'out-9', label: '错挂产出.md' },
+        card: { id: 'card-1', status: 'review', version: 4, outputs: [] },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+  const stdoutDel = createBufferWriter();
+  const delCode = await main(
+    fixture.configFile,
+    ['output', '--delete', 'out-9'],
+    Object.assign(Readable.from([]), { isTTY: true }),
+    stdoutDel,
+    createBufferWriter(),
+    deleteFetcher,
+  );
+  assert.equal(delCode, 0);
+  const delReq = requests.at(-1);
+  assert.match(delReq.url, /\/cards\/card-1\/outputs\/out-9$/);
+  assert.equal(delReq.init.method, 'DELETE');
+  assert.deepEqual(JSON.parse(stdoutDel.output()), {
+    ok: true,
+    removedOutput: { id: 'out-9', label: '错挂产出.md' },
+    card: { id: 'card-1', status: 'review', version: 4, outputCount: 0 },
+  });
 });
 
 test('slate worktree creates/reuses git worktrees idempotently, reports processing, self-heals non-git dirs, and blocks readOnly', async t => {

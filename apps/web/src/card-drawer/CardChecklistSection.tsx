@@ -123,6 +123,7 @@ export function CardChecklistSection({
               <button
                 type="button"
                 className="check-toggle"
+                aria-pressed={item.done}
                 disabled={pending}
                 onClick={() => void toggleCheck(item.id)}
               >

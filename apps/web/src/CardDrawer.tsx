@@ -4,6 +4,7 @@ import type {
   CardEvent,
   CardRunStepStreamEvent,
   CardStatus,
+  CommentCreateInput,
   Priority,
   Project,
 } from '@slate/contracts';
@@ -288,15 +289,16 @@ export function CardDrawer({
     );
   }
 
-  function submitComment(payload: { text: string; mentions: string[]; attachmentIds?: string[]; replyTo?: string }) {
-    return runCardMutation(
-      id =>
-        api(`/cards/${id}/comments`, {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }).then(() => undefined),
-      t('card.submitCommentFailed'),
-    );
+  async function submitComment(payload: CommentCreateInput): Promise<string | null> {
+    let commentId: string | null = null;
+    const ok = await runCardMutation(async id => {
+      const event = await api<CardEvent>(`/cards/${id}/comments`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      commentId = event.id;
+    }, t('card.submitCommentFailed'));
+    return ok ? commentId : null;
   }
 
   async function saveTitle() {
@@ -718,6 +720,10 @@ export function CardDrawer({
                   ref={outputsRef}
                   cardId={card.id}
                   outputs={card.outputs}
+                  onChanged={async () => {
+                    if (mountedRef.current) await load(card.id);
+                    await onChanged();
+                  }}
                   onError={setError}
                 />
               </div>

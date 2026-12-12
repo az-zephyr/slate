@@ -1,103 +1,93 @@
-# Slate · Local Multi-Agent Task Board
+# Slate · Work with Agents Through Task Cards
 
-[中文](README.md) | English
+[中文](README.md) · English · [Quick start](#quick-start) · [Development](#development) · [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+Write a goal on a card. The agent updates it as it works, so you can see **what’s in progress, what needs your input, and what’s ready for review** without scrolling through chat history.
 
-A local multi-agent task board for solo workflows. Slate replaces constant chat-window monitoring with persistent task cards, connecting the **Codex, Claude Code, and Antigravity** CLIs already installed on your machine onto a single board—agents maintain docs, checklists, and progress while saving your attention for setting direction, resolving decisions, and final sign-off.
+Slate runs on your machine and brings your signed-in **Codex, Claude Code, and Antigravity** CLIs together on one board.
 
-![Slate Board Overview](docs/assets/board-overview.png)
+[![Watch Codex update a Slate task card as it drafts a release summary](docs/assets/promo/slate-zh-cover.jpg)](docs/assets/promo/slate-zh-720p.mp4?raw=true)
 
-## Why Slate
+**[▶ Watch the 44-second demo](docs/assets/promo/slate-zh-720p.mp4?raw=true)** (Chinese, 720p, 9.0 MB) · [Full HD (1080p, 26.8 MB)](docs/assets/promo/slate-zh-1080p.mp4?raw=true) · [Run log (Chinese)](docs/assets/promo/run.md)
 
-When running multiple tasks in parallel—or combining Codex, Claude Code, and Antigravity—terminal and chat-based workflows quickly hit practical limits:
+Follow a release summary from **To Do** to **In Review** as Codex drafts it. Two more cards show how to hand off work, answer a question, and request a revision. The video uses screenshots from a real local run.
 
-- Across several open sessions, it is hard to see overall progress, completed work, or tasks waiting on your input;
-- Mid-run questions from an agent get buried in long terminal output and stall once you switch context;
-- Plans, decisions, and deliverables stay scattered across chat logs and are hard to revisit later;
-- Parallel agents working on the same repository can easily interfere with each other's branches and working tree.
+## Quick start
 
-Slate moves the center of work from chronological chat threads back to current-state task cards—neither a chatbox wrapper nor a traditional ticket board maintained by hand:
-
-| Dimension | Terminal / Chat Sessions | Traditional Boards | **Slate** |
-| :--- | :--- | :--- | :--- |
-| **Attention Cost** | Switching tabs and scrolling logs to reconstruct state | Clear layout, but manual upkeep drains focus | **Steps stay folded; current state is front and center—step in only to decide or accept** |
-| **Progress Tracking** | Spread across windows, tracked mentally | Clear layout, but updated manually | **Agents update docs, checklists, and status as they work** |
-| **Multi-Agent Work** | Isolated sessions, fragmented context | No native local CLI orchestration | **Codex / Claude Code / Antigravity in parallel, with `@mentions` per card** |
-| **Decisions** | Buried in scrollback, easy to miss | No live agent loop | **Pending choices surfaced at card top & status bar; one click resumes the run** |
-| **Deliverables** | Lost in chat history | Manual copy-paste | **Markdown / Mermaid living docs + inline output previews + read-only history** |
-| **Isolation & Privacy** | Easy to dirty your working tree | Cloud-hosted, account required | **100% local (`127.0.0.1`), reuses local CLIs, on-demand `git worktree` isolation** |
-
----
-
-## Core Capabilities
-
-### 1. Cards Over Chat, Built to Protect Your Attention
-Chat threads record chronological transcripts, which forces you to re-read scrollback every time you switch back to a parallel task—while traditional boards shift the burden onto manual ticket upkeep. In Slate, raw execution steps stay folded away and agents maintain each card as a **living current-state view**: updating Markdown/Mermaid docs, checking off checklists, splitting sub-cards, attaching reports, files, or Git branches, and advancing cards through `Todo → Doing → Review` with read-only change history. You spend attention only where it matters: key decisions and final **`Done`** sign-off.
-
-### 2. Reuses Your Signed-In Local CLIs, Fully Local
-No cloud accounts or extra API relay setup required. Running `slate` automatically detects and connects the official **Codex, Claude Code, and Antigravity** CLIs already signed in on your machine. Slate never reads, stores, or forwards your credentials, and keeps all services and SQLite data strictly on `127.0.0.1`.
-
-### 3. Multi-CLI Parallelism & On-Demand Worktree Isolation
-- **Default lead + `@mention` routing**: Configure a default agent per project or card, or `@mention` multiple CLIs in comments to collaborate in parallel or hand off work on the same card.
-- **On-demand workspace isolation**: Research, writing, and review tasks run in lightweight isolated directories without creating unnecessary branches. When a task needs to modify a Git repository, the agent creates a dedicated `git worktree` via `slate worktree` so parallel runs do not collide.
-
-### 4. Structured Pending Decisions
-When an agent encounters a trade-off or needs confirmation, it creates a structured decision card surfaced at the top of the card and on the bottom status bar. Picking an option (with optional notes) logs the response and wakes the asking agent to continue.
-
-![Card Collaboration Drawer: Structured Decisions, Multi-Agent Teamwork & Mermaid Living Docs](docs/assets/card-collaboration.png)
-
-### 5. Read-Only Sandboxed Project Assistant & AI Card Drafting
-Drop rough notes, documents, or screenshots to let AI draft structured, editable cards grounded in your board and workspace context. Press `⌘K` anytime to open the side **Project Assistant** to review progress, identify blockers, or organize follow-up cards. The assistant runs in a strict read-only sandbox—all create/update/archive proposals appear as a checklist that only applies after you confirm.
-
-![Project Assistant: Board Review & Confirmable Action Checklist](docs/assets/project-assistant.png)
-
----
-
-## Typical Workflow
-
-1. **Create a Task**: Add a brief, screenshot, or reference file to **Todo**, or use AI drafting to turn notes into structured cards.
-2. **Hand Off to Agents**: Click **Run**, drag to **Doing**, or `@mention` an agent in comments. Local CLIs pick up the task in isolated workspaces with collapsible live step history.
-3. **Steer & Decide**: Monitor progress from the board; resolve structured decisions in one click or leave a comment when direction changes.
-4. **Preview & Sign Off**: Agents attach reports, images, files, or Git branches and move the card to **Review**. Preview outputs inline, reveal files in Finder, and mark **Done** once satisfied.
-
----
-
-## Quick Start
-
-Make sure you have **Node.js 22.18+** installed, along with at least one signed-in local CLI (**Codex**, **Claude Code**, or **Antigravity**)—or pass `--no-agents` to explore the UI on its own:
+Slate requires **Node.js** `>=22.18 <23`. To run tasks, install and sign in to at least one of the three CLIs above. The commands below use pnpm to install and launch Slate.
 
 ```sh
-npm i -g @az-zephyr/slate
+pnpm add -g @az-zephyr/slate
 slate
 ```
 
-This launches the board in your browser (default `http://127.0.0.1:3100`), automatically connects installed local CLIs, and stores data locally under `~/.slate`.
+Slate opens the [local board](http://127.0.0.1:3100) in your browser. To explore the interface without starting agents, run `slate --no-agents`.
 
-Common options:
+### Your first task card
+
+Name a new card “Draft a release summary” and attach a changelog. Paste this prompt into the description, create the card, then click **Start**.
+
+> Pick the three changes most useful to new users. Write a release summary in English and Chinese, and put both versions in one Markdown file.
+
+## Working on a card
+
+### See where each task stands
+
+| Column | What’s on the card | What you can do |
+| --- | --- | --- |
+| To Do | Goal, reference files, and checklist | Click **Start** or drag the card to **In Progress** to start the default agent. |
+| In Progress | Active agents, checklist progress, and questions | Answer a question, add instructions, or move the card back to **To Do** to stop the run. |
+| In Review | Documents, images, files, or Git branches | Preview the **Outputs** and request changes. Only you can mark the card **Done**. |
+| Done | Deliverables, discussion, and revision history | Revisit the decisions and results. |
+
+![Six cards on the board. Antigravity is working, Codex is waiting for a decision, and one card is ready for review.](docs/assets/board-overview.png)
+
+Agents can update Markdown documents and Mermaid diagrams, check off steps, and create subcards. Expand the run history to see individual steps, or open the read-only revision history to see how the card changed.
+
+### Decide, hand off, and review in one place
+
+When an agent needs a decision, the question appears at the top of the card. The status bar shows how many decisions are pending across the board. Pick an option, add any instructions, and confirm to resume the agent that asked.
+
+![Codex offers two options. The user selects a breakdown by package and asks for a bar chart.](docs/assets/card-collaboration.png)
+
+You can set a default agent for a project or an individual card. To **hand off work**, type `@` in a comment or click **Assign Agent** and choose one or more agents. The decisions and files stay on the card.
+
+To **request a revision**, reply to the relevant comment with feedback, a screenshot, or a file. In the demo, Codex uploads a revised chart alongside the first version so you can compare them before signing off.
+
+### Review the board with the Workspace Assistant
+
+Press `⌘K` or `Ctrl+K` and ask “Which tasks need my input? What should I tackle first?” The assistant links to the relevant cards and proposes cards to create, update, or archive. It applies only the changes you select and confirm.
+
+![The Workspace Assistant cites two cards and proposes two follow-up tasks. The user selects one.](docs/assets/project-assistant.png)
+
+If you have rough notes, documents, or screenshots, use **AI Draft** to turn them into editable drafts. Review them before creating the cards.
+
+## Local setup and options
+
+Slate listens on `127.0.0.1` and stores data in `~/.slate` by default. Each agent uses its own official CLI and sign-in flow. Slate does not read or forward your login credentials. Each CLI handles task content according to its configuration.
+
+Each agent gets a separate working directory per card. Research and writing don’t require a branch. For code changes, an agent can run `slate worktree` to create a separate Git worktree and branch.
 
 ```sh
-slate --port 3200            # Use a custom port
-slate --home ~/my-slate      # Use a custom local data directory
-slate --no-agents            # Open the board without auto-connecting local agents
-slate --no-open              # Do not open the browser automatically
-slate agents --drivers codex # Manage or reconnect specific CLIs separately
+slate --port 3200            # Change the board port
+slate --home ~/my-slate      # Change the data directory
+slate --no-open              # Skip opening a browser
+slate --drivers codex        # Start the board with Codex only
+slate agents --drivers codex # Start or reconnect Codex to a running board
 ```
 
-## Development & Docs
+## Development
 
-If you want to run from source, contribute, or inspect the underlying protocol:
+Run these commands from the repository root with Node.js `>=22.18 <23` and pnpm 9.x.
 
 ```sh
-pnpm install --frozen-lockfile   # Install dependencies (requires pnpm 9.x)
-pnpm start:local                 # Start local dev servers and auto-connect installed CLIs
-pnpm check                       # Lint, typecheck, and unit tests
-pnpm build                       # Full build check
+pnpm install --frozen-lockfile
+pnpm start:local  # Start the local services and connect installed CLIs
+pnpm check        # Run lint, type checks, and tests
+pnpm build        # Build all workspace packages
 ```
 
-- Architecture, data model & collaboration rules: [docs/architecture.md](docs/architecture.md)
-- Agent card workflow & `slate` CLI guide: [skills/slate-card/SKILL.md](skills/slate-card/SKILL.md)
-- Repository engineering guidelines: [AGENTS.md](AGENTS.md)
+[Architecture and collaboration rules](docs/architecture.md) · [Agent workflow and CLI commands](skills/slate-card/SKILL.md) · [Repository guidelines](AGENTS.md)
 
 ## License
 

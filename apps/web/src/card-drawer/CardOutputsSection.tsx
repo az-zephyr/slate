@@ -1,10 +1,11 @@
 import type { CardAttachment, CardOutput, OutputPreview } from '@slate/contracts';
-import { Check, Copy, ExternalLink, FileText, FolderOpen, GitBranch, X, ZoomIn } from 'lucide-react';
+import { Check, Copy, ExternalLink, FileText, FolderOpen, GitBranch, Trash2, X, ZoomIn } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api, revealAttachment, revealCardOutput } from '../api';
+import { api, deleteCardOutput, revealAttachment, revealCardOutput } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
 import { DriverGlyph } from '../BrandMarks';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { useI18n } from '../i18n';
 import { OutputPreviewModal } from './OutputPreviewModal';
 
@@ -16,17 +17,20 @@ export interface CardOutputsHandle {
 interface CardOutputsSectionProps {
   cardId: string;
   outputs: CardOutput[];
+  onChanged: () => Promise<void> | void;
   onError: (message: string) => void;
 }
 
 export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSectionProps>(function CardOutputsSection(
-  { cardId, outputs, onError },
+  { cardId, outputs, onChanged, onError },
   ref,
 ) {
   const { t } = useI18n();
   const [preview, setPreview] = useState<OutputPreview | null>(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [revealingOutputId, setRevealingOutputId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; label: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [outputLightbox, setOutputLightbox] = useState<CardAttachment | null>(null);
   const [outputLightboxError, setOutputLightboxError] = useState('');
   const [copiedLightboxPath, setCopiedLightboxPath] = useState(false);
@@ -147,7 +151,33 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
     setOutputLightboxError('');
   }
 
-  if (outputs.length === 0 && !preview && !outputLightbox) return null;
+  async function handleConfirmDelete() {
+    if (!confirmDelete || deleting) return;
+    const targetId = confirmDelete.id;
+    setDeleting(true);
+    onError('');
+    try {
+      await deleteCardOutput(cardId, targetId);
+      if (mountedRef.current) {
+        setConfirmDelete(null);
+        if (preview?.outputId === targetId) setPreview(null);
+        const removedOut = outputs.find(o => o.id === targetId);
+        if (removedOut?.attachment && outputLightbox?.id === removedOut.attachment.id) {
+          closeLightbox();
+        }
+      }
+      await onChanged();
+    } catch (err) {
+      if (mountedRef.current) {
+        onError(err instanceof Error ? err.message : t('card.outputs.deleteFailed'));
+        setConfirmDelete(null);
+      }
+    } finally {
+      if (mountedRef.current) setDeleting(false);
+    }
+  }
+
+  if (outputs.length === 0 && !preview && !outputLightbox && !confirmDelete) return null;
 
   const matchedPreviewOut = preview ? outputs.find(o => o.id === preview.outputId) : undefined;
   const matchedPreviewAtt = matchedPreviewOut?.attachment;
@@ -170,7 +200,6 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
               const showBranchChip = Boolean(out.branch && out.branch !== displayName);
               const isLoading = previewLoadingId === out.id;
               const isRevealing = revealingOutputId === out.id;
-              const hasActions = Boolean(canOpenPreview || isImage || out.url || att || canReveal);
               return (
                 <div key={out.id} className="output-card">
                   {isImage && att ? (
@@ -255,54 +284,62 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                       </p>
                     )}
                   </div>
-                  {hasActions && (
-                    <div className="output-actions">
-                      {canOpenPreview && (
-                        <button
-                          type="button"
-                          className="output-preview-btn"
-                          disabled={isLoading}
-                          onClick={() => void openPreview(out)}
-                        >
-                          {isLoading ? t('common.loading') : t('common.preview')}
-                        </button>
-                      )}
-                      {isImage && att && (
-                        <button type="button" className="output-preview-btn" onClick={() => openLightbox(att)}>
-                          {t('card.outputs.view')}
-                        </button>
-                      )}
-                      {att && !canPreviewAtt && !isImage && (
-                        <button
-                          type="button"
-                          className="output-preview-btn"
-                          disabled={isRevealing}
-                          onClick={() => void handleRevealOutput(out)}
-                          title={t('card.attachments.revealTooltip', { path: att.localPath })}
-                        >
-                          <FolderOpen size={12} />{' '}
-                          {isRevealing ? t('card.attachments.opening') : t('card.attachments.revealShort')}
-                        </button>
-                      )}
-                      {out.url && (
-                        <a href={out.url} target="_blank" rel="noreferrer" className="output-preview-btn">
-                          <ExternalLink size={12} /> {t('card.outputs.open')}
-                        </a>
-                      )}
-                      {canReveal && (canOpenPreview || isImage) && (
-                        <button
-                          type="button"
-                          className="output-icon-action has-tooltip tooltip-right"
-                          data-tooltip={t('card.attachments.revealFull')}
-                          disabled={isRevealing}
-                          onClick={() => void handleRevealOutput(out)}
-                          aria-label={t('card.comments.revealFileTitle', { filename: displayName })}
-                        >
-                          <FolderOpen size={14} />
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  <div className="output-actions">
+                    {canOpenPreview && (
+                      <button
+                        type="button"
+                        className="output-preview-btn"
+                        disabled={isLoading}
+                        onClick={() => void openPreview(out)}
+                      >
+                        {isLoading ? t('common.loading') : t('common.preview')}
+                      </button>
+                    )}
+                    {isImage && att && (
+                      <button type="button" className="output-preview-btn" onClick={() => openLightbox(att)}>
+                        {t('card.outputs.view')}
+                      </button>
+                    )}
+                    {att && !canPreviewAtt && !isImage && (
+                      <button
+                        type="button"
+                        className="output-preview-btn"
+                        disabled={isRevealing}
+                        onClick={() => void handleRevealOutput(out)}
+                        title={t('card.attachments.revealTooltip', { path: att.localPath })}
+                      >
+                        <FolderOpen size={12} />{' '}
+                        {isRevealing ? t('card.attachments.opening') : t('card.attachments.revealShort')}
+                      </button>
+                    )}
+                    {out.url && (
+                      <a href={out.url} target="_blank" rel="noreferrer" className="output-preview-btn">
+                        <ExternalLink size={12} /> {t('card.outputs.open')}
+                      </a>
+                    )}
+                    {canReveal && (canOpenPreview || isImage) && (
+                      <button
+                        type="button"
+                        className="output-icon-action has-tooltip tooltip-right"
+                        data-tooltip={t('card.attachments.revealFull')}
+                        disabled={isRevealing}
+                        onClick={() => void handleRevealOutput(out)}
+                        aria-label={t('card.comments.revealFileTitle', { filename: displayName })}
+                      >
+                        <FolderOpen size={14} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="output-icon-action danger has-tooltip tooltip-right"
+                      data-tooltip={t('card.outputs.deleteTitle')}
+                      disabled={deleting}
+                      onClick={() => setConfirmDelete({ id: out.id, label: displayName })}
+                      aria-label={t('card.outputs.deleteAria', { label: displayName })}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -384,6 +421,16 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
           </div>,
           document.body,
         )}
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title={t('card.outputs.deleteTitle')}
+        description={confirmDelete ? t('card.outputs.deleteConfirmDesc', { label: confirmDelete.label }) : ''}
+        confirmLabel={t('card.outputs.deleteTitle')}
+        tone="danger"
+        pending={deleting}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </>
   );
 });

@@ -98,7 +98,8 @@ function formatTriggerSection(card: CardDetail, triggerEvents: CardEvent[]): str
   const items = triggerEvents.map((ev, idx) => {
     const body = formatTriggerEventText(card, ev, '   ');
     const [firstLine, ...rest] = body.split('\n');
-    return [`${idx + 1}. ${firstLine}`, ...rest.map(l => (l.startsWith('   ') ? l : `   ${l}`))].join('\n');
+    const idTag = ev.type === 'comment' ? ` [#${ev.serverSeq}]` : '';
+    return [`${idx + 1}. ${firstLine}${idTag}`, ...rest.map(l => (l.startsWith('   ') ? l : `   ${l}`))].join('\n');
   });
   return [`连续发来 ${triggerEvents.length} 条消息，请一并处理：`, '', ...items].join('\n');
 }
@@ -110,10 +111,10 @@ function formatTimelineEvent(ev: CardEvent, cardAttachmentsById: Map<string, Car
     const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : '';
     const attLines = (ev.attachments ?? []).map(a => formatAttachmentBullet(a, '  '));
     if (text) {
-      const firstLine = `- ${actor}：${text.replace(/\n+/g, '\n  ')}`;
+      const firstLine = `- ${actor}：${text.replace(/\n+/g, '\n  ')} [#${ev.serverSeq}]`;
       return [firstLine, ...attLines].join('\n');
     }
-    return [`- ${actor} 发送了附件：`, ...attLines].join('\n');
+    return [`- ${actor} 发送了附件 [#${ev.serverSeq}]：`, ...attLines].join('\n');
   }
 
   if (ev.type === 'card_updated') {
@@ -210,6 +211,9 @@ export function buildPrompt(options: {
   const cardAttachmentsById = new Map((card.attachments ?? []).map(a => [a.id, a]));
   const triggerBlock = formatTriggerSection(card, triggerEvents);
 
+  const singleTriggerCommentSeq =
+    triggerEvents.length === 1 && triggerEvents[0]!.type === 'comment' ? triggerEvents[0]!.serverSeq : null;
+
   if (binding) {
     const lastSeq = BigInt(binding.lastEventSeq);
     const sinceLastEvents = card.events.filter(e => BigInt(e.serverSeq) > lastSeq);
@@ -218,8 +222,9 @@ export function buildPrompt(options: {
     );
     const addedEvents = sinceLastEvents.filter(e => !triggerEventIds.has(e.id));
 
+    const commentSeqMeta = singleTriggerCommentSeq ? ` · 触发评论=#${singleTriggerCommentSeq}` : '';
     const metaLines = [
-      `卡片状态：${card.status} · v${card.version} · cardId=${card.id}（需核对最新内容可运行 \`slate read --events 0\`）`,
+      `卡片状态：${card.status} · v${card.version} · cardId=${card.id}${commentSeqMeta}（需核对最新内容可运行 \`slate read --events 0\`）`,
     ];
     if (existingWorktree) {
       metaLines.push(
@@ -255,6 +260,7 @@ export function buildPrompt(options: {
   if (card.tags.length > 0) cardMetaLines.push(`- 标签：${card.tags.map(t => `#${t}`).join(' ')}`);
   if (card.parentId) cardMetaLines.push(`- 父卡片：${card.parentId}`);
   if (card.defaultAgentId) cardMetaLines.push(`- 默认负责 Agent：${card.defaultAgentId}`);
+  if (singleTriggerCommentSeq) cardMetaLines.push(`- 触发评论：#${singleTriggerCommentSeq}`);
 
   const sections: string[] = [triggerBlock, `---\n## 卡片信息\n${cardMetaLines.join('\n')}`];
 

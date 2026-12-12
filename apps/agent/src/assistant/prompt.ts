@@ -111,7 +111,7 @@ export function buildAssistantPrompt(
   agentName: string,
   driver: DriverType,
   attachmentsOverride?: CardAttachment[],
-  options?: { hasReadOnlyCli?: boolean; isResume?: boolean; workspaceAvailable?: boolean },
+  options?: { hasReadOnlyCli?: boolean; isResume?: boolean },
 ): string {
   const { run, project, cards, agents } = payload;
   const effectiveAttachments = attachmentsOverride ?? payload.attachments ?? [];
@@ -129,19 +129,13 @@ export function buildAssistantPrompt(
     isResume,
   });
 
-  const hasConfiguredRoot = Boolean(project.rootPath?.trim());
-  const workspaceActive =
-    options?.workspaceAvailable !== undefined
-      ? Boolean(run.options.readWorkspace && options.workspaceAvailable)
-      : Boolean(run.options.readWorkspace && hasConfiguredRoot);
-  const workspaceGuidance = workspaceActive
-    ? [
-        `已开启只读工作区（${resolveUserPath(project.rootPath)}），请按需只读抽查（严禁写入或修改任何文件）：`,
-        '- 拆卡规划、定位代码问题、核对技术方案或排查风险时，主动只读查阅相关目录和文件（先定位目录与关键文件再精读），让标题、文档与清单贴合真实代码；',
-        '- 纯看板汇总、进度梳理或去重清理等卡片级整理以看板卡片信息为主，仅在需要核对真实实现时按需抽查，避免无意义全仓盲扫拖慢响应。',
-      ].join('\n')
-    : run.options.readWorkspace && hasConfiguredRoot
-      ? `项目配置的本地目录（${resolveUserPath(project.rootPath)}）当前不存在或不可访问，本轮无法查阅仓库代码；请仅基于项目与卡片信息整理，并提醒用户检查项目目录配置。`
+  const workspaceGuidance =
+    run.options.readWorkspace && project.rootPath?.trim()
+      ? [
+          `已开启只读工作区（${resolveUserPath(project.rootPath)}），请按需只读抽查（严禁写入或修改任何文件）：`,
+          '- 拆卡规划、定位代码问题、核对技术方案或排查风险时，主动只读查阅相关目录和文件（先定位目录与关键文件再精读），让标题、文档与清单贴合真实代码；',
+          '- 纯看板汇总、进度梳理或去重清理等卡片级整理以看板卡片信息为主，仅在需要核对真实实现时按需抽查，避免无意义全仓盲扫拖慢响应。',
+        ].join('\n')
       : '本轮不需要扫描代码仓库，直接基于项目与卡片信息完成整理。';
 
   const common = [
@@ -176,7 +170,7 @@ export function buildAssistantPrompt(
       multiRule,
       fieldSplitRule,
       '若发现与现有某张卡片高度相似，在该草稿填写 `duplicateOfCardId`（必须是上面列表中的真实卡片 id）和简短 `duplicateReason`。',
-      '若用户意图极其模糊（例如只有两三个字如"优化一下"），可以填写 `clarifyQuestion`（最多 1 个简短追问），但仍必须给出 1 份可编辑草稿。',
+      '若用户意图极其模糊、强行补全草稿只会臆测需求（例如只有"优化一下"），允许返回 `drafts: []` 并在 `clarifyQuestion` 提出最多 1 个精准追问；若可合理推断主干，则直接给出草稿（也可附带可选 `clarifyQuestion`）。',
       '请先用 1~2 句简洁中文说明你的整理思路（该段文字会实时展示给用户），然后在末尾严格附带如下 ```slate-json 代码块：',
       '```slate-json',
       JSON.stringify(

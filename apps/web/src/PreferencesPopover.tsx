@@ -1,5 +1,5 @@
 import { Globe, Moon, Settings, Sun } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from './i18n';
 import { useThemePreferences } from './theme';
 
@@ -7,6 +7,7 @@ export function PreferencesPopover() {
   const { locale, setLocale, t } = useI18n();
   const { theme, toggleTheme } = useThemePreferences();
   const isDarkMode = theme === 'dark';
+  const cloudGradientId = useId();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -98,27 +99,23 @@ export function PreferencesPopover() {
                   style={{ width: '1.5px', height: '1.5px', top: '9px', left: '40px' }}
                 />
 
-                {/* Foreground Clouds (Light mode only) */}
-                <span
-                  className="cloud"
-                  aria-hidden="true"
-                  style={{ width: '12px', height: '12px', left: '10px', bottom: '-9px' }}
-                />
-                <span
-                  className="cloud"
-                  aria-hidden="true"
-                  style={{ width: '14px', height: '14px', left: '19px', bottom: '-8px' }}
-                />
-                <span
-                  className="cloud"
-                  aria-hidden="true"
-                  style={{ width: '17px', height: '17px', left: '29px', bottom: '-7px' }}
-                />
-                <span
-                  className="cloud"
-                  aria-hidden="true"
-                  style={{ width: '15px', height: '15px', left: '40px', bottom: '-5px' }}
-                />
+                <svg className="theme-toggle-sky" viewBox="0 0 54 26" aria-hidden="true">
+                  <defs>
+                    <linearGradient id={cloudGradientId} x2="0" y2="1">
+                      <stop offset="0%" stopColor="#fff" />
+                      <stop offset="100%" stopColor="#dcecff" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    fill="#f5fbff"
+                    opacity="0.5"
+                    d="M0 25 Q8 21 18 22 Q23 18 26 19 C29 13 35 12 38 14 Q41 11 45 12 Q49 6 55 7 L58 7.5 V27 H0Z"
+                  />
+                  <path
+                    fill={`url(#${cloudGradientId})`}
+                    d="M6 27 C16 24 21 26 28 22 Q31 20 35 20 Q36 17 40 17 C43 12 49 12 52 14 Q54 12 55 12 H58 V27Z"
+                  />
+                </svg>
 
                 {/* Main Handle (Sun / Moon) */}
                 <span className="theme-toggle-handle" aria-hidden="true">

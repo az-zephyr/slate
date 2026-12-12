@@ -1,8 +1,10 @@
-import { Check, Pencil } from 'lucide-react';
+import { Check, FilePenLine, Loader2, Pencil } from 'lucide-react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
 import type { PatchCardFn } from './utils';
+
+const saveModifier = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
 export interface CardBodyHandle {
   dismissEditing: () => boolean;
@@ -24,6 +26,7 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const saveLabel = saving ? t('common.saving') : t('card.body.saveButton');
 
   const mountedRef = useRef(true);
   const savingRef = useRef(false);
@@ -85,7 +88,7 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
 
   return (
     <section className="clean-section">
-      <div className="section-row">
+      <div className="section-row doc-heading">
         <h3>{t('card.body.title')}</h3>
         {!editing && (
           <button
@@ -101,14 +104,14 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
       {editing ? (
         <div className="body-editor">
           <textarea
-            rows={8}
+            rows={6}
             value={draft}
             readOnly={saving}
             autoFocus
             aria-label={t('card.body.textareaAria')}
             aria-busy={saving}
             aria-invalid={Boolean(error)}
-            aria-describedby={error ? 'body-inline-error' : undefined}
+            aria-describedby={error ? 'body-format body-inline-error' : 'body-format'}
             onChange={e => {
               setDraft(e.target.value);
               if (error) setError('');
@@ -127,22 +130,33 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
             placeholder={t('card.body.placeholder')}
           />
           {error && (
-            <div id="body-inline-error" className="inline-add-error" role="alert">
+            <div id="body-inline-error" className="body-editor-error" role="alert">
               {error}
             </div>
           )}
-          <div className="form-actions">
+          <div className="body-editor-footer">
+            <span id="body-format" className="body-editor-format">
+              <FilePenLine size={14} aria-hidden="true" /> Markdown
+            </span>
             <button type="button" className="btn ghost small" disabled={saving} onClick={stopEditing}>
               {t('common.cancel')}
             </button>
             <button
               type="button"
-              className="btn primary small has-tooltip tooltip-right"
-              data-tooltip={t('card.body.saveTooltip')}
+              className="btn primary small"
+              aria-label={saveLabel}
+              aria-busy={saving}
+              aria-keyshortcuts="Meta+Enter Control+Enter"
               disabled={pending || saving}
               onClick={() => void saveBody()}
             >
-              <Check size={14} /> {saving ? t('common.saving') : t('card.body.saveButton')}
+              {saving ? (
+                <Loader2 size={14} className="spin" aria-hidden="true" />
+              ) : (
+                <Check size={14} aria-hidden="true" />
+              )}
+              {saveLabel}
+              <kbd>{saveModifier} ↵</kbd>
             </button>
           </div>
         </div>

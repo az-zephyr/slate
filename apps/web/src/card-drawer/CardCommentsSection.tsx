@@ -3,6 +3,7 @@ import {
   type AgentInfo,
   type CardAttachment,
   type CardEvent,
+  type CommentCreateInput,
   driverLabels,
 } from '@slate/contracts';
 import {
@@ -13,36 +14,24 @@ import {
   ChevronRight,
   ChevronUp,
   Copy,
-  CornerDownRight,
   FileText,
   FolderOpen,
   Reply,
   X,
   ZoomIn,
 } from 'lucide-react';
-import {
-  type Ref,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { memo, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { previewAttachment, revealAttachment } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
-import { ActorMark, shouldShowDriverBadge } from '../BrandMarks';
+import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { type TranslateFn, useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
-import { CardCommentComposer, type CardCommentComposerHandle } from './CardCommentComposer';
+import { CardCommentComposer, type CardCommentComposerHandle, type CommentDrafts } from './CardCommentComposer';
 import {
   COMMENT_COLLAPSE_THRESHOLD_PX,
-  formatCommentExcerpt,
-  getCommentReplyToId,
+  getCommentThreads,
   getDefaultExpandedCommentIds,
-  getVisibleCommentResponses,
-  sliceVisibleComments,
+  REPLY_PREVIEW_SIZE,
 } from './comment-display-utils';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
 import { formatEventTime, isAgentEligibleForProject } from './utils';
@@ -63,57 +52,39 @@ function responseTooltip(status: ActorResponseStatus, t: TranslateFn, summary?: 
   return undefined;
 }
 
+const CommentMarkdown = memo(MarkdownContent);
+
 interface CollapsibleCommentMarkdownProps {
-  commentId: string;
   text: string;
-  mentionNames: string[];
-  expanded: boolean;
-  onOverflowChange: (id: string, overflows: boolean) => void;
-  onToggle: (id: string) => void;
+  mentionNames?: string[];
+  defaultExpanded: boolean;
 }
 
-function CollapsibleCommentMarkdown({
-  commentId,
-  text,
-  mentionNames,
-  expanded,
-  onOverflowChange,
-  onToggle,
-}: CollapsibleCommentMarkdownProps) {
+function CollapsibleCommentMarkdown({ text, mentionNames, defaultExpanded }: CollapsibleCommentMarkdownProps) {
   const { t } = useI18n();
   const contentRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
-
-    const measure = () => {
-      const next = el.scrollHeight > COMMENT_COLLAPSE_THRESHOLD_PX;
-      setOverflows(prev => (prev === next ? prev : next));
-      onOverflowChange(commentId, next);
-    };
-
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [commentId, onOverflowChange]);
+    setOverflows(el.scrollHeight > COMMENT_COLLAPSE_THRESHOLD_PX);
+  }, []);
 
   const isCollapsed = overflows && !expanded;
 
   return (
     <div className="comment-md-block">
       <div ref={contentRef} className={`comment-md-clip${isCollapsed ? ' is-collapsed' : ''}`}>
-        <MarkdownContent content={text} compact mentionNames={mentionNames} className="comment-md" />
+        <CommentMarkdown content={text} compact mentionNames={mentionNames} className="comment-md" />
       </div>
       {overflows && (
         <button
           type="button"
           className="comment-expand-btn"
           aria-expanded={!isCollapsed}
-          onClick={() => onToggle(commentId)}
+          onClick={() => setExpanded(prev => !prev)}
         >
           {isCollapsed ? (
             <>
@@ -146,18 +117,9 @@ interface CardCommentsSectionProps {
   projectAgents: AgentInfo[];
   effectiveDefaultAgent: AgentInfo | null;
   pending: boolean;
-  onSubmitComment: (payload: {
-    text: string;
-    mentions: string[];
-    attachmentIds?: string[];
-    replyTo?: string;
-  }) => Promise<boolean>;
+  onSubmitComment: (payload: CommentCreateInput) => Promise<string | null>;
 }
 
-/**
- * Collaborative comments timeline with reply-based indentation, smart long-comment
- * collapsing, inline quote navigation, simplified response status, and attachment preview.
- */
 export function CardCommentsSection({
   ref,
   projectId,
@@ -169,7 +131,9 @@ export function CardCommentsSection({
   onSubmitComment,
 }: CardCommentsSectionProps) {
   const { locale, t } = useI18n();
-  const [replyTo, setReplyTo] = useState<CardEvent | null>(null);
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<CommentDrafts>({});
+  const [expandedThreads, setExpandedThreads] = useState<Set<string>>(() => new Set());
   const [feedError, setFeedError] = useState('');
   const [lightbox, setLightbox] = useState<{ images: CardAttachment[]; index: number } | null>(null);
   const [lightboxError, setLightboxError] = useState('');
@@ -179,15 +143,10 @@ export function CardCommentsSection({
   const [filePreview, setFilePreview] = useState<{ attachmentId: string; doc: PreviewDocument } | null>(null);
 
   const [showAllComments, setShowAllComments] = useState(false);
-  const [expandAllMode, setExpandAllMode] = useState<'auto' | 'all' | 'none'>('auto');
-  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
-  const [collapsibleIds, setCollapsibleIds] = useState<Set<string>>(() => new Set());
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [openResponseDetailKey, setOpenResponseDetailKey] = useState<string | null>(null);
 
   const composerRef = useRef<CardCommentComposerHandle>(null);
-  const commentElsRef = useRef<Map<string, HTMLElement>>(new Map());
-  const pendingJumpIdRef = useRef<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
   const highlightTimerRef = useRef<number | undefined>(undefined);
 
@@ -224,61 +183,23 @@ export function CardCommentsSection({
     return map;
   }, [agents]);
 
-  const commentById = useMemo(() => {
-    const map = new Map<string, CardEvent>();
-    for (const c of comments) map.set(c.id, c);
-    return map;
-  }, [comments]);
-
   const defaultExpandedIds = useMemo(() => getDefaultExpandedCommentIds(comments), [comments]);
-
-  const { visibleComments, hiddenCount } = useMemo(
-    () => sliceVisibleComments(comments, showAllComments),
-    [comments, showAllComments],
+  const { visibleThreads, hiddenCount } = useMemo(
+    () => getCommentThreads(comments, showAllComments, expandedThreads, replyingToId),
+    [comments, showAllComments, expandedThreads, replyingToId],
   );
 
-  const isCommentExpanded = useCallback(
-    (id: string): boolean => {
-      if (id in expandedOverrides) return Boolean(expandedOverrides[id]);
-      if (expandAllMode === 'all') return true;
-      if (expandAllMode === 'none') return false;
-      return defaultExpandedIds.has(id);
-    },
-    [defaultExpandedIds, expandAllMode, expandedOverrides],
-  );
-
-  const handleOverflowChange = useCallback((id: string, overflows: boolean) => {
-    setCollapsibleIds(prev => {
-      const has = prev.has(id);
-      if (has === overflows) return prev;
+  function setThreadExpanded(rootId: string, expanded: boolean) {
+    setExpandedThreads(prev => {
       const next = new Set(prev);
-      if (overflows) next.add(id);
-      else next.delete(id);
+      if (expanded) next.add(rootId);
+      else next.delete(rootId);
       return next;
     });
-  }, []);
+  }
 
-  const handleToggleComment = useCallback(
-    (id: string) => {
-      const currentlyExpanded = isCommentExpanded(id);
-      setExpandedOverrides(prev => ({ ...prev, [id]: !currentlyExpanded }));
-    },
-    [isCommentExpanded],
-  );
-
-  const visibleCollapsibleIds = useMemo(() => {
-    const ids: string[] = [];
-    for (const c of visibleComments) {
-      if (collapsibleIds.has(c.id)) ids.push(c.id);
-    }
-    return ids;
-  }, [visibleComments, collapsibleIds]);
-
-  const allCollapsibleExpanded =
-    visibleCollapsibleIds.length > 0 && visibleCollapsibleIds.every(id => isCommentExpanded(id));
-
-  const scrollAndHighlightComment = useCallback((targetId: string) => {
-    const el = commentElsRef.current.get(targetId);
+  function scrollAndHighlightComment(targetId: string) {
+    const el = document.getElementById(`comment-${targetId}`);
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setHighlightedId(targetId);
@@ -286,29 +207,12 @@ export function CardCommentsSection({
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedId(prev => (prev === targetId ? null : prev));
     }, 1800);
-  }, []);
+  }
 
-  useEffect(() => {
-    if (!showAllComments || !pendingJumpIdRef.current) return;
-    const targetId = pendingJumpIdRef.current;
-    pendingJumpIdRef.current = null;
-    scrollAndHighlightComment(targetId);
-  }, [showAllComments, scrollAndHighlightComment]);
-
-  const jumpToComment = useCallback(
-    (targetId: string) => {
-      const el = commentElsRef.current.get(targetId);
-      if (el) {
-        scrollAndHighlightComment(targetId);
-        return;
-      }
-      if (!showAllComments && commentById.has(targetId)) {
-        pendingJumpIdRef.current = targetId;
-        setShowAllComments(true);
-      }
-    },
-    [commentById, scrollAndHighlightComment, showAllComments],
-  );
+  function jumpToReply(rootId: string, targetId: string) {
+    if (!document.getElementById(`comment-${targetId}`)) setThreadExpanded(rootId, true);
+    window.requestAnimationFrame(() => scrollAndHighlightComment(targetId));
+  }
 
   useImperativeHandle(ref, () => ({
     jumpToComposer: () => {
@@ -381,6 +285,256 @@ export function CardCommentsSection({
     }
   }
 
+  function renderComposer(replyTo: CardEvent | null, rootId?: string) {
+    return (
+      <CardCommentComposer
+        ref={composerRef}
+        projectId={projectId}
+        projectAgents={projectAgents}
+        agentById={agentById}
+        effectiveDefaultAgent={effectiveDefaultAgent}
+        pending={pending}
+        drafts={drafts}
+        setDrafts={setDrafts}
+        replyTo={replyTo}
+        onClearReply={() => setReplyingToId(null)}
+        onSubmitComment={async payload => {
+          const id = await onSubmitComment(payload);
+          if (!id) return false;
+          setReplyingToId(null);
+          if (rootId) setThreadExpanded(rootId, true);
+          window.requestAnimationFrame(() => scrollAndHighlightComment(id));
+          return true;
+        }}
+      />
+    );
+  }
+
+  function renderComment(ev: CardEvent, rootId: string, target: CardEvent | null = null) {
+    const isReply = ev.id !== rootId;
+    const editing = replyingToId === ev.id;
+    const mentionNames = Array.isArray(ev.data.mentionNames) ? (ev.data.mentionNames as string[]) : undefined;
+    const driver = ev.actorKind === 'agent' ? agentById.get(ev.actorId)?.driver : undefined;
+    const text = String(ev.data.text ?? '');
+    const extraMentions = mentionNames?.filter(n => !text.includes(`@${n}`));
+    const evAttachments = ev.attachments ?? [];
+    const evImages = evAttachments.filter(a => a.kind === 'image');
+    const evFiles = evAttachments.filter(a => a.kind === 'file');
+
+    const responses = ev.responses ?? [];
+    const isCommentCopied = copiedId === `comment:${ev.id}`;
+
+    const activeDetailResponse = responses.find(r => r.summary && openResponseDetailKey === `${ev.id}:${r.agentId}`);
+
+    let replyTooltip = t('card.comments.replyTooltip');
+    if (ev.actorKind === 'agent') {
+      replyTooltip = isAgentEligibleForProject(agentById.get(ev.actorId), projectId)
+        ? t('card.comments.replyDirectTooltip', { name: ev.actorName })
+        : t('card.comments.replyPausedTooltip', { name: ev.actorName });
+    }
+
+    return (
+      <article
+        key={ev.id}
+        id={`comment-${ev.id}`}
+        className={`issue-comment-card ${ev.actorKind}${highlightedId === ev.id ? ' is-highlighted' : ''}`}
+      >
+        <div className="comment-avatar" aria-hidden="true">
+          <DriverGlyph variant={ev.actorKind === 'agent' ? (driver ?? 'agents') : 'human'} size={isReply ? 14 : 18} />
+        </div>
+        <div className="issue-comment-body">
+          <header className="comment-meta">
+            <span className="issue-comment-author">
+              <strong>{ev.actorName}</strong>
+              {shouldShowDriverBadge(ev.actorName, driver) && (
+                <span className="driver-badge xs">{driverLabels[driver]}</span>
+              )}
+              {extraMentions?.map(n => (
+                <span key={n} className="mention-chip">
+                  @{n}
+                </span>
+              ))}
+
+              {target && (
+                <button
+                  type="button"
+                  className="comment-reply-target"
+                  onClick={() => jumpToReply(rootId, target.id)}
+                  title={t('card.comments.jumpToReplyTooltip', { name: target.actorName })}
+                >
+                  {t('card.comments.replyPrefix')} <span>@{target.actorName}</span>
+                </button>
+              )}
+              <time className="comment-time" dateTime={ev.createdAt}>
+                {formatEventTime(ev.createdAt, locale)}
+              </time>
+            </span>
+            {responses.length > 0 && (
+              <div className="response-pills">
+                {responses.map(r => {
+                  const tooltip = responseTooltip(r.status, t, r.summary);
+                  const detailKey = `${ev.id}:${r.agentId}`;
+                  const canExpandDetail =
+                    Boolean(r.summary) && (r.status === 'failed' || r.status === 'no_write' || r.status === 'stopped');
+
+                  if (canExpandDetail) {
+                    const isOpen = openResponseDetailKey === detailKey;
+                    return (
+                      <button
+                        key={r.agentId}
+                        type="button"
+                        className={`resp-status ${r.status} is-expandable${isOpen ? ' is-open' : ''}`}
+                        aria-expanded={isOpen}
+                        title={r.summary}
+                        onClick={() => setOpenResponseDetailKey(prev => (prev === detailKey ? null : detailKey))}
+                      >
+                        <span className={responseDotClass(r.status)} />
+                        <span>
+                          {r.agentName} · {t(`card.comments.response.${r.status}`)}
+                        </span>
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <span
+                      key={r.agentId}
+                      className={`resp-status ${r.status}${tooltip ? ' has-tooltip tooltip-right' : ''}`}
+                      {...(tooltip ? { 'data-tooltip': tooltip } : {})}
+                    >
+                      <span className={responseDotClass(r.status)} />
+                      <span>
+                        {r.agentName} · {t(`card.comments.response.${r.status}`)}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+            <div className="comment-actions">
+              {text.trim().length > 0 && (
+                <button
+                  type="button"
+                  className="comment-action-btn comment-copy"
+                  title={isCommentCopied ? t('card.comments.copied') : t('card.comments.copyTooltip')}
+                  aria-label={isCommentCopied ? t('card.comments.copied') : t('card.comments.copyTooltip')}
+                  onClick={() => void copyText(`comment:${ev.id}`, text)}
+                >
+                  {isCommentCopied ? <Check size={12} /> : <Copy size={12} />}
+                </button>
+              )}
+              <button
+                type="button"
+                className="comment-action-btn has-tooltip tooltip-top tooltip-right"
+                data-tooltip={replyTooltip}
+                aria-expanded={editing}
+                disabled={pending}
+                onClick={() => setReplyingToId(editing ? null : ev.id)}
+              >
+                <Reply size={12} aria-hidden="true" />
+                <span>{t('card.comments.reply')}</span>
+              </button>
+            </div>
+          </header>
+          {activeDetailResponse?.summary && (
+            <div className={`comment-response-detail ${activeDetailResponse.status}`} role="status">
+              <strong>{activeDetailResponse.agentName}：</strong>
+              <span>{activeDetailResponse.summary}</span>
+            </div>
+          )}
+          {text && (
+            <CollapsibleCommentMarkdown
+              text={text}
+              mentionNames={mentionNames}
+              defaultExpanded={defaultExpandedIds.has(ev.id)}
+            />
+          )}
+          {evImages.length > 0 && (
+            <div className="comment-image-grid">
+              {evImages.map((img, idx) => (
+                <button
+                  key={img.id}
+                  type="button"
+                  className="comment-image-btn"
+                  onClick={() => {
+                    setLightboxError('');
+                    setLightbox({ images: evImages, index: idx });
+                  }}
+                  aria-label={t('card.attachments.previewImageAria', { filename: img.filename })}
+                  title={`${img.filename} (${formatFileSize(img.sizeBytes)})`}
+                >
+                  <img src={img.url} alt={img.filename} loading="lazy" />
+                  <span className="attachment-image-zoom" aria-hidden="true">
+                    <ZoomIn size={14} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {evFiles.length > 0 && (
+            <div className="comment-file-list">
+              {evFiles.map(file => {
+                const canPreview = isTextPreviewableAttachment(file);
+                const isCopied = copiedId === file.id;
+                return (
+                  <div key={file.id} className="comment-file-chip">
+                    <button
+                      type="button"
+                      className="comment-file-main"
+                      disabled={previewLoadingId === file.id || revealingId === file.id}
+                      title={
+                        canPreview
+                          ? t('card.attachments.previewTitle', { filename: file.filename })
+                          : t('card.comments.revealFileTitle', { filename: file.filename })
+                      }
+                      onClick={() => {
+                        if (canPreview) void openCommentFilePreview(file);
+                        else void handleReveal(file);
+                      }}
+                    >
+                      <FileText size={13} aria-hidden="true" />
+                      <span className="comment-file-name">
+                        {previewLoadingId === file.id ? t('common.loading') : file.filename}
+                      </span>
+                      <small className="muted xs">{formatFileSize(file.sizeBytes)}</small>
+                    </button>
+                    <div className="comment-file-tools">
+                      <button
+                        type="button"
+                        className="comment-file-tool"
+                        disabled={revealingId === file.id}
+                        title={t('card.attachments.revealTooltip', { path: file.localPath })}
+                        aria-label={t('card.comments.revealFileTitle', { filename: file.filename })}
+                        onClick={() => void handleReveal(file)}
+                      >
+                        <FolderOpen size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="comment-file-tool"
+                        title={
+                          isCopied
+                            ? t('card.attachments.copiedPath')
+                            : t('card.comments.copyPathTooltip', { path: file.localPath })
+                        }
+                        aria-label={t('card.attachments.copyPathAria', { filename: file.filename })}
+                        onClick={() => void copyText(file.id, file.localPath)}
+                      >
+                        {isCopied ? <Check size={12} /> : <Copy size={12} />}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        {editing && renderComposer(ev, rootId)}
+      </article>
+    );
+  }
+
   const activeLightboxImage = lightbox ? (lightbox.images[lightbox.index] ?? null) : null;
 
   return (
@@ -390,26 +544,19 @@ export function CardCommentsSection({
           <h3>{t('card.commentsLabel')}</h3>
           <span className="pill-count">{comments.length}</span>
         </div>
-        {comments.length > 0 && (
+        {comments.length >= 3 && (
           <div className="issue-comments-controls">
-            {visibleCollapsibleIds.length > 0 && (
-              <button
-                type="button"
-                className="comments-head-btn"
-                onClick={() => {
-                  setExpandAllMode(allCollapsibleExpanded ? 'none' : 'all');
-                  setExpandedOverrides({});
-                }}
-              >
-                {allCollapsibleExpanded ? t('card.comments.collapseAll') : t('card.comments.expandAll')}
-              </button>
-            )}
-            {comments.length >= 3 && (
-              <button type="button" className="comments-head-btn" onClick={() => composerRef.current?.jumpToComposer()}>
-                <ArrowDown size={12} aria-hidden="true" />
-                <span>{t('card.comments.jumpLatest')}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              className="comments-head-btn"
+              onClick={() => {
+                const latest = comments.at(-1);
+                if (latest) scrollAndHighlightComment(latest.id);
+              }}
+            >
+              <ArrowDown size={12} aria-hidden="true" />
+              <span>{t('card.comments.jumpLatest')}</span>
+            </button>
           </div>
         )}
       </div>
@@ -424,265 +571,36 @@ export function CardCommentsSection({
             </button>
           )}
 
-          {visibleComments.map((ev, visibleIdx) => {
-            const fullIndex = hiddenCount + visibleIdx;
-            const mentionNames = Array.isArray(ev.data.mentionNames) ? (ev.data.mentionNames as string[]) : [];
-            const driver = ev.actorKind === 'agent' ? agentById.get(ev.actorId)?.driver : undefined;
-            const text = String(ev.data.text ?? '');
-            const extraMentions = mentionNames.filter(n => !text.includes(`@${n}`));
-            const evAttachments = ev.attachments ?? [];
-            const evImages = evAttachments.filter(a => a.kind === 'image');
-            const evFiles = evAttachments.filter(a => a.kind === 'file');
-
-            const replyToId = getCommentReplyToId(ev);
-            const replyTarget = replyToId ? commentById.get(replyToId) : undefined;
-            const visibleResponses = getVisibleCommentResponses(comments, fullIndex);
-            const isCommentCopied = copiedId === `comment:${ev.id}`;
-
-            const activeDetailBadge = visibleResponses.find(
-              item =>
-                item.kind === 'status' &&
-                item.response.summary &&
-                openResponseDetailKey === `${ev.id}:${item.response.agentId}`,
-            );
-
-            return (
-              <article
-                key={ev.id}
-                id={`comment-${ev.id}`}
-                ref={el => {
-                  if (el) commentElsRef.current.set(ev.id, el);
-                  else commentElsRef.current.delete(ev.id);
-                }}
-                className={`issue-comment-card ${ev.actorKind}${replyToId ? ' is-reply' : ''}${
-                  highlightedId === ev.id ? ' is-highlighted' : ''
-                }`}
-              >
-                <header className="issue-comment-head">
-                  <div className="issue-comment-author">
-                    <ActorMark variant={ev.actorKind === 'agent' ? (driver ?? 'agents') : 'human'} />
-                    <strong>{ev.actorName}</strong>
-                    {shouldShowDriverBadge(ev.actorName, driver) && (
-                      <span className="driver-badge xs">{driverLabels[driver]}</span>
-                    )}
-                    {extraMentions.map(n => (
-                      <span key={n} className="mention-chip">
-                        @{n}
-                      </span>
-                    ))}
-                    <time className="comment-time">{formatEventTime(ev.createdAt, locale)}</time>
-                  </div>
-                  <div className="issue-comment-head-right">
-                    {visibleResponses.length > 0 && (
-                      <div className="response-pills">
-                        {visibleResponses.map(({ response: r, kind }) => {
-                          if (kind === 'updated') {
-                            return (
-                              <span key={r.agentId} className="resp-status updated">
-                                <span className="dot tiny muted" />
-                                <span>
-                                  {r.agentName} · {t('card.comments.response.updatedCard')}
-                                </span>
-                              </span>
-                            );
-                          }
-                          const tooltip = responseTooltip(r.status, t, r.summary);
-                          const detailKey = `${ev.id}:${r.agentId}`;
-                          const canExpandDetail =
-                            Boolean(r.summary) &&
-                            (r.status === 'failed' || r.status === 'no_write' || r.status === 'stopped');
-
-                          if (canExpandDetail) {
-                            const isOpen = openResponseDetailKey === detailKey;
-                            return (
-                              <button
-                                key={r.agentId}
-                                type="button"
-                                className={`resp-status ${r.status} is-expandable${isOpen ? ' is-open' : ''}`}
-                                aria-expanded={isOpen}
-                                title={r.summary}
-                                onClick={() =>
-                                  setOpenResponseDetailKey(prev => (prev === detailKey ? null : detailKey))
-                                }
-                              >
-                                <span className={responseDotClass(r.status)} />
-                                <span>
-                                  {r.agentName} · {t(`card.comments.response.${r.status}`)}
-                                </span>
-                              </button>
-                            );
-                          }
-
-                          return (
-                            <span
-                              key={r.agentId}
-                              className={`resp-status ${r.status}${tooltip ? ' has-tooltip tooltip-right' : ''}`}
-                              {...(tooltip ? { 'data-tooltip': tooltip } : {})}
-                            >
-                              <span className={responseDotClass(r.status)} />
-                              <span>
-                                {r.agentName} · {t(`card.comments.response.${r.status}`)}
-                              </span>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                    <div className="issue-comment-actions">
-                      {text.trim().length > 0 && (
-                        <button
-                          type="button"
-                          className="comment-action-btn"
-                          title={isCommentCopied ? t('card.comments.copied') : t('card.comments.copyTooltip')}
-                          aria-label={isCommentCopied ? t('card.comments.copied') : t('card.comments.copyTooltip')}
-                          onClick={() => void copyText(`comment:${ev.id}`, text)}
-                        >
-                          {isCommentCopied ? <Check size={12} /> : <Copy size={12} />}
-                          <span>{isCommentCopied ? t('card.comments.copied') : t('card.comments.copy')}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="comment-action-btn has-tooltip tooltip-right"
-                        data-tooltip={
-                          ev.actorKind === 'agent'
-                            ? isAgentEligibleForProject(agentById.get(ev.actorId), projectId)
-                              ? t('card.comments.replyDirectTooltip', { name: ev.actorName })
-                              : t('card.comments.replyPausedTooltip', { name: ev.actorName })
-                            : t('card.comments.replyQuoteTooltip')
-                        }
-                        onClick={() => {
-                          setReplyTo(ev);
-                          composerRef.current?.jumpToComposer();
-                        }}
-                      >
-                        <Reply size={12} />
-                        <span>{t('card.comments.reply')}</span>
-                      </button>
-                    </div>
-                  </div>
-                </header>
-
-                <div className="issue-comment-body">
-                  {activeDetailBadge?.response.summary && (
-                    <div className={`comment-response-detail ${activeDetailBadge.response.status}`} role="status">
-                      <strong>{activeDetailBadge.response.agentName}：</strong>
-                      <span>{activeDetailBadge.response.summary}</span>
-                    </div>
-                  )}
-
-                  {replyTarget && (
+          {visibleThreads.map(({ root, replies, replyCount, expanded, editingEarlierReply }) => (
+            <div className="comment-thread" key={root.id}>
+              {renderComment(root, root.id)}
+              {replyCount > 0 && (
+                <div className="comment-replies">
+                  {replies.map(({ event, target }) => renderComment(event, root.id, target))}
+                  {replyCount > REPLY_PREVIEW_SIZE && (
                     <button
                       type="button"
-                      className="comment-reply-quote"
-                      onClick={() => jumpToComment(replyTarget.id)}
-                      title={t('card.comments.jumpToQuotedTooltip')}
+                      className="comment-expand-btn thread-toggle"
+                      aria-expanded={expanded}
+                      onClick={() => {
+                        if (editingEarlierReply) setReplyingToId(null);
+                        setThreadExpanded(root.id, !expanded);
+                      }}
                     >
-                      <CornerDownRight size={12} aria-hidden="true" />
-                      <span className="comment-reply-quote-author">
-                        {t('card.comments.replyQuotePrefix', { name: replyTarget.actorName })}
-                      </span>
-                      <span className="comment-reply-quote-text">
-                        {formatCommentExcerpt(replyTarget, t('card.comments.attachmentExcerpt'))}
-                      </span>
+                      {expanded
+                        ? t('card.comments.collapseReplies')
+                        : t('card.comments.expandReplies', { count: replyCount })}
+                      {expanded ? (
+                        <ChevronUp size={13} aria-hidden="true" />
+                      ) : (
+                        <ChevronDown size={13} aria-hidden="true" />
+                      )}
                     </button>
                   )}
-
-                  {text && (
-                    <CollapsibleCommentMarkdown
-                      commentId={ev.id}
-                      text={text}
-                      mentionNames={mentionNames}
-                      expanded={isCommentExpanded(ev.id)}
-                      onOverflowChange={handleOverflowChange}
-                      onToggle={handleToggleComment}
-                    />
-                  )}
-
-                  {evImages.length > 0 && (
-                    <div className="comment-image-grid">
-                      {evImages.map((img, idx) => (
-                        <button
-                          key={img.id}
-                          type="button"
-                          className="comment-image-btn"
-                          onClick={() => {
-                            setLightboxError('');
-                            setLightbox({ images: evImages, index: idx });
-                          }}
-                          aria-label={t('card.attachments.previewImageAria', { filename: img.filename })}
-                          title={`${img.filename} (${formatFileSize(img.sizeBytes)})`}
-                        >
-                          <img src={img.url} alt={img.filename} loading="lazy" />
-                          <span className="attachment-image-zoom" aria-hidden="true">
-                            <ZoomIn size={14} />
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {evFiles.length > 0 && (
-                    <div className="comment-file-list">
-                      {evFiles.map(file => {
-                        const canPreview = isTextPreviewableAttachment(file);
-                        const isCopied = copiedId === file.id;
-                        return (
-                          <div key={file.id} className="comment-file-chip">
-                            <button
-                              type="button"
-                              className="comment-file-main"
-                              disabled={previewLoadingId === file.id || revealingId === file.id}
-                              title={
-                                canPreview
-                                  ? t('card.attachments.previewTitle', { filename: file.filename })
-                                  : t('card.comments.revealFileTitle', { filename: file.filename })
-                              }
-                              onClick={() => {
-                                if (canPreview) void openCommentFilePreview(file);
-                                else void handleReveal(file);
-                              }}
-                            >
-                              <FileText size={13} aria-hidden="true" />
-                              <span className="comment-file-name">
-                                {previewLoadingId === file.id ? t('common.loading') : file.filename}
-                              </span>
-                              <small className="muted xs">{formatFileSize(file.sizeBytes)}</small>
-                            </button>
-                            <div className="comment-file-tools">
-                              <button
-                                type="button"
-                                className="comment-file-tool"
-                                disabled={revealingId === file.id}
-                                title={t('card.attachments.revealTooltip', { path: file.localPath })}
-                                aria-label={t('card.comments.revealFileTitle', { filename: file.filename })}
-                                onClick={() => void handleReveal(file)}
-                              >
-                                <FolderOpen size={12} />
-                              </button>
-                              <button
-                                type="button"
-                                className="comment-file-tool"
-                                title={
-                                  isCopied
-                                    ? t('card.attachments.copiedPath')
-                                    : t('card.comments.copyPathTooltip', { path: file.localPath })
-                                }
-                                aria-label={t('card.attachments.copyPathAria', { filename: file.filename })}
-                                onClick={() => void copyText(file.id, file.localPath)}
-                              >
-                                {isCopied ? <Check size={12} /> : <Copy size={12} />}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
-              </article>
-            );
-          })}
+              )}
+            </div>
+          ))}
         </div>
       )}
 
@@ -692,17 +610,7 @@ export function CardCommentsSection({
         </div>
       )}
 
-      <CardCommentComposer
-        ref={composerRef}
-        projectId={projectId}
-        projectAgents={projectAgents}
-        agentById={agentById}
-        effectiveDefaultAgent={effectiveDefaultAgent}
-        pending={pending}
-        replyTo={replyTo}
-        onClearReply={() => setReplyTo(null)}
-        onSubmitComment={onSubmitComment}
-      />
+      {!replyingToId && renderComposer(null)}
 
       {activeLightboxImage && lightbox && (
         <div

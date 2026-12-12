@@ -86,15 +86,42 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   const composer = drawer.getByPlaceholder(/写下评论/);
   await composer.fill('@Anti');
   await drawer
-    .getByRole('listbox', { name: '选择要 @ 的 Agent' })
-    .getByRole('button', { name: /Antigravity/ })
+    .getByRole('listbox', { name: '选择要指派的 Agent' })
+    .getByRole('option', { name: /Antigravity/ })
     .click();
-  await expect(composer).toHaveValue('@Antigravity ');
-  await composer.pressSequentially('再微调下间距');
-  await drawer.getByRole('button', { name: '发表评论' }).click();
-  await expect(drawer.locator('.issue-comment-card').getByText('@Antigravity 再微调下间距')).toBeVisible();
+  // The selected agent is a separate chip, not part of the editable comment text.
+  await expect(drawer.getByText('@Antigravity', { exact: true })).toBeVisible();
   await expect(composer).toHaveValue('');
-  await expect(drawer.getByText('Antigravity · 等待响应')).toBeVisible();
+  await composer.pressSequentially('再微调下间距');
+  const commentUrl = `${API}/cards/${cardId}/comments`;
+  const captureComment = () =>
+    page.waitForResponse(r => r.url().endsWith(`/cards/${cardId}/comments`) && r.request().method() === 'POST');
+  const sent = captureComment();
+  await drawer.getByRole('button', { name: '发表评论' }).click();
+  const sentComment = drawer.getByRole('article').filter({ hasText: '再微调下间距' });
+  await expect(sentComment.getByText('@Antigravity', { exact: true })).toBeVisible();
+  await expect(composer).toHaveValue('');
+  await expect(sentComment.getByText('Antigravity · 等待响应')).toBeVisible();
+
+  // A nested follow-up must wake the author of the direct reply, even when the card defaults to Codex.
+  const humanComment = await (await sent).json();
+  const agentReply = await (
+    await request.post(commentUrl, {
+      headers: { authorization: `Bearer ${agyReg.token}` },
+      data: { text: '间距调整好了，需要同步窄屏吗？', replyTo: humanComment.id },
+    })
+  ).json();
+  const agentRow = drawer.getByRole('article').filter({ hasText: '间距调整好了，需要同步窄屏吗？' });
+  await agentRow.getByRole('button', { name: '回复', exact: true }).click();
+  await agentRow.getByPlaceholder('写下回复').fill('请同步窄屏');
+  const followup = captureComment();
+  await agentRow.getByRole('button', { name: '发送回复' }).click();
+  const reply = await (await followup).json();
+  expect(reply.data.replyTo).toBe(agentReply.id);
+  expect(reply.data.targetActorIds).toEqual([agyReg.agent.id]);
+  await expect(
+    drawer.getByRole('article').filter({ hasText: '请同步窄屏' }).getByRole('button', { name: '回复 @Antigravity' }),
+  ).toBeVisible();
 
   // Human approves card via custom Select combobox (review -> done)
   await drawer.getByRole('combobox', { name: '卡片状态' }).click();
