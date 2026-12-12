@@ -1,0 +1,98 @@
+apps/web/test/comment-display-utils.test.mjs
+  s_d3693f1750e46a::t_25a18fa64831ba 73
+  s_d3693f1750e46a::t_5169fcc6748727 3,31-33,35-56,58-69,72,74-82,84-91
+apps/web/src/card-drawer/comment-display-utils.ts
+  s_d3693f1750e46a::t_f69131c6dc8fa9 66-71,76-79,81,89
+  s_d3693f1750e46a::t_5169fcc6748727 7,80,82-88
+  s_d3693f1750e46a::t_41a7dd2aa0fd14 3-4,38-45,48-65,72-73,90
+apps/web/public/third-party-notices.txt
+  s_d1bbf7d289cf79::t_a714e2f94898bb 1-29
+apps/web/src/card-drawer/CardCommentsSection.tsx
+  s_d3693f1750e46a::t_f69131c6dc8fa9 317-318,320-327,337-341,343,452-525,527-531,533,549-556,579,590-597
+  s_d3693f1750e46a::t_04390cd2743ec9 23,80,346-451
+  s_d3693f1750e46a::t_5169fcc6748727 59,316,319,574,586
+  s_d3693f1750e46a::t_f8cf6b857fa641 6,26,29,32,34,55-56,120,134-136,187-189,192-200,212-214,288-315,329-336,342,344-345,526,532,534-537,575-578,580,583-585,587-588,601-603,613
+apps/web/src/theme-sticky.css
+  s_b0bdb83a877a0d::t_229cc8f10543e5 1035,1037-1039,1041-1043,1046-1047,1053,1056,1058-1061
+  s_b0bdb83a877a0d::t_c112935ad3daf4 1044-1045,1048-1051,1057,1062-1071
+  s_b0bdb83a877a0d::t_bbfa319f410e46 962-963,965-966,977-978,980-981,985-986
+  s_b0bdb83a877a0d::t_c853591c3154a8 311
+  s_b0bdb83a877a0d::t_d1a101e6ff4494 23-25,116-117
+  s_b0bdb83a877a0d::t_192fe24571c5f4 969
+  s_b0bdb83a877a0d::t_fde5e6bf8f4422 310
+  s_b0bdb83a877a0d::t_22042a21c096d1 1006,1008-1011
+apps/web/src/PreferencesPopover.tsx
+  s_b0bdb83a877a0d::t_986f1f2c4b575b 112,116
+  s_b0bdb83a877a0d::t_264178709c3d5d 105
+  s_b0bdb83a877a0d::t_0f8a27f297bbaa 2,10,103-104,107-109,115,117-118
+  s_b0bdb83a877a0d::t_c728a08db30337 102,110-111,113-114
+  s_b0bdb83a877a0d::t_0957eb52d65f5a 106
+apps/web/src/BrandMarks.tsx
+  s_d1bbf7d289cf79::t_8e614ff90c2147 36-41,43-44,76-86
+  s_d1bbf7d289cf79::t_4a82c9a6296612 2,12,15,17-18,55-58
+apps/web/src/card-drawer/CardCommentComposer.tsx
+  s_d3693f1750e46a::t_2bdbb96a17541b 530
+  s_d3693f1750e46a::t_1bb11985134083 546
+  s_d3693f1750e46a::t_8e65fbf60f742d 6,12,17,41-44,46-50,57-60,70-72,90-91,96-98,154-155,158,224,236-237,331,343,347,349-351,357-358,378-387,441-442,446-447
+  s_0ad37255e2c98b::t_2c84b2e175f005 45,51-56,99-108,156-157,183,195-197,208,214,219-221,229,232,234,239,263,348,399,452-461,527-529,531-545,547-558,560-568
+  s_d3693f1750e46a::t_8efb70612a6518 75
+  s_d3693f1750e46a::t_f69131c6dc8fa9 304-309,326-327
+apps/web/src/i18n/en.ts
+  s_d3693f1750e46a::t_f69131c6dc8fa9 514-515,518,531,536,538-540,543
+  s_d3693f1750e46a::t_8efb70612a6518 550
+apps/web/src/i18n/zh-CN.ts
+  s_d3693f1750e46a::t_f69131c6dc8fa9 509-510,513,526,531,533-535,538
+  s_d3693f1750e46a::t_8efb70612a6518 545
+apps/web/src/BoardTopbar.tsx
+  s_b0bdb83a877a0d::t_fde5e6bf8f4422 59-67
+apps/web/src/style.css
+  s_d3693f1750e46a::t_0d60fc03f35a25 2016-2020,2022-2023,2025-2026,2028-2029,2031-2033,2035-2054,2056-2062,2077,2079-2082,2095-2096,2098,2100,2105,2107-2109,2111-2113,2115-2116,2125-2128,2135,2138,2140-2141,2144,2148-2151,2153-2156,2158-2161,2163-2166,2168-2180,2183,2188,2513,2515-2519,2521-2527,2529-2530,2534-2536,2538-2544,2547,2549-2551,2553-2556,2561-2565,2576-2578,2580-2592,2608-2610,2617-2619,2629-2637,3851-3855,7001,7003
+  s_d3693f1750e46a::t_2bdbb96a17541b 2118-2121,2593-2607
+  s_d1bbf7d289cf79::t_78eb787537527a 838-841
+  s_d3693f1750e46a::t_8efb70612a6518 2560,2569-2571,2573-2574
+  s_d3693f1750e46a::t_b889bca8fd284e 2063,2067-2068,2072-2073,2075-2076,2084-2088,2122-2123,2129-2130,2132-2133,2181-2182,2192,2246
+  s_d3693f1750e46a::t_1bb11985134083 2189-2191,2198,2611-2616
+  s_d3693f1750e46a::t_dace5011583ce1 1703-1705,2104,2184-2187,2193-2197,2620-2628
+apps/web/src/CardDrawer.tsx
+  s_d3693f1750e46a::t_8e65fbf60f742d 7,292-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.4.5",
+  "base_commit_sha": "b9a87eecda5eaf71bf129661c76c9f91c5bd83fb",
+  "prompts": {},
+  "sessions": {
+    "s_0ad37255e2c98b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a57-b378-7453-9f87-c91096483d3d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "allenZhang <allenzhang570@gmail.com>"
+    },
+    "s_b0bdb83a877a0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268d9-cf2a-7423-bbd3-12dc4d0a62d0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "allenZhang <allenzhang570@gmail.com>"
+    },
+    "s_d1bbf7d289cf79": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a31-c9e4-77d1-a03e-4c67aadd930d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "allenZhang <allenzhang570@gmail.com>"
+    },
+    "s_d3693f1750e46a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a52-35c0-76c3-b014-02bf0ce529b3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "allenZhang <allenzhang570@gmail.com>"
+    }
+  }
+}
