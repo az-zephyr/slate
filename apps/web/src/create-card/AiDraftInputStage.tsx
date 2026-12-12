@@ -9,10 +9,6 @@ interface AiDraftInputStageProps {
   project: Project | null;
   prompt: string;
   onPromptChange: (value: string) => void;
-  includeExistingCards: boolean;
-  onIncludeExistingCardsChange: (checked: boolean) => void;
-  readWorkspace: boolean;
-  onReadWorkspaceChange: (checked: boolean) => void;
   onlineAgents: AgentInfo[];
   selectedAgentId: string;
   onSelectedAgentIdChange: (agentId: string) => void;
@@ -29,10 +25,6 @@ export function AiDraftInputStage({
   project,
   prompt,
   onPromptChange,
-  includeExistingCards,
-  onIncludeExistingCardsChange,
-  readWorkspace,
-  onReadWorkspaceChange,
   onlineAgents,
   selectedAgentId,
   onSelectedAgentIdChange,
@@ -72,24 +64,7 @@ export function AiDraftInputStage({
         disabled={submitting}
       />
 
-      <div className="ai-options-bar">
-        <div className="ai-checks">
-          <label className="ai-check">
-            <input
-              type="checkbox"
-              checked={includeExistingCards}
-              onChange={e => onIncludeExistingCardsChange(e.target.checked)}
-            />
-            <span>{t('createCard.includeExistingCards')}</span>
-          </label>
-          {project?.rootPath && (
-            <label className="ai-check">
-              <input type="checkbox" checked={readWorkspace} onChange={e => onReadWorkspaceChange(e.target.checked)} />
-              <span>{t('createCard.readWorkspace')}</span>
-            </label>
-          )}
-        </div>
-
+      <div className="modal-actions split">
         {onlineAgents.length > 0 ? (
           <div className="ai-agent-inline">
             <Select
@@ -116,20 +91,19 @@ export function AiDraftInputStage({
             {t('createCard.noOnlineAgentStatus')}
           </button>
         )}
-      </div>
-
-      <div className="modal-actions">
-        <button type="button" className="btn ghost" onClick={onClose}>
-          {t('common.cancel')}
-        </button>
-        <button
-          type="button"
-          className="btn primary"
-          disabled={submitting || !prompt.trim() || onlineAgents.length === 0}
-          onClick={onStartDraft}
-        >
-          <SquareTerminal size={14} /> {t('createCard.generateDraft')}
-        </button>
+        <div className="modal-actions-right">
+          <button type="button" className="btn ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={submitting || !prompt.trim() || onlineAgents.length === 0}
+            onClick={onStartDraft}
+          >
+            <SquareTerminal size={14} /> {t('createCard.generateDraft')}
+          </button>
+        </div>
       </div>
     </div>
   );

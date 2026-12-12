@@ -1,5 +1,5 @@
 import type { AgentInfo, CardStatus, CardSummary, Project } from '@slate/contracts';
-import { CheckSquare, FileCheck2, MessageSquare, Paperclip, Play, Plus } from 'lucide-react';
+import { Bookmark, CheckSquare, CircleCheckBig, FileCheck2, MessageSquare, Paperclip, Play, Plus } from 'lucide-react';
 import {
   type DragEvent,
   type FormEvent,
@@ -110,6 +110,8 @@ const KanbanCard = memo(function KanbanCard({
         }
       }}
     >
+      {card.status === 'review' && <Bookmark className="note-bookmark" size={19} aria-hidden="true" />}
+      {card.status === 'done' && <CircleCheckBig className="note-stamp" size={18} aria-hidden="true" />}
       <div className="card-content">
         <div className="card-head-row">
           <h3 className="card-title">{card.title}</h3>

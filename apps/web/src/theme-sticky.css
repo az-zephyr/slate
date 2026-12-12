@@ -1,10 +1,11 @@
 /* ==========================================================================
    Slate — Warm Stationery × Soft Tactile Sticky Board Theme
-   Supports Light (Warm Oat Stationery) & Dark (Warm Walnut Chalkboard)
+   Supports Light (Warm Oat Stationery) & Dark (Warm Charcoal Chalkboard)
    ========================================================================== */
 
 :root,
 :root[data-theme="light"] {
+  color-scheme: light;
   /* Core Slate Semantic Tokens (Overridden for Warm Stationery Palette) */
   --bg: #e5ddd0;
   --surface: #efe9de;
@@ -17,17 +18,19 @@
 
   --ink: #25201a;
   --ink-secondary: #534b40;
-  --ink-muted: #7c7264;
+  --ink-muted: #685f52;
 
   --citrus: #ee6433;
-  --citrus-cta: #e85828;
-  --citrus-hover: #d44719;
+  --citrus-cta: #a13913;
+  --citrus-hover: #902f0c;
   --citrus-soft: rgba(232, 88, 40, 0.12);
   --citrus-border: rgba(232, 88, 40, 0.28);
-  --primary-lip: #b83b12;
-  --primary-glow: rgba(216, 76, 30, 0.26);
+  --primary-face: #c34818;
+  --primary-base: #b53c11;
+  --primary-lip: #c6460d;
+  --primary-glow: rgba(238, 91, 27, 0.23);
 
-  --accent: #3262d9;
+  --accent: #2955bf;
   --accent-hover: #2450be;
   --accent-soft: rgba(50, 98, 217, 0.11);
   --accent-border: rgba(50, 98, 217, 0.26);
@@ -38,16 +41,16 @@
   --lemon-border: rgba(200, 132, 0, 0.32);
 
   --mint: #12b886;
-  --success: #0e9e62;
+  --success: #126844;
   --success-soft: rgba(14, 158, 98, 0.13);
   --success-border: rgba(14, 158, 98, 0.28);
 
-  --warning: #c88400;
+  --warning: #805008;
   --warning-soft: rgba(200, 132, 0, 0.14);
   --danger: #d91c48;
   --danger-soft: rgba(217, 28, 72, 0.12);
 
-  --focus-ring: 0 0 0 3px rgba(50, 98, 217, 0.26);
+  --focus-ring: 0 0 0 2px rgba(50, 98, 217, 0.22);
   --focus-ring-danger: 0 0 0 3px rgba(217, 28, 72, 0.24);
   --shadow-sm: 0 2px 0 rgba(128, 113, 94, 0.14), 0 3px 6px rgba(108, 94, 76, 0.08);
   --shadow-hover: 0 6px 16px rgba(102, 88, 70, 0.16), 0 2px 5px rgba(102, 88, 70, 0.08);
@@ -55,7 +58,8 @@
 
   /* Desk & Stationery Layer Tokens */
   --bg-spotlight: rgba(255, 250, 240, 0.56);
-  --grid-dot: rgba(120, 105, 86, 0.16);
+  --grid-dot: rgba(120, 105, 86, 0.11);
+  --bar-shadow: 0 2px 5px rgba(94, 78, 59, 0.08), inset 0 1px 0 rgba(255, 253, 248, 0.68);
   --edge-highlight: rgba(138, 122, 102, 0.22);
   --edge-subtle: rgba(124, 108, 88, 0.16);
 
@@ -67,55 +71,55 @@
   --neu-in-sm: inset 0 1.5px 3px rgba(112, 98, 80, 0.18), inset 0 -1px 0 rgba(255, 253, 248, 0.72);
 
   /* Flat Stationery Column Lanes */
-  --col-lane-bg: rgba(247, 243, 235, 0.48);
-  --col-lane-border: rgba(130, 115, 96, 0.18);
+  --col-lane-bg: rgba(247, 243, 235, 0.42);
+  --col-lane-border: rgba(130, 115, 96, 0.12);
   --col-lane-drag-bg: rgba(50, 98, 217, 0.07);
   --todo-wash: rgba(50, 98, 217, 0.11);
   --doing-wash: rgba(232, 88, 40, 0.11);
   --review-wash: rgba(200, 132, 0, 0.13);
   --done-wash: rgba(14, 158, 98, 0.12);
 
-  /* Sticky Note Defaults & Tape */
-  --note-bg: #f8f5ef;
-  --note-top: #ede6da;
-  --note-fold: #ddd4c4;
+  /* Paper Defaults & Tape */
+  --note-bg: #fbf9f2;
+  --note-top: #eee8db;
   --note-yellow-bg: #fdf3c7;
   --note-yellow-top: #f7e69c;
-  --note-yellow-fold: #ebd376;
-  --tape-bg: rgba(255, 253, 245, 0.58);
-  --tape-border: rgba(176, 165, 145, 0.28);
+  --note-yellow-border: #ebd376;
+  --tape-bg: rgba(255, 253, 241, 0.62);
+  --tape-edge: rgba(156, 137, 101, 0.19);
+  --paper-grain: repeating-linear-gradient(168deg, rgba(95, 70, 30, 0.012), transparent 1px 5px);
   --note-shadow:
-    3px 7px 14px rgba(116, 104, 84, 0.22), 1px 2px 4px rgba(116, 104, 84, 0.12),
-    inset 1px 1px 0 rgba(255, 255, 255, 0.74);
+    0 1px 2px rgba(86, 66, 35, 0.14), 2px 6px 9px -4px rgba(86, 66, 35, 0.26), inset 1px 1px 0 rgba(255, 255, 255, 0.62);
   --note-shadow-hover:
-    6px 13px 24px rgba(106, 94, 74, 0.28), 2px 4px 8px rgba(106, 94, 74, 0.14),
-    inset 1px 1px 0 rgba(255, 255, 255, 0.88);
+    0 2px 4px rgba(86, 66, 35, 0.12), 3px 10px 16px -5px rgba(86, 66, 35, 0.31),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.76);
 }
 
 :root[data-theme="dark"] {
-  --bg: #201e1c;
-  --surface: #262320;
-  --surface-subtle: #2b2724;
-  --surface-raised: #2e2a26;
-  --surface-well: #1b1917;
+  color-scheme: dark;
+  --bg: #1c1c1b;
+  --surface: #292825;
+  --surface-subtle: #2e2d2a;
+  --surface-raised: #34322f;
+  --surface-well: #201f1d;
 
   --border: rgba(255, 248, 236, 0.09);
   --border-strong: rgba(255, 248, 236, 0.16);
 
   --ink: #f4efe7;
-  --ink-secondary: #cfc7bc;
-  --ink-muted: #988f82;
+  --ink-secondary: #ded8cc;
+  --ink-muted: #bcb5a9;
 
   --citrus: #ff7649;
-  --citrus-cta: #ff6b3d;
-  --citrus-hover: #f05a28;
+  --citrus-cta: #ffad82;
+  --citrus-hover: #ffc5a5;
   --citrus-soft: rgba(255, 107, 61, 0.16);
   --citrus-border: rgba(255, 107, 61, 0.34);
-  --primary-lip: #b83b12;
-  --primary-glow: rgba(255, 107, 61, 0.34);
+  --primary-lip: #b7400e;
+  --primary-glow: rgba(255, 106, 44, 0.18);
 
-  --accent: #6896ff;
-  --accent-hover: #5282f7;
+  --accent: #a3c4ff;
+  --accent-hover: #b4caff;
   --accent-soft: rgba(104, 148, 255, 0.16);
   --accent-border: rgba(104, 148, 255, 0.32);
 
@@ -125,50 +129,51 @@
   --lemon-border: rgba(245, 186, 56, 0.34);
 
   --mint: #28c78a;
-  --success: #28c78a;
+  --success: #85e1b5;
   --success-soft: rgba(40, 199, 138, 0.16);
   --success-border: rgba(40, 199, 138, 0.32);
 
-  --warning: #f5ba38;
+  --warning: #ffd166;
   --warning-soft: rgba(245, 186, 56, 0.16);
   --danger: #fb426d;
   --danger-soft: rgba(251, 66, 109, 0.17);
 
-  --focus-ring: 0 0 0 3px rgba(104, 148, 255, 0.3);
+  --focus-ring: 0 0 0 2px rgba(104, 148, 255, 0.28);
   --focus-ring-danger: 0 0 0 3px rgba(251, 66, 109, 0.28);
   --shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.34);
   --shadow-hover: 0 10px 24px rgba(0, 0, 0, 0.46);
   --shadow-lg: 0 22px 52px rgba(0, 0, 0, 0.62);
 
-  --bg-spotlight: rgba(72, 63, 50, 0.28);
-  --grid-dot: rgba(255, 245, 225, 0.075);
+  --bg-spotlight: rgba(117, 102, 79, 0.14);
+  --grid-dot: rgba(255, 245, 225, 0.055);
+  --bar-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 251, 238, 0.06);
   --edge-highlight: rgba(255, 248, 236, 0.09);
   --edge-subtle: rgba(255, 248, 236, 0.085);
 
-  --neu-out-sm: 3px 3px 7px rgba(9, 8, 7, 0.6), -2px -2px 5px rgba(62, 57, 50, 0.45);
-  --neu-out-md: 6px 6px 14px rgba(9, 8, 7, 0.72), -4px -4px 10px rgba(62, 57, 50, 0.42);
+  --neu-out-sm: 0 2px 4px rgba(9, 8, 7, 0.36), inset 1px 1px 0 rgba(255, 249, 234, 0.08);
+  --neu-out-md: 0 4px 10px rgba(9, 8, 7, 0.44), inset 1px 1px 0 rgba(255, 249, 234, 0.12);
   --neu-in-sm: inset 2px 2px 4px rgba(9, 8, 7, 0.5), inset -2px -2px 4px rgba(64, 59, 52, 0.34);
 
-  --col-lane-bg: rgba(42, 39, 35, 0.48);
-  --col-lane-border: rgba(255, 248, 236, 0.08);
+  --col-lane-bg: rgba(55, 54, 51, 0.38);
+  --col-lane-border: rgba(255, 248, 236, 0.055);
   --col-lane-drag-bg: rgba(104, 148, 255, 0.11);
   --todo-wash: rgba(104, 148, 255, 0.14);
   --doing-wash: rgba(255, 107, 61, 0.14);
   --review-wash: rgba(245, 186, 56, 0.15);
   --done-wash: rgba(40, 199, 138, 0.14);
 
-  --note-bg: #2f2c28;
-  --note-top: #393631;
-  --note-fold: #47433d;
-  --note-yellow-bg: #3d3623;
-  --note-yellow-top: #4b422a;
-  --note-yellow-fold: #5a4f32;
-  --tape-bg: rgba(255, 250, 238, 0.13);
-  --tape-border: rgba(255, 250, 238, 0.12);
+  --note-bg: #3a3834;
+  --note-top: #47443e;
+  --note-yellow-bg: #494028;
+  --note-yellow-top: #5f5130;
+  --note-yellow-border: #79633b;
+  --tape-bg: rgba(255, 249, 222, 0.19);
+  --tape-edge: rgba(255, 244, 216, 0.15);
+  --paper-grain: repeating-linear-gradient(168deg, rgba(255, 248, 230, 0.01), transparent 1px 5px);
   --note-shadow:
-    4px 8px 18px rgba(0, 0, 0, 0.48), 1px 2px 5px rgba(0, 0, 0, 0.34), inset 1px 1px 0 rgba(255, 255, 255, 0.08);
+    0 1px 2px rgba(5, 4, 3, 0.3), 2px 6px 10px -4px rgba(5, 4, 3, 0.48), inset 1px 1px 0 rgba(255, 246, 226, 0.1);
   --note-shadow-hover:
-    7px 14px 26px rgba(0, 0, 0, 0.62), 2px 4px 10px rgba(0, 0, 0, 0.4), inset 1px 1px 0 rgba(255, 255, 255, 0.14);
+    0 2px 4px rgba(5, 4, 3, 0.3), 3px 10px 18px -5px rgba(5, 4, 3, 0.56), inset 1px 1px 0 rgba(255, 246, 226, 0.16);
 }
 
 /* ==========================================================================
@@ -176,116 +181,81 @@
    ========================================================================== */
 .color-red {
   --card-accent: #d91c48;
-  --card-tint: #fde4e9;
   --card-tint-border: rgba(217, 28, 72, 0.24);
-  --card-tint-hover: rgba(217, 28, 72, 0.42);
   --note-bg: #fde4e9;
   --note-top: #f9cdd6;
-  --note-fold: #eeb3bf;
 }
 .color-orange {
   --card-accent: #e85828;
-  --card-tint: #fde5dc;
   --card-tint-border: rgba(232, 88, 40, 0.24);
-  --card-tint-hover: rgba(232, 88, 40, 0.44);
   --note-bg: #fde5dc;
   --note-top: #f8cfc0;
-  --note-fold: #edb6a1;
 }
 .color-yellow {
   --card-accent: #c88400;
-  --card-tint: #fdf3c7;
   --card-tint-border: rgba(200, 132, 0, 0.28);
-  --card-tint-hover: rgba(200, 132, 0, 0.46);
   --note-bg: #fdf3c7;
   --note-top: #f7e69c;
-  --note-fold: #ebd376;
 }
 .color-green {
   --card-accent: #0e9e62;
-  --card-tint: #ddf5e8;
   --card-tint-border: rgba(14, 158, 98, 0.24);
-  --card-tint-hover: rgba(14, 158, 98, 0.44);
   --note-bg: #ddf5e8;
   --note-top: #c1ead3;
-  --note-fold: #a2dbbc;
 }
 .color-blue {
   --card-accent: #3262d9;
-  --card-tint: #dfeeff;
   --card-tint-border: rgba(50, 98, 217, 0.24);
-  --card-tint-hover: rgba(50, 98, 217, 0.42);
   --note-bg: #dfeeff;
   --note-top: #c7e0fc;
-  --note-fold: #a9cdf6;
 }
 .color-purple {
   --card-accent: #7c3aed;
-  --card-tint: #ede4fc;
   --card-tint-border: rgba(124, 58, 237, 0.24);
-  --card-tint-hover: rgba(124, 58, 237, 0.44);
   --note-bg: #ede4fc;
   --note-top: #dbccf8;
-  --note-fold: #c4aef1;
 }
 .color-gray {
   --card-accent: #64748b;
-  --card-tint: #eceae5;
   --card-tint-border: rgba(100, 116, 139, 0.24);
-  --card-tint-hover: rgba(100, 116, 139, 0.42);
   --note-bg: #eceae5;
   --note-top: #dfdcd5;
-  --note-fold: #cecabf;
 }
 
 :root[data-theme="dark"] .color-red {
-  --card-tint: #40262c;
   --card-tint-border: rgba(251, 66, 109, 0.3);
-  --note-bg: #40262c;
-  --note-top: #4f2f37;
-  --note-fold: #603842;
+  --note-bg: #502f39;
+  --note-top: #673949;
 }
 :root[data-theme="dark"] .color-orange {
-  --card-tint: #3e2b27;
   --card-tint-border: rgba(255, 107, 61, 0.3);
-  --note-bg: #3e2b27;
-  --note-top: #4d3530;
-  --note-fold: #5d4039;
+  --note-bg: #50362b;
+  --note-top: #654331;
 }
 :root[data-theme="dark"] .color-yellow {
-  --card-tint: #3d3623;
   --card-tint-border: rgba(245, 186, 56, 0.32);
-  --note-bg: #3d3623;
-  --note-top: #4b422a;
-  --note-fold: #5a4f32;
+  --note-bg: #494028;
+  --note-top: #5f5130;
 }
 :root[data-theme="dark"] .color-green {
-  --card-tint: #22382f;
   --card-tint-border: rgba(40, 199, 138, 0.3);
-  --note-bg: #22382f;
-  --note-top: #2a463b;
-  --note-fold: #335548;
+  --note-bg: #284336;
+  --note-top: #305642;
 }
 :root[data-theme="dark"] .color-blue {
-  --card-tint: #243244;
   --card-tint-border: rgba(104, 148, 255, 0.3);
-  --note-bg: #243244;
-  --note-top: #2c3e54;
-  --note-fold: #354b66;
+  --note-bg: #2b3e54;
+  --note-top: #354f6a;
 }
 :root[data-theme="dark"] .color-purple {
-  --card-tint: #332b44;
   --card-tint-border: rgba(167, 139, 250, 0.3);
-  --note-bg: #332b44;
-  --note-top: #403655;
-  --note-fold: #4d4167;
+  --note-bg: #403653;
+  --note-top: #52416c;
 }
 :root[data-theme="dark"] .color-gray {
-  --card-tint: #2f3134;
   --card-tint-border: rgba(148, 163, 184, 0.28);
-  --note-bg: #2f3134;
-  --note-top: #3a3d41;
-  --note-fold: #474b50;
+  --note-bg: #373d42;
+  --note-top: #464e55;
 }
 
 /* ==========================================================================
@@ -303,10 +273,11 @@ body {
   background-color: var(--bg);
   background-image:
     radial-gradient(ellipse 75% 60% at 18% 0%, var(--bg-spotlight), transparent 72%),
-    radial-gradient(var(--grid-dot) 1.1px, transparent 1.1px);
+    radial-gradient(var(--grid-dot) 1px, transparent 1px), var(--paper-grain);
   background-size:
     100% 100%,
-    20px 20px;
+    20px 20px,
+    100% 100%;
   padding: 10px 16px 10px;
   gap: 10px;
 }
@@ -320,7 +291,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--edge-highlight);
   border-radius: 18px;
-  box-shadow: var(--neu-out-md);
+  box-shadow: var(--bar-shadow);
   padding: 8px 14px;
   min-height: 54px;
   max-width: var(--board-max-width);
@@ -330,11 +301,7 @@ body {
 
 .brand-mark {
   height: 32px;
-  padding: 0 12px 0 9px;
-  border-radius: 9px;
-  background: var(--surface-raised);
-  border: 1px solid var(--edge-highlight);
-  box-shadow: var(--neu-out-sm);
+  padding: 0 6px 0 3px;
 }
 
 .topbar-divider {
@@ -389,6 +356,8 @@ body {
 }
 
 .agent-pill.accent {
+  background: var(--citrus-soft);
+  border-color: var(--citrus-border);
   color: var(--citrus-cta);
 }
 .agent-pill.success {
@@ -426,6 +395,7 @@ body {
 }
 .btn:active:not(:disabled) {
   transform: translateY(1px);
+  transition-duration: 80ms;
   background: var(--surface-well);
   box-shadow: var(--neu-in-sm);
 }
@@ -446,17 +416,18 @@ body {
 }
 
 .btn.primary {
-  background: linear-gradient(180deg, #f46c3d 0%, var(--citrus-cta) 100%);
-  border: 1px solid rgba(184, 59, 18, 0.35);
+  background: linear-gradient(#f96f30, #e95110);
+  border: 1px solid rgba(205, 68, 8, 0.35);
   color: #ffffff;
+  text-shadow: 0 1px 1px rgba(129, 39, 0, 0.32);
   box-shadow:
     0 2px 0 var(--primary-lip),
     0 4px 10px var(--primary-glow),
     inset 0 1px 0 rgba(255, 224, 206, 0.35);
 }
 .btn.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #f77648 0%, var(--citrus-hover) 100%);
-  border-color: rgba(184, 59, 18, 0.45);
+  background: linear-gradient(#ff7b39, #ef5a16);
+  border-color: rgba(216, 76, 12, 0.42);
   color: #ffffff;
   transform: translateY(-1px);
   box-shadow:
@@ -465,8 +436,25 @@ body {
     inset 0 1px 0 rgba(255, 224, 206, 0.4);
 }
 .btn.primary:active:not(:disabled) {
+  background: linear-gradient(#e65314, #f06523);
   transform: translateY(1px);
-  box-shadow: inset 0 2px 4px rgba(120, 30, 5, 0.36);
+  box-shadow: inset 0 2px 4px rgba(147, 45, 5, 0.28);
+}
+
+@media (prefers-contrast: more) {
+  .btn.primary,
+  .btn.primary:is(:hover, :active):not(:disabled) {
+    background: linear-gradient(var(--primary-face), var(--primary-base));
+    text-shadow: none;
+  }
+}
+
+/* Keep keyboard focus independent of raised, selected and running shadows. */
+:root button:focus-visible,
+.kanban-card:focus-visible,
+.draft-card-top input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* ==========================================================================
@@ -493,56 +481,39 @@ body {
 }
 
 .kanban-col {
-  border-radius: 20px;
+  border-radius: 16px;
   padding: 12px;
   background: var(--col-lane-bg);
   border: 1px solid var(--col-lane-border);
   box-shadow: none;
 }
 
-.kanban-col.col-todo.drag-over,
-.kanban-col.col-doing.drag-over,
-.kanban-col.col-review.drag-over,
-.kanban-col.col-done.drag-over {
+.kanban-col.drag-over {
   background: var(--col-lane-drag-bg);
-  border: 1.5px dashed var(--accent);
+  border: 1px dashed var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-/* Washi Header Strip with 3D Push-Pin */
+/* A flat index strip leaves the push-pin as the only raised detail. */
 .col-head {
-  padding: 9px 12px;
-  margin-bottom: 10px;
-  border-radius: 13px;
-  background: var(--surface-raised);
-  border: 1px solid var(--edge-highlight);
-  box-shadow: var(--neu-out-sm);
-  position: relative;
-  overflow: hidden;
+  padding: 11px 17px 10px;
+  margin: -12px -12px 6px;
+  border-radius: 15px 15px 0 0;
+  background: linear-gradient(90deg, var(--lane-wash), transparent 90%);
+  border-bottom: 1px solid var(--col-lane-border);
 }
 
-.col-head::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.col-todo {
+  --lane-wash: var(--todo-wash);
 }
-.col-todo .col-head::before {
-  background: linear-gradient(90deg, var(--todo-wash), transparent 65%);
+.col-doing {
+  --lane-wash: var(--doing-wash);
 }
-.col-doing .col-head::before {
-  background: linear-gradient(90deg, var(--doing-wash), transparent 65%);
+.col-review {
+  --lane-wash: var(--review-wash);
 }
-.col-review .col-head::before {
-  background: linear-gradient(90deg, var(--review-wash), transparent 65%);
-}
-.col-done .col-head::before {
-  background: linear-gradient(90deg, var(--done-wash), transparent 65%);
-}
-
-.col-title {
-  position: relative;
-  z-index: 1;
+.col-done {
+  --lane-wash: var(--done-wash);
 }
 
 .col-head .status-dot {
@@ -556,9 +527,8 @@ body {
 
 .col-count {
   border-radius: var(--radius-pill);
-  background: var(--surface-well);
-  border: 1px solid var(--edge-subtle);
-  box-shadow: var(--neu-in-sm);
+  background: var(--lane-wash);
+  border: 0;
   color: var(--ink-secondary);
 }
 
@@ -567,11 +537,9 @@ body {
   padding: 10px 4px 12px;
 }
 
-/* Empty Column Hint (Clean dashed paper slot in both light & dark modes) */
 .col-empty-hint {
   background: transparent;
-  border: 1.5px dashed var(--border);
-  border-radius: 12px;
+  border: 0;
   color: var(--ink-muted);
 }
 
@@ -598,150 +566,168 @@ body {
 .quick-add-card {
   background: var(--note-bg);
   border: 1px solid var(--edge-highlight);
-  border-radius: 8px 8px 14px 8px;
+  border-radius: var(--radius-sm);
   box-shadow: var(--note-shadow);
 }
-.quick-add-card input {
-  background: var(--surface-well);
-  border-color: var(--edge-subtle);
+.quick-add-card:focus-within:not(.has-error) {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring), var(--note-shadow);
 }
 
 /* ==========================================================================
-   Sticky Note Cards (Washi Tape + Adhesive Top Strip + Soft Corner Lift)
+   Sticky Note Cards (Washi Tape + Adhesive Top Strip)
    ========================================================================== */
 .kanban-card {
   --tilt: 0deg;
+  --tape-angle: -1.6deg;
+  --elevation: var(--note-shadow);
+  --halo: transparent;
   position: relative;
-  border-radius: 8px 8px 14px 8px;
+  border-radius: 7px;
   border: 1px solid transparent;
-  background: linear-gradient(
-    180deg,
-    var(--note-top) 0px,
-    var(--note-top) 11px,
-    var(--note-bg) 11px,
-    var(--note-bg) 100%
-  );
-  box-shadow: var(--note-shadow);
+  background: var(--paper-grain), linear-gradient(180deg, var(--note-top) 10px, var(--note-bg) 10px);
+  box-shadow:
+    var(--elevation),
+    0 0 0 2px var(--halo);
   padding: 19px 15px 12px;
   gap: 9px;
   transform: rotate(var(--tilt));
-  animation: none;
+  /* Cards mount in the destination column on drop. Keep the tilt independent. */
+  animation: noteSettle 240ms ease-out;
   transition:
-    transform 0.22s var(--ease-out),
-    box-shadow 0.22s var(--ease-out),
-    border-color 0.18s ease;
-}
-
-.kanban-card.has-color {
-  background: linear-gradient(
-    180deg,
-    var(--note-top) 0px,
-    var(--note-top) 11px,
-    var(--note-bg) 11px,
-    var(--note-bg) 100%
-  );
-  border-color: transparent;
+    transform 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out),
+    border-color 160ms ease;
 }
 
 .kanban-card.tilt-1 {
-  --tilt: -0.75deg;
+  --tilt: -0.4deg;
+  --tape-angle: 1.8deg;
 }
 .kanban-card.tilt-2 {
-  --tilt: 0.65deg;
+  --tilt: 0.3deg;
 }
 .kanban-card.tilt-3 {
-  --tilt: -0.45deg;
+  --tilt: -0.2deg;
+  --tape-angle: 0.8deg;
 }
 .kanban-card.tilt-4 {
-  --tilt: 0.75deg;
+  --tilt: 0.4deg;
+  --tape-angle: -2.4deg;
 }
 
-/* Matte Washi Tape at Top Center */
+/* Translucent tape with torn ends, without a per-card backdrop blur. */
 .kanban-card::before {
   content: "";
   position: absolute;
   top: -7px;
   left: 50%;
-  width: 52px;
+  width: 56px;
   height: 15px;
-  transform: translateX(-50%) rotate(-1.4deg);
-  background: var(--tape-bg);
-  border: 1px solid var(--tape-border);
-  border-radius: 3px;
-  backdrop-filter: blur(2px);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
+  transform: translateX(-50%) rotate(var(--tape-angle));
+  background: repeating-linear-gradient(105deg, transparent 0 2px, rgba(152, 133, 93, 0.07) 2px 3px), var(--tape-bg);
+  border-block: 1px solid var(--tape-edge);
+  clip-path: polygon(0 0, 100% 0, 97% 23%, 100% 42%, 98% 67%, 100% 100%, 0 100%, 3% 77%, 0 55%, 2% 32%);
   pointer-events: none;
 }
 
-/* Subtle Natural Corner Lift (Bottom-Right) */
-.kanban-card::after {
-  content: "";
+.note-bookmark,
+.note-stamp {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
-  border-radius: 6px 0 14px 0;
-  background: linear-gradient(135deg, var(--note-fold) 0%, transparent 62%);
+  right: 15px;
+  top: -5px;
   pointer-events: none;
-  opacity: 0.36;
-  transition: opacity 0.2s var(--ease-out);
+}
+.note-bookmark {
+  color: #ba8116;
+  fill: var(--lemon-bright);
+  filter: drop-shadow(0 1px 1px rgba(83, 49, 5, 0.16));
+}
+.note-stamp {
+  color: var(--success);
+  background: var(--note-bg);
+  border-radius: 50%;
+  transform: rotate(-9deg);
+  animation: stampIn 280ms ease-out;
+  stroke-width: 2.5;
 }
 
-.kanban-card:hover {
-  transform: rotate(0deg) translateY(-4px);
-  border-color: transparent;
-  box-shadow: var(--note-shadow-hover);
+.kanban-card:hover,
+.kanban-card:focus-visible {
+  --elevation: var(--note-shadow-hover);
+  transform: translateY(-2px);
   z-index: 5;
 }
-.kanban-card:hover::after {
-  opacity: 0.52;
-}
-
 .kanban-card:active:not(.dragging) {
-  transform: rotate(0deg) translateY(-1px);
-}
-
-.kanban-card.selected {
-  transform: rotate(0deg) translateY(-2px);
-  border-color: var(--accent);
-  box-shadow:
-    var(--note-shadow-hover),
-    0 0 0 2px var(--accent-soft);
-  z-index: 6;
+  transform: translateY(-1px);
+  transition-duration: 80ms;
 }
 
 .kanban-card.is-running {
-  border: 1.5px solid var(--citrus-cta);
-  box-shadow:
-    var(--note-shadow),
-    0 0 0 1px var(--citrus-soft);
+  border-color: var(--citrus);
+  --halo: var(--citrus-soft);
 }
-
-.kanban-card.needs-decision:not(.is-running) {
-  border: 1.5px solid var(--warning);
-  box-shadow:
-    var(--note-shadow),
-    0 0 0 1px var(--warning-soft);
+.kanban-card.needs-decision {
+  border-color: var(--lemon);
+  --halo: var(--warning-soft);
 }
-
+.kanban-card.selected {
+  --elevation: var(--note-shadow-hover);
+  --halo: var(--accent-soft);
+  border-color: var(--accent);
+  transform: translateY(-2px);
+  z-index: 6;
+}
 .kanban-card.dragging {
-  opacity: 0.52;
-  transform: rotate(2.4deg) scale(1.02);
+  --elevation: var(--note-shadow-hover);
+  opacity: 0.58;
+  transform: translateY(-5px) rotate(1.6deg) scale(1.015);
+  transition-duration: 160ms;
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kanban-card:is(:hover, :focus-visible, .selected, .dragging),
+  .kanban-card:active:not(.dragging) {
+    transform: rotate(var(--tilt));
+  }
+}
+
+@keyframes noteSettle {
+  from {
+    translate: 0 -4px;
+  }
+  70% {
+    translate: 0 1px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+@keyframes stampIn {
+  from {
+    opacity: 0;
+    scale: 1.3;
+  }
+  65% {
+    opacity: 1;
+    scale: 0.92;
+  }
+  to {
+    scale: 1;
+  }
 }
 
 .card-preview {
   color: var(--ink-secondary);
 }
 
-.kanban-card .tag-chip,
-.kanban-card.has-color .tag-chip {
+.kanban-card .tag-chip {
   background: rgba(255, 255, 255, 0.48);
   border: 1px solid rgba(0, 0, 0, 0.06);
   color: var(--ink-secondary);
 }
-:root[data-theme="dark"] .kanban-card .tag-chip,
-:root[data-theme="dark"] .kanban-card.has-color .tag-chip {
+:root[data-theme="dark"] .kanban-card .tag-chip {
   background: rgba(0, 0, 0, 0.25);
   border-color: rgba(255, 255, 255, 0.08);
 }
@@ -764,6 +750,16 @@ body {
   border-color: rgba(255, 255, 255, 0.09);
 }
 
+.kanban-card .participant-pill.running {
+  background: var(--primary-face);
+  border-color: var(--primary-base);
+  color: white;
+}
+.participant-pill.running .pulse-dot,
+.participant-pill.running .pulse-dot::after {
+  background: currentColor;
+}
+
 .decision-pill {
   background: var(--warning-soft);
   color: var(--warning);
@@ -773,7 +769,7 @@ body {
 .kanban-card-skeleton {
   background: var(--surface-raised);
   border: 1px solid var(--edge-highlight);
-  border-radius: 8px 8px 14px 8px;
+  border-radius: var(--radius-sm);
   box-shadow: var(--neu-out-sm);
 }
 
@@ -786,7 +782,7 @@ body {
   border-radius: 14px;
   background: var(--surface);
   border: 1px solid var(--edge-highlight);
-  box-shadow: var(--neu-out-sm);
+  box-shadow: var(--bar-shadow);
   padding: 0 14px;
   max-width: var(--board-max-width);
   width: 100%;
@@ -797,7 +793,7 @@ body {
   border-radius: 6px 12px 6px 6px;
   background: var(--note-yellow-bg);
   color: var(--ink);
-  border: 1px solid var(--note-yellow-fold);
+  border: 1px solid var(--note-yellow-border);
   box-shadow: 0 2px 6px rgba(130, 110, 50, 0.16);
 }
 .status-decision-pill:hover {
@@ -1171,6 +1167,10 @@ body {
     transform 0.14s var(--ease-out),
     color 0.14s ease;
 }
+.drawer-header-actions .icon-btn.danger:not(:hover):not(:focus-visible) {
+  color: var(--ink-muted);
+  opacity: 1;
+}
 .drawer-header-actions .icon-btn:hover:not(:disabled) {
   background: var(--surface-raised);
   box-shadow: var(--neu-out-sm);
@@ -1186,15 +1186,45 @@ body {
   background: var(--surface);
   border: 1px solid var(--edge-highlight);
   border-radius: 7px;
-  box-shadow: var(--neu-out-sm);
   color: var(--ink-secondary);
+}
+
+/* Ruled writing paper with a warm margin and an attached action strip. */
+.body-editor {
+  background: var(--surface);
+  box-shadow: var(--bar-shadow);
+}
+.body-editor:focus-within {
+  border-color: color-mix(in srgb, var(--citrus-cta) 72%, var(--surface));
+  box-shadow:
+    0 0 0 3px var(--citrus-soft),
+    var(--bar-shadow);
+}
+.body-editor:has(textarea[aria-invalid="true"]) {
+  border-color: var(--danger);
+  box-shadow: var(--focus-ring-danger);
+}
+.body-editor textarea {
+  caret-color: var(--citrus-cta);
+  background-color: var(--note-bg);
+  background-image:
+    linear-gradient(var(--citrus-border), var(--citrus-border)),
+    repeating-linear-gradient(transparent 0 calc(1lh - 1px), var(--grid-dot) calc(1lh - 1px) 1lh);
+  background-size:
+    1px 100%,
+    100% 100%;
+  background-position:
+    var(--paper-margin) 0,
+    0 12px;
+  background-repeat: no-repeat;
+  background-attachment: local;
+  box-shadow: var(--neu-in-sm);
 }
 
 .drawer-panel .participant-item {
   background: var(--surface);
   border: 1px solid var(--edge-highlight);
   border-radius: 12px;
-  box-shadow: var(--neu-out-sm);
 }
 
 .drawer-panel .participant-steps-toggle {
@@ -1226,7 +1256,15 @@ body {
     color 0.16s ease,
     box-shadow 0.16s ease;
 }
-.drawer-panel .attachment-drawer-empty:hover {
+.attachment-dropzone-empty svg,
+.attachment-drawer-empty svg {
+  transition: transform 160ms var(--ease-out);
+}
+.attachment-dropzone-empty:hover:not(:disabled) svg,
+.attachment-drawer-empty:hover:not(:disabled) svg {
+  transform: rotate(-12deg);
+}
+.drawer-panel .attachment-drawer-empty:hover:not(:disabled) {
   background: var(--surface);
   border-style: solid;
   border-color: var(--edge-highlight);
@@ -1239,27 +1277,14 @@ body {
   box-shadow: var(--neu-in-sm);
 }
 
-.drawer-panel .checklist-items {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
 .drawer-panel .check-row {
-  padding: 8px 11px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: 0 1px 0 rgba(128, 113, 94, 0.1);
-  transition:
-    background 0.14s ease,
-    border-color 0.14s ease,
-    box-shadow 0.16s ease;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--edge-subtle);
+  border-radius: 0;
 }
-.drawer-panel .check-row:hover {
-  background: var(--surface-raised);
-  border-color: var(--edge-highlight);
-  box-shadow: var(--neu-out-sm);
+.drawer-panel .check-row:hover,
+.drawer-panel .check-row:focus-within {
+  background: var(--surface);
 }
 
 .drawer-panel .inline-add input {
@@ -1331,9 +1356,38 @@ body {
   color: var(--ink);
 }
 
-.ai-options-bar {
-  background: var(--surface);
-  border: 1px solid var(--border);
+.draft-card-top input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--primary-face);
+}
+
+/* Leave the native checkbox intact in forced-color modes. */
+@media (forced-colors: none) {
+  .draft-card-top input[type="checkbox"] {
+    appearance: none;
+    display: grid;
+    place-content: center;
+    border-radius: 4px;
+    border: 1px solid var(--ink-muted);
+    background: var(--surface-well);
+    box-shadow: var(--neu-in-sm);
+  }
+  .draft-card-top input[type="checkbox"]:checked {
+    border-color: var(--primary-base);
+    background: var(--primary-face);
+    box-shadow: inset 0 1px 2px rgba(72, 28, 12, 0.25);
+  }
+  .draft-card-top input[type="checkbox"]:checked::after {
+    content: "";
+    width: 4px;
+    height: 8px;
+    border: solid white;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
 }
 
 .ai-running-hero {
@@ -1368,7 +1422,7 @@ body {
 
 .decision-card {
   background: var(--note-yellow-bg);
-  border-color: var(--note-yellow-fold);
+  border-color: var(--note-yellow-border);
   box-shadow: var(--note-shadow);
 }
 
@@ -1454,7 +1508,7 @@ body {
 .floating-toast {
   background: var(--note-yellow-bg);
   color: var(--ink);
-  border: 1px solid var(--note-yellow-fold);
+  border: 1px solid var(--note-yellow-border);
   border-radius: 6px 6px 14px 6px;
   box-shadow: var(--note-shadow-hover);
 }
@@ -1466,6 +1520,10 @@ body {
   border: 1px solid var(--border-strong);
 }
 
+:root[data-theme="dark"] .filter-active-count,
+:root[data-theme="dark"] .btn.cobalt,
+:root[data-theme="dark"] .btn.cobalt:hover:not(:disabled),
+:root[data-theme="dark"] .tag-add-submit:hover:not(:disabled),
 :root[data-theme="dark"] .btn.ink {
   color: #201e1c;
 }
@@ -1487,7 +1545,30 @@ body {
   color: var(--ink);
 }
 
-/* Responsive Padding for Compact Viewports */
+input::placeholder,
+textarea::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+/* Preserve title and preview sizes on short screens, trim only the spacing. */
+@media (max-height: 780px) {
+  .col-head {
+    padding-block: 9px;
+  }
+  .col-cards {
+    gap: 16px;
+    padding-bottom: 4px;
+  }
+  .kanban-card {
+    padding-block: 18px 10px;
+    gap: 6px;
+  }
+  .card-foot {
+    padding-top: 6px;
+  }
+}
+
 @media (max-width: 960px) {
   .app-shell {
     padding: 8px;
@@ -1500,5 +1581,19 @@ body {
   .status-bar {
     border-radius: 10px;
     padding: 0 10px;
+  }
+}
+
+@media (max-width: 600px) {
+  .status-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: auto;
+    padding-block: 5px;
+  }
+  .status-bar-center {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-content: flex-start;
   }
 }

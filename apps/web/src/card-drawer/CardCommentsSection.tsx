@@ -20,16 +20,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import {
-  type Ref,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { previewAttachment, revealAttachment } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
 import { ActorMark, shouldShowDriverBadge } from '../BrandMarks';
@@ -41,7 +32,6 @@ import {
   formatCommentExcerpt,
   getCommentReplyToId,
   getDefaultExpandedCommentIds,
-  getVisibleCommentResponses,
   sliceVisibleComments,
 } from './comment-display-utils';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
@@ -64,42 +54,22 @@ function responseTooltip(status: ActorResponseStatus, t: TranslateFn, summary?: 
 }
 
 interface CollapsibleCommentMarkdownProps {
-  commentId: string;
   text: string;
   mentionNames: string[];
-  expanded: boolean;
-  onOverflowChange: (id: string, overflows: boolean) => void;
-  onToggle: (id: string) => void;
+  defaultExpanded: boolean;
 }
 
-function CollapsibleCommentMarkdown({
-  commentId,
-  text,
-  mentionNames,
-  expanded,
-  onOverflowChange,
-  onToggle,
-}: CollapsibleCommentMarkdownProps) {
+function CollapsibleCommentMarkdown({ text, mentionNames, defaultExpanded }: CollapsibleCommentMarkdownProps) {
   const { t } = useI18n();
   const contentRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
-
-    const measure = () => {
-      const next = el.scrollHeight > COMMENT_COLLAPSE_THRESHOLD_PX;
-      setOverflows(prev => (prev === next ? prev : next));
-      onOverflowChange(commentId, next);
-    };
-
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [commentId, onOverflowChange]);
+    setOverflows(el.scrollHeight > COMMENT_COLLAPSE_THRESHOLD_PX);
+  }, []);
 
   const isCollapsed = overflows && !expanded;
 
@@ -113,7 +83,7 @@ function CollapsibleCommentMarkdown({
           type="button"
           className="comment-expand-btn"
           aria-expanded={!isCollapsed}
-          onClick={() => onToggle(commentId)}
+          onClick={() => setExpanded(prev => !prev)}
         >
           {isCollapsed ? (
             <>
@@ -179,15 +149,10 @@ export function CardCommentsSection({
   const [filePreview, setFilePreview] = useState<{ attachmentId: string; doc: PreviewDocument } | null>(null);
 
   const [showAllComments, setShowAllComments] = useState(false);
-  const [expandAllMode, setExpandAllMode] = useState<'auto' | 'all' | 'none'>('auto');
-  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
-  const [collapsibleIds, setCollapsibleIds] = useState<Set<string>>(() => new Set());
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [openResponseDetailKey, setOpenResponseDetailKey] = useState<string | null>(null);
 
   const composerRef = useRef<CardCommentComposerHandle>(null);
-  const commentElsRef = useRef<Map<string, HTMLElement>>(new Map());
-  const pendingJumpIdRef = useRef<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
   const highlightTimerRef = useRef<number | undefined>(undefined);
 
@@ -237,48 +202,8 @@ export function CardCommentsSection({
     [comments, showAllComments],
   );
 
-  const isCommentExpanded = useCallback(
-    (id: string): boolean => {
-      if (id in expandedOverrides) return Boolean(expandedOverrides[id]);
-      if (expandAllMode === 'all') return true;
-      if (expandAllMode === 'none') return false;
-      return defaultExpandedIds.has(id);
-    },
-    [defaultExpandedIds, expandAllMode, expandedOverrides],
-  );
-
-  const handleOverflowChange = useCallback((id: string, overflows: boolean) => {
-    setCollapsibleIds(prev => {
-      const has = prev.has(id);
-      if (has === overflows) return prev;
-      const next = new Set(prev);
-      if (overflows) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
-
-  const handleToggleComment = useCallback(
-    (id: string) => {
-      const currentlyExpanded = isCommentExpanded(id);
-      setExpandedOverrides(prev => ({ ...prev, [id]: !currentlyExpanded }));
-    },
-    [isCommentExpanded],
-  );
-
-  const visibleCollapsibleIds = useMemo(() => {
-    const ids: string[] = [];
-    for (const c of visibleComments) {
-      if (collapsibleIds.has(c.id)) ids.push(c.id);
-    }
-    return ids;
-  }, [visibleComments, collapsibleIds]);
-
-  const allCollapsibleExpanded =
-    visibleCollapsibleIds.length > 0 && visibleCollapsibleIds.every(id => isCommentExpanded(id));
-
-  const scrollAndHighlightComment = useCallback((targetId: string) => {
-    const el = commentElsRef.current.get(targetId);
+  function scrollAndHighlightComment(targetId: string) {
+    const el = document.getElementById(`comment-${targetId}`);
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setHighlightedId(targetId);
@@ -286,29 +211,18 @@ export function CardCommentsSection({
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedId(prev => (prev === targetId ? null : prev));
     }, 1800);
-  }, []);
+  }
 
-  useEffect(() => {
-    if (!showAllComments || !pendingJumpIdRef.current) return;
-    const targetId = pendingJumpIdRef.current;
-    pendingJumpIdRef.current = null;
-    scrollAndHighlightComment(targetId);
-  }, [showAllComments, scrollAndHighlightComment]);
-
-  const jumpToComment = useCallback(
-    (targetId: string) => {
-      const el = commentElsRef.current.get(targetId);
-      if (el) {
-        scrollAndHighlightComment(targetId);
-        return;
-      }
-      if (!showAllComments && commentById.has(targetId)) {
-        pendingJumpIdRef.current = targetId;
-        setShowAllComments(true);
-      }
-    },
-    [commentById, scrollAndHighlightComment, showAllComments],
-  );
+  function jumpToComment(targetId: string) {
+    if (document.getElementById(`comment-${targetId}`)) {
+      scrollAndHighlightComment(targetId);
+      return;
+    }
+    if (!showAllComments && commentById.has(targetId)) {
+      setShowAllComments(true);
+      window.requestAnimationFrame(() => scrollAndHighlightComment(targetId));
+    }
+  }
 
   useImperativeHandle(ref, () => ({
     jumpToComposer: () => {
@@ -390,26 +304,12 @@ export function CardCommentsSection({
           <h3>{t('card.commentsLabel')}</h3>
           <span className="pill-count">{comments.length}</span>
         </div>
-        {comments.length > 0 && (
+        {comments.length >= 3 && (
           <div className="issue-comments-controls">
-            {visibleCollapsibleIds.length > 0 && (
-              <button
-                type="button"
-                className="comments-head-btn"
-                onClick={() => {
-                  setExpandAllMode(allCollapsibleExpanded ? 'none' : 'all');
-                  setExpandedOverrides({});
-                }}
-              >
-                {allCollapsibleExpanded ? t('card.comments.collapseAll') : t('card.comments.expandAll')}
-              </button>
-            )}
-            {comments.length >= 3 && (
-              <button type="button" className="comments-head-btn" onClick={() => composerRef.current?.jumpToComposer()}>
-                <ArrowDown size={12} aria-hidden="true" />
-                <span>{t('card.comments.jumpLatest')}</span>
-              </button>
-            )}
+            <button type="button" className="comments-head-btn" onClick={() => composerRef.current?.jumpToComposer()}>
+              <ArrowDown size={12} aria-hidden="true" />
+              <span>{t('card.comments.jumpLatest')}</span>
+            </button>
           </div>
         )}
       </div>
@@ -424,8 +324,7 @@ export function CardCommentsSection({
             </button>
           )}
 
-          {visibleComments.map((ev, visibleIdx) => {
-            const fullIndex = hiddenCount + visibleIdx;
+          {visibleComments.map(ev => {
             const mentionNames = Array.isArray(ev.data.mentionNames) ? (ev.data.mentionNames as string[]) : [];
             const driver = ev.actorKind === 'agent' ? agentById.get(ev.actorId)?.driver : undefined;
             const text = String(ev.data.text ?? '');
@@ -436,24 +335,17 @@ export function CardCommentsSection({
 
             const replyToId = getCommentReplyToId(ev);
             const replyTarget = replyToId ? commentById.get(replyToId) : undefined;
-            const visibleResponses = getVisibleCommentResponses(comments, fullIndex);
+            const responses = ev.responses ?? [];
             const isCommentCopied = copiedId === `comment:${ev.id}`;
 
-            const activeDetailBadge = visibleResponses.find(
-              item =>
-                item.kind === 'status' &&
-                item.response.summary &&
-                openResponseDetailKey === `${ev.id}:${item.response.agentId}`,
+            const activeDetailResponse = responses.find(
+              r => r.summary && openResponseDetailKey === `${ev.id}:${r.agentId}`,
             );
 
             return (
               <article
                 key={ev.id}
                 id={`comment-${ev.id}`}
-                ref={el => {
-                  if (el) commentElsRef.current.set(ev.id, el);
-                  else commentElsRef.current.delete(ev.id);
-                }}
                 className={`issue-comment-card ${ev.actorKind}${replyToId ? ' is-reply' : ''}${
                   highlightedId === ev.id ? ' is-highlighted' : ''
                 }`}
@@ -473,19 +365,9 @@ export function CardCommentsSection({
                     <time className="comment-time">{formatEventTime(ev.createdAt, locale)}</time>
                   </div>
                   <div className="issue-comment-head-right">
-                    {visibleResponses.length > 0 && (
+                    {responses.length > 0 && (
                       <div className="response-pills">
-                        {visibleResponses.map(({ response: r, kind }) => {
-                          if (kind === 'updated') {
-                            return (
-                              <span key={r.agentId} className="resp-status updated">
-                                <span className="dot tiny muted" />
-                                <span>
-                                  {r.agentName} · {t('card.comments.response.updatedCard')}
-                                </span>
-                              </span>
-                            );
-                          }
+                        {responses.map(r => {
                           const tooltip = responseTooltip(r.status, t, r.summary);
                           const detailKey = `${ev.id}:${r.agentId}`;
                           const canExpandDetail =
@@ -564,10 +446,10 @@ export function CardCommentsSection({
                 </header>
 
                 <div className="issue-comment-body">
-                  {activeDetailBadge?.response.summary && (
-                    <div className={`comment-response-detail ${activeDetailBadge.response.status}`} role="status">
-                      <strong>{activeDetailBadge.response.agentName}：</strong>
-                      <span>{activeDetailBadge.response.summary}</span>
+                  {activeDetailResponse?.summary && (
+                    <div className={`comment-response-detail ${activeDetailResponse.status}`} role="status">
+                      <strong>{activeDetailResponse.agentName}：</strong>
+                      <span>{activeDetailResponse.summary}</span>
                     </div>
                   )}
 
@@ -590,12 +472,9 @@ export function CardCommentsSection({
 
                   {text && (
                     <CollapsibleCommentMarkdown
-                      commentId={ev.id}
                       text={text}
                       mentionNames={mentionNames}
-                      expanded={isCommentExpanded(ev.id)}
-                      onOverflowChange={handleOverflowChange}
-                      onToggle={handleToggleComment}
+                      defaultExpanded={defaultExpandedIds.has(ev.id)}
                     />
                   )}
 

@@ -4,7 +4,6 @@ import {
   formatCommentExcerpt,
   getCommentReplyToId,
   getDefaultExpandedCommentIds,
-  getVisibleCommentResponses,
   sliceVisibleComments,
 } from '../src/card-drawer/comment-display-utils.ts';
 
@@ -45,34 +44,6 @@ test('sliceVisibleComments keeps latest pageSize comments unless showAll is enab
   const expanded = sliceVisibleComments(comments, true, 20);
   assert.equal(expanded.hiddenCount, 0);
   assert.equal(expanded.visibleComments.length, 25);
-});
-
-test('getVisibleCommentResponses hides responded badge when follow-up comment exists and downgrades card-only updates', () => {
-  const human1 = makeComment({
-    id: 'h-1',
-    actorKind: 'human',
-    responses: [
-      { agentId: 'a-1', agentName: 'Antigravity', status: 'responded' },
-      { agentId: 'a-2', agentName: 'Codex', status: 'responded' },
-      { agentId: 'a-3', agentName: 'Claude', status: 'no_write', summary: '无变更' },
-    ],
-  });
-  const agent1Reply = makeComment({
-    id: 'a-reply',
-    actorKind: 'agent',
-    actorId: 'a-1',
-    actorName: 'Antigravity',
-    data: { text: 'done', replyTo: 'h-1' },
-  });
-
-  const badges = getVisibleCommentResponses([human1, agent1Reply], 0);
-  assert.deepEqual(
-    badges.map(b => ({ agentId: b.response.agentId, kind: b.kind, status: b.response.status })),
-    [
-      { agentId: 'a-2', kind: 'updated', status: 'responded' },
-      { agentId: 'a-3', kind: 'status', status: 'no_write' },
-    ],
-  );
 });
 
 test('getCommentReplyToId and formatCommentExcerpt normalize reply metadata and markdown preview', () => {

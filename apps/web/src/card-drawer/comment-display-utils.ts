@@ -1,8 +1,7 @@
-import type { CardEvent, EventTargetResponse } from '@slate/contracts';
+import type { CardEvent } from '@slate/contracts';
 
 export const COMMENTS_PAGE_SIZE = 20;
 export const COMMENT_COLLAPSE_THRESHOLD_PX = 280;
-export const COMMENT_COLLAPSE_PREVIEW_PX = 220;
 
 export function getCommentReplyToId(ev: CardEvent): string | null {
   const raw = ev.data.replyTo;
@@ -48,42 +47,6 @@ export function sliceVisibleComments(
     visibleComments: comments.slice(hiddenCount),
     hiddenCount,
   };
-}
-
-export interface CommentResponseBadge {
-  response: EventTargetResponse;
-  kind: 'status' | 'updated';
-}
-
-/**
- * Simplify response pills on a comment:
- * - Hide `responded` when a subsequent comment from the same agent already appears
- *   in the feed (avoids redundant green badges).
- * - Downgrade `responded` to `updated` when the agent updated the card without
- *   posting a follow-up comment.
- */
-export function getVisibleCommentResponses(
-  comments: readonly CardEvent[],
-  commentIndex: number,
-): CommentResponseBadge[] {
-  const ev = comments[commentIndex];
-  if (!ev?.responses || ev.responses.length === 0) return [];
-
-  const result: CommentResponseBadge[] = [];
-  for (const r of ev.responses) {
-    if (r.status === 'responded') {
-      const hasFollowUpComment = comments.slice(commentIndex + 1).some(next => {
-        if (next.actorKind !== 'agent' || next.actorId !== r.agentId) return false;
-        const nextReplyTo = getCommentReplyToId(next);
-        return !nextReplyTo || nextReplyTo === ev.id;
-      });
-      if (hasFollowUpComment) continue;
-      result.push({ response: r, kind: 'updated' });
-      continue;
-    }
-    result.push({ response: r, kind: 'status' });
-  }
-  return result;
 }
 
 /**

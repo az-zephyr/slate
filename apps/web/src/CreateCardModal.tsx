@@ -90,8 +90,6 @@ export function CreateCardModal({
   const [mode, setMode] = useState<CreateCardMode>('ai');
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiAgentId, setAiAgentId] = useState('');
-  const [includeExistingCards, setIncludeExistingCards] = useState(true);
-  const [readWorkspace, setReadWorkspace] = useState(true);
   const [drafts, setDrafts] = useState<EditableDraft[]>([]);
   const [hydratedRunId, setHydratedRunId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<CardAttachment[]>([]);
@@ -103,6 +101,11 @@ export function CreateCardModal({
   const cardsById = useMemo(() => new Map(cards.map(c => [c.id, c])), [cards]);
   const isRunning = draftRun?.status === 'queued' || draftRun?.status === 'running';
   const showDraftReview = mode === 'ai' && draftRun?.status === 'succeeded' && drafts.length > 0;
+  const clarifyOnlyQuestion =
+    mode === 'ai' && draftRun?.status === 'succeeded' && drafts.length === 0 && draftRun.result?.clarifyQuestion
+      ? draftRun.result.clarifyQuestion
+      : null;
+  const showClarifyStage = Boolean(clarifyOnlyQuestion);
 
   useEffect(() => {
     const justOpened = open && !wasOpenRef.current;
@@ -140,16 +143,16 @@ export function CreateCardModal({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       e.preventDefault();
-      if (isRunning || showDraftReview) onMinimize();
+      if (isRunning || showDraftReview || showClarifyStage) onMinimize();
       else onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, isRunning, showDraftReview, onMinimize, onClose]);
+  }, [open, isRunning, showDraftReview, showClarifyStage, onMinimize, onClose]);
 
   if (!open) return null;
 
-  async function startAiDraft(promptText: string, allowMultipleCards = false) {
+  async function startAiDraft(promptText: string, allowMultipleCards = false, threadId?: string) {
     if (!project) return;
     const targetAgent = aiAgentId || defaultDraftAgentId;
     if (!targetAgent) {
@@ -170,10 +173,11 @@ export function CreateCardModal({
           agentId: targetAgent,
           kind: 'card_draft',
           prompt: promptText.trim(),
+          ...(threadId ? { threadId } : {}),
           attachmentIds: attachments.map(a => a.id),
           options: {
-            includeExistingCards,
-            readWorkspace: Boolean(project.rootPath) && readWorkspace,
+            includeExistingCards: true,
+            readWorkspace: Boolean(project.rootPath),
             allowMultipleCards,
           },
         }),
@@ -278,7 +282,16 @@ export function CreateCardModal({
   }
 
   const singleDraft = showDraftReview && drafts.length === 1 ? drafts[0] : null;
-  const dismissHandler = isRunning || showDraftReview ? onMinimize : onClose;
+  const dismissHandler = isRunning || showDraftReview || showClarifyStage ? onMinimize : onClose;
+
+  function submitClarifyAnswer(answer: string) {
+    const trimmed = answer.trim();
+    if (!trimmed) return;
+    const basePrompt = aiPrompt.trim() || draftRun?.prompt.trim() || '';
+    const nextPrompt = basePrompt ? `${basePrompt}\n\n${t('createCard.clarifyPrefix')}${trimmed}` : trimmed;
+    setAiPrompt(nextPrompt);
+    void startAiDraft(nextPrompt, false, draftRun?.threadId);
+  }
 
   return (
     <div className="modal-overlay" onClick={dismissHandler}>
@@ -386,15 +399,11 @@ export function CreateCardModal({
           </div>
         )}
 
-        {mode === 'ai' && !isRunning && !showDraftReview && (
+        {mode === 'ai' && !isRunning && !showDraftReview && !showClarifyStage && (
           <AiDraftInputStage
             project={project}
             prompt={aiPrompt}
             onPromptChange={setAiPrompt}
-            includeExistingCards={includeExistingCards}
-            onIncludeExistingCardsChange={setIncludeExistingCards}
-            readWorkspace={readWorkspace}
-            onReadWorkspaceChange={setReadWorkspace}
             onlineAgents={onlineAgents}
             selectedAgentId={aiAgentId || defaultDraftAgentId}
             onSelectedAgentIdChange={setAiAgentId}
@@ -405,6 +414,18 @@ export function CreateCardModal({
             onStartDraft={() => void startAiDraft(aiPrompt, false)}
             onClose={onClose}
             onOpenAgents={onOpenAgents}
+          />
+        )}
+
+        {mode === 'ai' && clarifyOnlyQuestion && draftRun && (
+          <AiClarifyOnlyStage
+            key={draftRun.id}
+            reply={draftRun.result?.reply}
+            clarifyQuestion={clarifyOnlyQuestion}
+            submitting={submitting}
+            onClarify={submitClarifyAnswer}
+            onResetToInput={resetToInput}
+            onMinimize={onMinimize}
           />
         )}
 
@@ -423,7 +444,7 @@ export function CreateCardModal({
             attachmentPickerRef={attachmentPickerRef}
             submitting={submitting}
             onUpdateDraft={patch => updateDraft(0, patch)}
-            onClarify={answer => void startAiDraft(`${aiPrompt}\n\n${t('createCard.clarifyPrefix')}${answer}`, false)}
+            onClarify={submitClarifyAnswer}
             onSplitToMultiple={() => void startAiDraft(aiPrompt, true)}
             onOpenDuplicateCard={cardId => {
               onMinimize();
@@ -470,6 +491,73 @@ export function CreateCardModal({
             onCreated={onCreated}
           />
         )}
+      </div>
+    </div>
+  );
+}
+
+interface AiClarifyOnlyStageProps {
+  reply?: string;
+  clarifyQuestion: string;
+  submitting: boolean;
+  onClarify: (answer: string) => void;
+  onResetToInput: () => void;
+  onMinimize: () => void;
+}
+
+function AiClarifyOnlyStage({
+  reply,
+  clarifyQuestion,
+  submitting,
+  onClarify,
+  onResetToInput,
+  onMinimize,
+}: AiClarifyOnlyStageProps) {
+  const { t } = useI18n();
+  const [answer, setAnswer] = useState('');
+  const trimmedReply = reply?.trim() ?? '';
+  const showReply = Boolean(trimmedReply) && trimmedReply !== clarifyQuestion.trim();
+
+  function submit() {
+    if (!answer.trim() || submitting) return;
+    onClarify(answer.trim());
+  }
+
+  return (
+    <div className="ai-stage">
+      {showReply && <p className="ai-stream-preview">{trimmedReply}</p>}
+      <div className="draft-notice">
+        <p>
+          <strong>{t('createCard.clarifyTitle')}</strong>
+          {clarifyQuestion}
+        </p>
+        <div className="draft-clarify-row">
+          <input
+            value={answer}
+            autoFocus
+            disabled={submitting}
+            onChange={e => setAnswer(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            placeholder={t('createCard.clarifyPlaceholder')}
+          />
+          <button type="button" className="btn xs" disabled={!answer.trim() || submitting} onClick={submit}>
+            {t('createCard.redraft')}
+          </button>
+        </div>
+      </div>
+
+      <div className="modal-actions split">
+        <button type="button" className="btn ghost" onClick={onResetToInput}>
+          {t('createCard.backToEdit')}
+        </button>
+        <button type="button" className="btn ghost" onClick={onMinimize}>
+          {t('createCard.minimizeToStatusBar')}
+        </button>
       </div>
     </div>
   );
