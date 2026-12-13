@@ -31,7 +31,7 @@
 
 > 每轮优先从靠前的高价值项中挑选 1 项，或在巡检代码时发现更具体、更高价值的细节后补充进来；完成后直接移除。严禁收录违背 `AGENTS.md` 局部性原则、单人本机复杂度预算（如小表微秒级 SQL 微优化）或前端微交互过度防御的条目。
 
-- [ ] **定向减法体检与测试分层**：`apps/api/test/assistant.test.ts`（802 行）已超过 `AGENTS.md` 约 800 行单文件阈值，按独立业务域（AI 建卡草稿流与项目助手对话/提案应用流）做扁平拆分
+- （暂无）
 
 ---
 
@@ -40,6 +40,7 @@
 | 时间 (Asia/Shanghai) | 方向 | 优化内容 | 验证结果 | Commit |
 | --- | --- | --- | --- | --- |
 | 2026-12-13 12:55 | 定向减法体检与测试分层 | 将合并 `main` 后超过 800 行阈值的 `apps/api/test/attachments.test.ts`（819 行）按业务域拆分为 `attachments.test.ts`（490 行，卡片/评论附件）与 `outputs.test.ts`（366 行，卡片产出预览/定位/命名/删除），清理各自未用导入并保留全部断言 | `pnpm check` / `pnpm build` 全通过 | `refactor(api): split card outputs tests out of attachments.test.ts` |
+| 2026-12-13 13:01 | 定向减法体检与测试分层 | 将超过 800 行阈值的 `apps/api/test/assistant.test.ts`（802 行）按业务域拆分为 `assistant.test.ts`（495 行，助手运行/流式取消/草稿/提案应用）与 `assistant-claiming.test.ts`（336 行，Agent 启停与项目范围领单及同毫秒 `rowid` 排序），清理各自未用导入并保留全部断言 | `pnpm check` / `pnpm build` 全通过 | `refactor(api): split assistant claiming and queue tests out of assistant.test.ts` |
 
 ---
 
