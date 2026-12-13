@@ -81,6 +81,14 @@ const KanbanCard = memo(function KanbanCard({
       !card.participants.some(p => p.agentId === cardDefaultAgent.id),
   );
   const canStart = card.status === 'todo';
+  const maxVisibleParticipants = canStart ? 1 : 2;
+  const orderedParticipants =
+    card.participants.length > maxVisibleParticipants
+      ? [...card.participants.filter(p => p.processing), ...card.participants.filter(p => !p.processing)]
+      : card.participants;
+  const visibleParticipants = orderedParticipants.slice(0, maxVisibleParticipants);
+  const overflowParticipants = orderedParticipants.slice(maxVisibleParticipants);
+  const overflowHasRunning = overflowParticipants.some(p => p.processing);
   const hasFoot =
     card.priority === 'low' ||
     card.checklistTotal > 0 ||
@@ -188,16 +196,27 @@ const KanbanCard = memo(function KanbanCard({
           </div>
           {(card.participants.length > 0 || canStart) && (
             <div className="card-foot-right">
-              {card.participants.map(p => (
+              {visibleParticipants.map(p => (
                 <span
                   key={p.agentId}
                   className={`participant-pill ${p.processing ? 'running' : ''}`}
                   title={p.activityText || p.agentName}
                 >
                   {p.processing ? <span className="pulse-dot" /> : <DriverGlyph variant={p.driver} size={12} />}
-                  {p.agentName}
+                  <span className="participant-pill-name">{p.agentName}</span>
                 </span>
               ))}
+              {overflowParticipants.length > 0 && (
+                <span
+                  className={`participant-pill participant-pill-more ${overflowHasRunning ? 'running' : ''}`}
+                  title={t('board.moreParticipantsTooltip', {
+                    count: card.participants.length,
+                    names: [...visibleParticipants, ...overflowParticipants].map(p => p.agentName).join(' · '),
+                  })}
+                >
+                  {overflowHasRunning && <span className="pulse-dot" />}+{overflowParticipants.length}
+                </span>
+              )}
               {canStart && (
                 <button
                   type="button"

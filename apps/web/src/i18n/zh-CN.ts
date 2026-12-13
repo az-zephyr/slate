@@ -111,6 +111,7 @@ export const zhCN = {
   'board.attachmentsMetric': '{count} 个附件',
   'board.outputsMetric': '{count} 个产出',
   'board.commentsMetric': '{count} 条评论',
+  'board.moreParticipantsTooltip': '共 {count} 个参与 Agent：{names}',
   'board.startCardWakeTooltip': '移入进行中并唤醒 {name}',
   'board.startCardTooltip': '移入进行中开始执行',
   'board.startCardAria': '开始执行「{title}」',

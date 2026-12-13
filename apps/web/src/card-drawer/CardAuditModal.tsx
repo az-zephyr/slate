@@ -1,29 +1,123 @@
 import type { CardColor, CardEvent, CardRevision, CardStatus, ChecklistItem, Priority } from '@slate/contracts';
-import {
-  ArrowRight,
-  ArrowRightLeft,
-  Check,
-  Copy,
-  FileDiff,
-  History,
-  Paperclip,
-  Pencil,
-  RotateCcw,
-  Sparkles,
-  StopCircle,
-  X,
-} from 'lucide-react';
+import { ArrowRight, Check, Copy, FileDiff, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCardColorLabel, getCardStatusLabel, getPriorityLabel, type TranslateFn, useI18n } from '../i18n';
 import { formatEventTime } from './utils';
 
+function AuditHistoryIcon() {
+  return (
+    <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3.1 6.6A5.25 5.25 0 1 1 3.7 11.1"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M2.5 3.6v3.2h3.2"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8.2 5.2v3.1l2.1 1.3"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function AuditIcon({ type }: { type: CardEvent['type'] }) {
-  if (type === 'card_created') return <Sparkles size={12} />;
-  if (type === 'status_changed') return <ArrowRightLeft size={12} />;
-  if (type === 'card_updated') return <Pencil size={12} />;
-  if (type === 'output_added') return <Paperclip size={12} />;
-  if (type === 'revision_reverted') return <RotateCcw size={12} />;
-  return <StopCircle size={12} />;
+  if (type === 'card_created') {
+    return (
+      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M8 1.5c.35 3.1 1.4 4.15 4.5 4.5-3.1.35-4.15 1.4-4.5 4.5-.35-3.1-1.4-4.15-4.5-4.5 3.1-.35 4.15-1.4 4.5-4.5Z"
+          fill="currentColor"
+          transform="translate(0 2)"
+        />
+        <circle cx="12.5" cy="3.5" r="1.05" fill="currentColor" opacity="0.55" />
+      </svg>
+    );
+  }
+  if (type === 'status_changed') {
+    return (
+      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M3.2 5.6h9.1m0 0L9.9 3.2m2.4 2.4-2.4 2.4"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M12.8 10.4H3.7m0 0 2.4-2.4m-2.4 2.4 2.4 2.4"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (type === 'card_updated') {
+    return (
+      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M10.95 2.55a1.55 1.55 0 0 1 2.2 2.2l-6.6 6.6-3.15.85.85-3.15 6.7-6.5Z" fill="currentColor" />
+        <path
+          d="M9.7 3.8l2.5 2.5"
+          stroke="var(--surface-raised, #ffffff)"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+      </svg>
+    );
+  }
+  if (type === 'output_added') {
+    return (
+      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M11.6 7.35 6.85 12.1a2.7 2.7 0 0 1-3.82-3.82l5.45-5.45a1.85 1.85 0 1 1 2.62 2.62L6.1 10.45a1 1 0 1 1-1.42-1.42l4.4-4.4"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (type === 'revision_reverted') {
+    return (
+      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M3.5 6.4h5.6a3.4 3.4 0 1 1 0 6.8H6.2"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M5.7 4 3.2 6.4l2.5 2.4"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M5.65 2.25h4.7l3.4 3.4v4.7l-3.4 3.4h-4.7l-3.4-3.4v-4.7l3.4-3.4Z" fill="currentColor" />
+      <rect x="6.1" y="6.1" width="3.8" height="3.8" rx="0.85" fill="var(--surface-raised, #ffffff)" opacity="0.92" />
+    </svg>
+  );
 }
 
 function formatSnapshotField(snapshot: Record<string, unknown>, field: string, t: TranslateFn): string {
@@ -93,7 +187,9 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
       >
         <header className="audit-modal-head">
           <div className="drawer-header-title">
-            <History size={16} />
+            <span className="audit-head-coin" aria-hidden="true">
+              <AuditHistoryIcon />
+            </span>
             <h3>{t('card.auditAria')}</h3>
             <span className="pill-count">{auditEvents.length}</span>
           </div>
