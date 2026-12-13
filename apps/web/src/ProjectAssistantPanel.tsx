@@ -366,22 +366,6 @@ export function ProjectAssistantPanel({
         </div>
       </div>
 
-      {runs.length > 0 && (
-        <div className="assistant-chips">
-          {quickPresets.map(p => (
-            <button
-              key={p.id}
-              type="button"
-              className="quick-chip"
-              disabled={sending || Boolean(activeRun) || onlineAgents.length === 0}
-              onClick={() => void sendPrompt(p.prompt, p.id)}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-      )}
-
       {error && <div className="banner danger mx-sm">{error}</div>}
 
       <div className="assistant-stream" ref={streamRef}>
@@ -574,10 +558,10 @@ export function ProjectAssistantPanel({
             placeholder={t('assistant.inputPlaceholder')}
           />
           <div className="composer-foot">
-            <span>{t('assistant.composerHint')}</span>
             <button
               type="button"
               className="btn ink xs"
+              title={t('assistant.composerHint')}
               disabled={sending || Boolean(activeRun) || !input.trim() || onlineAgents.length === 0}
               onClick={() => void sendPrompt(input)}
             >

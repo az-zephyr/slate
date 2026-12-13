@@ -493,11 +493,76 @@ body {
 }
 
 .assistant-panel {
-  margin: 6px 2px 8px 14px;
-  border-radius: 20px;
+  margin: 6px 2px 8px 16px;
+  border-radius: 16px;
   background: var(--surface-raised);
   border: 1px solid var(--edge-highlight);
   box-shadow: var(--neu-out-md);
+}
+
+.assistant-head {
+  background: transparent;
+  border-bottom: 1px dashed var(--edge-subtle);
+}
+
+.msg-user {
+  background: var(--surface);
+  border-color: var(--col-lane-border);
+}
+
+.msg-running {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.assistant-panel .card-ref-pill {
+  background: var(--surface);
+  border-color: var(--col-lane-border);
+}
+
+.assistant-panel .card-ref-pill:hover {
+  background: var(--note-bg);
+  border-color: var(--accent-border);
+}
+
+.assistant-composer {
+  border-top: 1px solid var(--col-lane-border);
+  background: transparent;
+}
+
+.assistant-panel .composer-box {
+  background: var(--note-bg);
+  border-color: var(--border-strong);
+  box-shadow: var(--neu-in-sm);
+  padding: 12px 12px 10px;
+}
+
+.assistant-panel .composer-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.assistant-panel .composer-box textarea:focus::placeholder {
+  color: transparent;
+  opacity: 0;
+}
+
+@media (max-width: 1560px) {
+  .assistant-panel {
+    position: absolute;
+    top: 6px;
+    right: 2px;
+    bottom: 8px;
+    margin: 0;
+    width: 400px;
+    max-width: calc(100% - 4px);
+    z-index: 35;
+    border-color: var(--border-strong);
+    box-shadow:
+      -12px 0 32px rgba(72, 60, 44, 0.16),
+      -3px 0 10px rgba(72, 60, 44, 0.08),
+      var(--neu-out-md);
+  }
 }
 
 .kanban-board {
@@ -1609,11 +1674,29 @@ body {
   background: var(--ink);
 }
 
-:root[data-theme="dark"] .assistant-panel,
-:root[data-theme="dark"] .assistant-header,
+:root[data-theme="dark"] .assistant-panel {
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="dark"] .assistant-head,
 :root[data-theme="dark"] .assistant-composer {
-  background: var(--surface);
+  background: transparent;
   border-color: var(--border);
+}
+
+:root[data-theme="dark"] .assistant-panel .composer-box {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+@media (max-width: 1560px) {
+  :root[data-theme="dark"] .assistant-panel {
+    box-shadow:
+      -14px 0 36px rgba(0, 0, 0, 0.45),
+      -3px 0 12px rgba(0, 0, 0, 0.28),
+      var(--neu-out-md);
+  }
 }
 
 :root[data-theme="dark"] input,
