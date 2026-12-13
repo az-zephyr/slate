@@ -6,25 +6,25 @@ import { formatEventTime } from './utils';
 
 function AuditHistoryIcon() {
   return (
-    <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <svg className="audit-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path
-        d="M3.1 6.6A5.25 5.25 0 1 1 3.7 11.1"
+        d="M2.6 6.4A5.7 5.7 0 1 1 3.3 11.4"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.85"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
-        d="M2.5 3.6v3.2h3.2"
+        d="M1.9 3.1v3.5h3.5"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.85"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
-        d="M8.2 5.2v3.1l2.1 1.3"
+        d="M8.3 4.8v3.4l2.4 1.45"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.85"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -35,30 +35,29 @@ function AuditHistoryIcon() {
 function AuditIcon({ type }: { type: CardEvent['type'] }) {
   if (type === 'card_created') {
     return (
-      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <svg className="audit-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path
-          d="M8 1.5c.35 3.1 1.4 4.15 4.5 4.5-3.1.35-4.15 1.4-4.5 4.5-.35-3.1-1.4-4.15-4.5-4.5 3.1-.35 4.15-1.4 4.5-4.5Z"
+          d="M8 1.4c.55 4.1 2.05 5.6 6.15 6.15-4.1.55-5.6 2.05-6.15 6.15-.55-4.1-2.05-5.6-6.15-6.15 4.1-.55 5.6-2.05 6.15-6.15Z"
           fill="currentColor"
-          transform="translate(0 2)"
+          transform="translate(0 0.45)"
         />
-        <circle cx="12.5" cy="3.5" r="1.05" fill="currentColor" opacity="0.55" />
       </svg>
     );
   }
   if (type === 'status_changed') {
     return (
-      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <svg className="audit-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path
-          d="M3.2 5.6h9.1m0 0L9.9 3.2m2.4 2.4-2.4 2.4"
+          d="M2.4 5.3h10.8m0 0-2.7-2.7m2.7 2.7-2.7 2.7"
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="1.9"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
         <path
-          d="M12.8 10.4H3.7m0 0 2.4-2.4m-2.4 2.4 2.4 2.4"
+          d="M13.6 10.7H2.8m0 0 2.7-2.7m-2.7 2.7 2.7 2.7"
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="1.9"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -67,25 +66,24 @@ function AuditIcon({ type }: { type: CardEvent['type'] }) {
   }
   if (type === 'card_updated') {
     return (
-      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M10.95 2.55a1.55 1.55 0 0 1 2.2 2.2l-6.6 6.6-3.15.85.85-3.15 6.7-6.5Z" fill="currentColor" />
+      <svg className="audit-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M11.35 1.85a1.85 1.85 0 0 1 2.62 2.62l-7.55 7.55-3.82 1.08 1.08-3.82 7.67-7.43Z" fill="currentColor" />
         <path
-          d="M9.7 3.8l2.5 2.5"
-          stroke="var(--surface-raised, #ffffff)"
-          strokeWidth="1.2"
+          d="M9.75 3.45l2.8 2.8"
+          stroke="var(--audit-coin-cutout, #f2ebe0)"
+          strokeWidth="1.35"
           strokeLinecap="round"
-          opacity="0.7"
         />
       </svg>
     );
   }
   if (type === 'output_added') {
     return (
-      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <svg className="audit-glyph" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
-          d="M11.6 7.35 6.85 12.1a2.7 2.7 0 0 1-3.82-3.82l5.45-5.45a1.85 1.85 0 1 1 2.62 2.62L6.1 10.45a1 1 0 1 1-1.42-1.42l4.4-4.4"
+          d="M20.6 11.7 12.3 20a5.25 5.25 0 0 1-7.42-7.42l9.1-9.1a3.5 3.5 0 0 1 4.95 4.95l-9.1 9.1a1.75 1.75 0 0 1-2.48-2.48l8.15-8.15"
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -94,18 +92,18 @@ function AuditIcon({ type }: { type: CardEvent['type'] }) {
   }
   if (type === 'revision_reverted') {
     return (
-      <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <svg className="audit-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path
-          d="M3.5 6.4h5.6a3.4 3.4 0 1 1 0 6.8H6.2"
+          d="M2.9 6.2h6.3a3.7 3.7 0 1 1 0 7.4H5.8"
           stroke="currentColor"
-          strokeWidth="1.8"
+          strokeWidth="1.9"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
         <path
-          d="M5.7 4 3.2 6.4l2.5 2.4"
+          d="M5.4 3.5 2.6 6.2l2.8 2.7"
           stroke="currentColor"
-          strokeWidth="1.8"
+          strokeWidth="1.9"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -113,9 +111,8 @@ function AuditIcon({ type }: { type: CardEvent['type'] }) {
     );
   }
   return (
-    <svg className="audit-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M5.65 2.25h4.7l3.4 3.4v4.7l-3.4 3.4h-4.7l-3.4-3.4v-4.7l3.4-3.4Z" fill="currentColor" />
-      <rect x="6.1" y="6.1" width="3.8" height="3.8" rx="0.85" fill="var(--surface-raised, #ffffff)" opacity="0.92" />
+    <svg className="audit-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M5.4 1.75h5.2l3.65 3.65v5.2l-3.65 3.65H5.4L1.75 10.6V5.4L5.4 1.75Z" fill="currentColor" />
     </svg>
   );
 }
