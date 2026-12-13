@@ -6,7 +6,7 @@
 
 Slate 在本机运行，把你已登录的 **Codex、Claude Code、Antigravity** 接到同一块看板上。
 
-https://github.com/user-attachments/assets/6b4927a7-9e52-4bc9-85af-86c1220519d3
+https://github.com/user-attachments/assets/e86b5d06-8899-4574-9ac7-c9ec09eeff40
 
 短片用一次本机运行的截图剪辑而成。先看 Codex 如何把「写一段发布摘要」从待办推进到待验收，再看另外两张卡上的任务交接、方案选择和成果修改。
 

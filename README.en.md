@@ -6,7 +6,7 @@ Write a goal on a card. The agent updates it as it works, so you can see **whatâ
 
 Slate runs on your machine and brings your signed-in **Codex, Claude Code, and Antigravity** CLIs together on one board.
 
-https://github.com/user-attachments/assets/6b4927a7-9e52-4bc9-85af-86c1220519d3
+https://github.com/user-attachments/assets/e86b5d06-8899-4574-9ac7-c9ec09eeff40
 
 The 44-second demo (in Chinese) uses screenshots from a real local run. Follow a release summary from **To Do** to **In Review** as Codex drafts it, then see two more cards showing how to hand off work, answer a question, and request a revision.
 
