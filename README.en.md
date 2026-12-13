@@ -6,26 +6,24 @@ Write a goal on a card. The agent updates it as it works, so you can see **what�
 
 Slate runs on your machine and brings your signed-in **Codex, Claude Code, and Antigravity** CLIs together on one board.
 
-[![Watch Codex update a Slate task card as it drafts a release summary](docs/assets/promo/slate-zh-cover.jpg)](docs/assets/promo/slate-zh-720p.mp4?raw=true)
+https://github.com/user-attachments/assets/6b4927a7-9e52-4bc9-85af-86c1220519d3
 
-**[▶ Watch the 44-second demo](docs/assets/promo/slate-zh-720p.mp4?raw=true)** (Chinese, 720p, 9.0 MB) · [Full HD (1080p, 26.8 MB)](docs/assets/promo/slate-zh-1080p.mp4?raw=true) · [Run log (Chinese)](docs/assets/promo/run.md)
-
-Follow a release summary from **To Do** to **In Review** as Codex drafts it. Two more cards show how to hand off work, answer a question, and request a revision. The video uses screenshots from a real local run.
+The 44-second demo (in Chinese) uses screenshots from a real local run. Follow a release summary from **To Do** to **In Review** as Codex drafts it, then see two more cards showing how to hand off work, answer a question, and request a revision.
 
 ## Quick start
 
-Slate requires **Node.js** `>=22.18 <23`. To run tasks, install and sign in to at least one of the three CLIs above. The commands below use pnpm to install and launch Slate.
+Slate requires **Node.js** `>=22.18 <23`. To run tasks, install and sign in to at least one of the three CLIs above. Install and launch Slate with npm:
 
 ```sh
-pnpm add -g @az-zephyr/slate
+npm i -g @az-zephyr/slate
 slate
 ```
 
-Slate opens the [local board](http://127.0.0.1:3100) in your browser. To explore the interface without starting agents, run `slate --no-agents`.
+Slate opens the local board at `http://127.0.0.1:3100` in your browser. To explore the interface without starting agents, run `slate --no-agents`.
 
 ### Your first task card
 
-Name a new card “Draft a release summary” and attach a changelog. Paste this prompt into the description, create the card, then click **Start**.
+Name a new card “Draft a release summary” and attach a document or `CHANGELOG.md`. Paste this prompt into the description, create the card, then click **Start**.
 
 > Pick the three changes most useful to new users. Write a release summary in English and Chinese, and put both versions in one Markdown file.
 

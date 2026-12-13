@@ -6,26 +6,24 @@
 
 Slate 在本机运行，把你已登录的 **Codex、Claude Code、Antigravity** 接到同一块看板上。
 
-[![观看 Slate 演示，看看 Codex 如何在「写一段发布摘要」卡片上更新进度](docs/assets/promo/slate-zh-cover.jpg)](docs/assets/promo/slate-zh-720p.mp4?raw=true)
-
-**[▶ 观看 44 秒演示](docs/assets/promo/slate-zh-720p.mp4?raw=true)**（720p，9.0 MB） · [高清版（1080p，26.8 MB）](docs/assets/promo/slate-zh-1080p.mp4?raw=true) · [查看本次运行记录](docs/assets/promo/run.md)
+https://github.com/user-attachments/assets/6b4927a7-9e52-4bc9-85af-86c1220519d3
 
 短片用一次本机运行的截图剪辑而成。先看 Codex 如何把「写一段发布摘要」从待办推进到待验收，再看另外两张卡上的任务交接、方案选择和成果修改。
 
 ## 快速开始
 
-Slate 需要 **Node.js 22.x（至少 22.18.0）**。要让 Agent 执行任务，请先在本机安装并登录上述任意一个 CLI。下面用 pnpm 安装并启动 Slate。
+Slate 需要 **Node.js 22.x（至少 22.18.0）**。要让 Agent 执行任务，请先在本机安装并登录上述任意一个 CLI。用 npm 安装并启动 Slate：
 
 ```sh
-pnpm add -g @az-zephyr/slate
+npm i -g @az-zephyr/slate
 slate
 ```
 
-浏览器会自动打开 [本地看板](http://127.0.0.1:3100)。只想先看看界面，可以用 `slate --no-agents` 启动。
+浏览器会自动打开本地看板 `http://127.0.0.1:3100`。只想先看看界面，可以用 `slate --no-agents` 启动。
 
 ### 第一张任务卡
 
-新建一张「写一段发布摘要」卡片，附上更新记录。把下面这段话填入任务描述，创建卡片后点击「执行」。
+新建一张「写一段发布摘要」卡片，附上任意一份文档或 `CHANGELOG.md`。把下面这段话填入任务描述，创建卡片后点击「执行」。
 
 > 从更新记录里挑出对新用户最有用的三项变化，写成中英文发布摘要。把两个版本放在同一份 Markdown 文件里。
 
