@@ -7,12 +7,23 @@ import {
   type Project,
   type ProjectAssistantRun,
 } from '@slate/contracts';
-import { CheckCircle2, RotateCcw, Send, Square, SquareTerminal, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ExternalLink,
+  ListChecks,
+  MessageSquarePlus,
+  Send,
+  Square,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
 import { filterEligibleAgentsForProject } from './card-drawer/utils';
-import { getCardStatusLabel, joinLocaleList, useI18n } from './i18n';
+import { getCardStatusLabel, getPriorityLabel, joinLocaleList, useI18n } from './i18n';
 import { MarkdownContent } from './MarkdownContent';
 import { Select } from './Select';
 
@@ -73,6 +84,7 @@ export function ProjectAssistantPanel({
   const [cancellingRunId, setCancellingRunId] = useState<string | null>(null);
   const [applyingRunId, setApplyingRunId] = useState<string | null>(null);
   const [checkedByRun, setCheckedByRun] = useState<Record<string, Record<string, boolean>>>({});
+  const [expandedProposals, setExpandedProposals] = useState<Record<string, boolean>>({});
   const [error, setError] = useState('');
   const panelRef = useRef<HTMLElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);
@@ -316,6 +328,7 @@ export function ProjectAssistantPanel({
     setThreadId(crypto.randomUUID());
     setRuns([]);
     setCheckedByRun({});
+    setExpandedProposals({});
     setError('');
     setCancellingRunId(null);
   }
@@ -352,7 +365,7 @@ export function ProjectAssistantPanel({
             aria-label={t('assistant.newThread')}
             onClick={startNewThread}
           >
-            <RotateCcw size={14} />
+            <MessageSquarePlus size={15} />
           </button>
           <button
             type="button"
@@ -486,28 +499,172 @@ export function ProjectAssistantPanel({
                     {proposals.length > 0 && (
                       <div className="proposal-box">
                         <div className="proposal-head">
-                          <span>{t('assistant.proposalTitle')}</span>
-                          <span>{t('assistant.proposalCount', { count: proposals.length })}</span>
+                          <span className="proposal-head-title">{t('assistant.proposalTitle')}</span>
+                          <span className="proposal-head-count">
+                            {t('assistant.proposalCount', { count: proposals.length })}
+                          </span>
                         </div>
                         <div className="proposal-items">
                           {proposals.map(action => {
                             const applied = run.appliedActionIds.includes(action.id);
+                            const expandKey = `${run.id}:${action.id}`;
+                            const expanded = Boolean(expandedProposals[expandKey]);
+                            const toggleExpand = () =>
+                              setExpandedProposals(prev => ({ ...prev, [expandKey]: !prev[expandKey] }));
+                            const typeLabel =
+                              action.type === 'create_card'
+                                ? t('assistant.proposalCreate')
+                                : action.type === 'update_card'
+                                  ? t('assistant.proposalUpdate')
+                                  : t('assistant.proposalArchive');
+                            const typeVariant =
+                              action.type === 'create_card'
+                                ? 'create'
+                                : action.type === 'update_card'
+                                  ? 'update'
+                                  : 'archive';
+                            const itemTitle = action.type === 'create_card' ? action.draft.title : action.cardTitle;
+
                             return (
-                              <label key={action.id} className={`proposal-row ${applied ? 'applied' : ''}`}>
-                                <input
-                                  type="checkbox"
-                                  disabled={applied}
-                                  checked={applied ? true : Boolean(checkMap[action.id])}
-                                  onChange={e =>
-                                    setCheckedByRun(prev => ({
-                                      ...prev,
-                                      [run.id]: { ...(prev[run.id] ?? {}), [action.id]: e.target.checked },
-                                    }))
-                                  }
-                                />
-                                <span>{action.summary}</span>
-                                {applied && <CheckCircle2 size={13} className="proposal-applied-icon" />}
-                              </label>
+                              <div
+                                key={action.id}
+                                className={`proposal-item ${applied ? 'applied' : ''} ${expanded ? 'is-expanded' : ''}`}
+                              >
+                                <div className="proposal-item-head">
+                                  <input
+                                    type="checkbox"
+                                    className="proposal-checkbox"
+                                    disabled={applied}
+                                    checked={applied ? true : Boolean(checkMap[action.id])}
+                                    aria-label={itemTitle}
+                                    onChange={e =>
+                                      setCheckedByRun(prev => ({
+                                        ...prev,
+                                        [run.id]: { ...(prev[run.id] ?? {}), [action.id]: e.target.checked },
+                                      }))
+                                    }
+                                  />
+                                  <button
+                                    type="button"
+                                    className="proposal-item-trigger"
+                                    aria-expanded={expanded}
+                                    title={expanded ? t('assistant.proposalCollapse') : t('assistant.proposalPreview')}
+                                    onClick={toggleExpand}
+                                  >
+                                    <span className={`proposal-type-badge ${typeVariant}`}>{typeLabel}</span>
+                                    <span className="proposal-item-title">{itemTitle}</span>
+                                    {applied && <CheckCircle2 size={13} className="proposal-applied-icon" />}
+                                    <ChevronDown
+                                      size={14}
+                                      className={`proposal-chevron ${expanded ? 'is-open' : ''}`}
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                </div>
+
+                                {action.type === 'create_card' && (
+                                  <div className="proposal-meta-row">
+                                    <span className="proposal-meta-pill">
+                                      <span className={`status-dot tiny ${action.draft.status}`} />
+                                      {getCardStatusLabel(t, action.draft.status)}
+                                    </span>
+                                    <span className={`proposal-meta-pill priority-${action.draft.priority}`}>
+                                      {getPriorityLabel(t, action.draft.priority)}
+                                    </span>
+                                    {action.draft.checklist.length > 0 && (
+                                      <span className="proposal-meta-pill">
+                                        <ListChecks size={11} aria-hidden="true" />
+                                        {t('assistant.proposalChecklistCount', {
+                                          count: action.draft.checklist.length,
+                                        })}
+                                      </span>
+                                    )}
+                                    {action.draft.tags.slice(0, 3).map(tag => (
+                                      <span key={tag} className="proposal-tag-pill">
+                                        {tag}
+                                      </span>
+                                    ))}
+                                    {action.draft.tags.length > 3 && (
+                                      <span className="proposal-tag-pill">+{action.draft.tags.length - 3}</span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {action.type === 'update_card' && (
+                                  <div className="proposal-meta-row">
+                                    {action.patch.status && (
+                                      <span className="proposal-meta-pill">
+                                        <span className={`status-dot tiny ${action.patch.status}`} />
+                                        {getCardStatusLabel(t, action.patch.status)}
+                                      </span>
+                                    )}
+                                    {action.patch.priority && (
+                                      <span className={`proposal-meta-pill priority-${action.patch.priority}`}>
+                                        {getPriorityLabel(t, action.patch.priority)}
+                                      </span>
+                                    )}
+                                    {action.patch.tags?.slice(0, 3).map(tag => (
+                                      <span key={tag} className="proposal-tag-pill">
+                                        {tag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {expanded && (
+                                  <div className="proposal-preview">
+                                    {action.type === 'create_card' ? (
+                                      <>
+                                        {action.draft.duplicateOfCardId && (
+                                          <div className="proposal-duplicate-note">
+                                            <AlertTriangle size={12} aria-hidden="true" />
+                                            <span>
+                                              {action.draft.duplicateReason || t('assistant.proposalDuplicateWarn')}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              className="proposal-view-link"
+                                              onClick={() => onOpenCard(action.draft.duplicateOfCardId!)}
+                                            >
+                                              {t('assistant.proposalViewCard')}
+                                              <ExternalLink size={11} />
+                                            </button>
+                                          </div>
+                                        )}
+                                        {action.draft.body ? (
+                                          <div className="proposal-preview-body">
+                                            <MarkdownContent content={action.draft.body} compact />
+                                          </div>
+                                        ) : (
+                                          <p className="proposal-preview-empty">{t('assistant.proposalNoBody')}</p>
+                                        )}
+                                        {action.draft.checklist.length > 0 && (
+                                          <ul className="proposal-preview-checklist">
+                                            {action.draft.checklist.map(item => (
+                                              <li key={`${action.id}-chk-${item}`}>
+                                                <Square size={11} className="proposal-chk-icon" aria-hidden="true" />
+                                                <span>{item}</span>
+                                              </li>
+                                            ))}
+                                          </ul>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <div className="proposal-preview-summary">
+                                        <p>{action.summary}</p>
+                                        <button
+                                          type="button"
+                                          className="proposal-view-link"
+                                          onClick={() => onOpenCard(action.cardId)}
+                                        >
+                                          {t('assistant.proposalViewCard')}
+                                          <ExternalLink size={11} />
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
                             );
                           })}
                         </div>
@@ -517,7 +674,7 @@ export function ProjectAssistantPanel({
                           ) : (
                             <button
                               type="button"
-                              className="btn ink xs"
+                              className="btn primary xs"
                               disabled={pendingCount === 0 || applyingRunId === run.id}
                               onClick={() => void applyProposals(run)}
                             >
@@ -560,7 +717,7 @@ export function ProjectAssistantPanel({
           <div className="composer-foot">
             <button
               type="button"
-              className="btn ink xs"
+              className="btn primary xs"
               title={t('assistant.composerHint')}
               disabled={sending || Boolean(activeRun) || !input.trim() || onlineAgents.length === 0}
               onClick={() => void sendPrompt(input)}
