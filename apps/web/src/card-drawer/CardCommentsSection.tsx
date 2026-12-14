@@ -450,7 +450,7 @@ export function CardCommentsSection({
             />
           )}
           {evImages.length > 0 && (
-            <div className="comment-image-grid">
+            <div className={`comment-image-grid${evImages.length === 1 ? ' is-single' : ''}`}>
               {evImages.map((img, idx) => (
                 <button
                   key={img.id}
@@ -497,7 +497,7 @@ export function CardCommentsSection({
                       <span className="comment-file-name">
                         {previewLoadingId === file.id ? t('common.loading') : file.filename}
                       </span>
-                      <small className="muted xs">{formatFileSize(file.sizeBytes)}</small>
+                      <small className="muted xs comment-file-size">{formatFileSize(file.sizeBytes)}</small>
                     </button>
                     <div className="comment-file-tools">
                       <button

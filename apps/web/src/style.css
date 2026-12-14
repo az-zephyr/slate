@@ -7020,6 +7020,11 @@ textarea {
   gap: 8px;
   min-width: 0;
 }
+.attachment-file-info svg,
+.attachment-file-info small {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .attachment-file-name {
   font-size: 13px;
   font-weight: 500;
@@ -7234,24 +7239,36 @@ textarea {
 }
 .comment-image-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 148px));
+  grid-template-columns: repeat(auto-fill, minmax(156px, 204px));
   gap: 8px;
   margin-top: 8px;
 }
+.comment-image-grid.is-single {
+  display: flex;
+  align-items: flex-start;
+}
 .comment-image-btn {
   position: relative;
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 10;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--surface-subtle);
+  background: var(--surface);
   overflow: hidden;
   cursor: zoom-in;
   transition:
     border-color 150ms var(--ease-out),
     box-shadow 150ms var(--ease-out);
+}
+.comment-image-grid.is-single .comment-image-btn {
+  width: auto;
+  min-height: 44px;
+  max-width: min(440px, 100%);
+  aspect-ratio: auto;
 }
 .comment-image-btn:hover {
   border-color: var(--border-strong);
@@ -7264,12 +7281,18 @@ textarea {
 .comment-image-btn img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   transition: transform 200ms var(--ease-out);
 }
+.comment-image-grid.is-single .comment-image-btn img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 240px;
+}
 .comment-image-btn:hover img {
-  transform: scale(1.03);
+  transform: scale(1.02);
 }
 .comment-image-btn:hover .attachment-image-zoom,
 .comment-image-btn:focus-visible .attachment-image-zoom {
@@ -7278,6 +7301,7 @@ textarea {
 .comment-file-list {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-top: 8px;
 }
@@ -7285,11 +7309,12 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 320px;
-  padding: 3px 6px 3px 8px;
+  max-width: min(380px, 100%);
+  min-height: 30px;
+  padding: 3px 6px 3px 9px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--surface-subtle);
+  background: var(--surface);
   color: var(--ink);
   font-size: 12.5px;
   transition:
@@ -7298,9 +7323,10 @@ textarea {
 }
 .comment-file-chip:hover {
   border-color: var(--border-strong);
-  background: var(--surface);
+  background: var(--surface-raised);
 }
 .comment-file-main {
+  flex: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -7312,6 +7338,10 @@ textarea {
   font: inherit;
   cursor: pointer;
   transition: color 140ms var(--ease-out);
+}
+.comment-file-main svg {
+  flex-shrink: 0;
+  color: var(--ink-muted);
 }
 .comment-file-main:hover:not(:disabled) {
   color: var(--accent);
@@ -7329,7 +7359,8 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding-left: 4px;
+  padding-left: 5px;
+  margin-left: 2px;
   border-left: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -7362,9 +7393,16 @@ textarea {
   cursor: wait;
 }
 .comment-file-name {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.comment-file-size {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Rendered GFM Markdown Typography */
