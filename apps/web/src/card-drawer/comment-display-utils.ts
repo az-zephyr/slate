@@ -38,10 +38,11 @@ export function getDefaultExpandedCommentIds(comments: readonly CardEvent[]): Se
 interface CommentThread {
   root: CardEvent;
   replies: { event: CardEvent; target: CardEvent | null }[];
+  lastActivityIndex: number;
 }
 
-// Events arrive in server order. Keep the exact parent for navigation, even
-// when several generations of replies share a single visual level.
+// Events arrive in server order. Order top-level threads newest-first by latest
+// activity while keeping replies inside each thread chronological.
 export function getCommentThreads(
   comments: readonly CardEvent[],
   showAll: boolean,
@@ -54,10 +55,11 @@ export function getCommentThreads(
   for (const [index, event] of comments.entries()) {
     const parentId = getCommentReplyToId(event);
     const parent = parentId ? byId.get(parentId) : undefined;
-    const thread = parent?.thread ?? { root: event, replies: [] };
+    const thread = parent?.thread ?? { root: event, replies: [], lastActivityIndex: index };
     if (parent) {
       const target = parent.event === thread.root ? null : parent.event;
       thread.replies.push({ event, target });
+      thread.lastActivityIndex = index;
     } else {
       threads.push(thread);
     }
@@ -75,6 +77,7 @@ export function getCommentThreads(
 
   const visibleThreads = threads
     .filter(thread => visible.has(thread))
+    .sort((a, b) => b.lastActivityIndex - a.lastActivityIndex)
     .map(({ root, replies }) => {
       const preview = replies.slice(-REPLY_PREVIEW_SIZE);
       const editingEarlierReply = replies.slice(0, -REPLY_PREVIEW_SIZE).some(row => row.event.id === replyingToId);

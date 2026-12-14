@@ -7,7 +7,6 @@ import {
   driverLabels,
 } from '@slate/contracts';
 import {
-  ArrowDown,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -544,33 +543,20 @@ export function CardCommentsSection({
           <h3>{t('card.commentsLabel')}</h3>
           <span className="pill-count">{comments.length}</span>
         </div>
-        {comments.length >= 3 && (
-          <div className="issue-comments-controls">
-            <button
-              type="button"
-              className="comments-head-btn"
-              onClick={() => {
-                const latest = comments.at(-1);
-                if (latest) scrollAndHighlightComment(latest.id);
-              }}
-            >
-              <ArrowDown size={12} aria-hidden="true" />
-              <span>{t('card.comments.jumpLatest')}</span>
-            </button>
-          </div>
-        )}
       </div>
+
+      {!replyingToId && renderComposer(null)}
+
+      {feedError && (
+        <div className="inline-add-error" role="alert">
+          {feedError}
+        </div>
+      )}
 
       {comments.length === 0 && <p className="comments-empty-hint">{t('card.comments.emptyHint')}</p>}
 
       {comments.length > 0 && (
         <div className="pure-comments-list">
-          {hiddenCount > 0 && (
-            <button type="button" className="comments-load-earlier" onClick={() => setShowAllComments(true)}>
-              {t('card.comments.loadEarlier', { count: hiddenCount })}
-            </button>
-          )}
-
           {visibleThreads.map(({ root, replies, replyCount, expanded, editingEarlierReply }) => (
             <div className="comment-thread" key={root.id}>
               {renderComment(root, root.id)}
@@ -601,16 +587,14 @@ export function CardCommentsSection({
               )}
             </div>
           ))}
+
+          {hiddenCount > 0 && (
+            <button type="button" className="comments-load-earlier" onClick={() => setShowAllComments(true)}>
+              {t('card.comments.loadEarlier', { count: hiddenCount })}
+            </button>
+          )}
         </div>
       )}
-
-      {feedError && (
-        <div className="inline-add-error" role="alert">
-          {feedError}
-        </div>
-      )}
-
-      {!replyingToId && renderComposer(null)}
 
       {activeLightboxImage && lightbox && (
         <div

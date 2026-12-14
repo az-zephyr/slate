@@ -32,6 +32,15 @@ function reply(id, replyTo) {
   return makeComment({ id, data: { replyTo } });
 }
 
+test('threads order newest-first by latest activity while keeping replies chronological', () => {
+  const comments = [makeComment({ id: 'old' }), makeComment({ id: 'mid' }), makeComment({ id: 'new' })];
+  const { visibleThreads } = getCommentThreads(comments, false, new Set(), null);
+  assert.deepEqual(
+    visibleThreads.map(thread => thread.root.id),
+    ['new', 'mid', 'old'],
+  );
+});
+
 test('threads flatten nested replies in time order and preserve the exact reply target across other discussions', () => {
   const comments = [
     makeComment({ id: 'a' }),
@@ -69,13 +78,14 @@ test('collapsed threads preview only the last two replies and keep a live reply 
   assert.equal(active.replies[0].event.id, 'a');
 });
 
-test('recent replies bring their complete thread into the latest page without losing earlier roots', () => {
+test('recent replies bring their complete thread to the top of the latest page without losing earlier roots', () => {
   const comments = Array.from({ length: 25 }, (_, i) => makeComment({ id: `c${i}` }));
   comments.push(reply('new', 'c0'));
   const recent = getCommentThreads(comments, false, new Set(), null);
   assert.equal(recent.hiddenCount, 5);
   assert.equal(recent.visibleThreads[0].root.id, 'c0');
   assert.equal(recent.visibleThreads[0].replies[0].event.id, 'new');
+  assert.equal(recent.visibleThreads[1].root.id, 'c24');
   const all = getCommentThreads(comments, true, new Set(), null);
   assert.equal(all.visibleThreads.length, 25);
   assert.equal(all.hiddenCount, 0);
@@ -86,7 +96,7 @@ test('unavailable or invalid parents start a new thread and can still receive re
   const { visibleThreads } = getCommentThreads(comments, false, new Set(), null);
   assert.deepEqual(
     visibleThreads.map(t => t.root.id),
-    ['a', 'c', 'd'],
+    ['d', 'c', 'a'],
   );
-  assert.equal(visibleThreads[0].replies[0].event.id, 'b');
+  assert.equal(visibleThreads[2].replies[0].event.id, 'b');
 });

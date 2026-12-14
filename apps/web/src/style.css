@@ -1945,7 +1945,7 @@ textarea {
 }
 .comments-load-earlier {
   align-self: center;
-  margin-bottom: 10px;
+  margin-top: 12px;
   border: 1px dashed var(--border-strong);
   background: transparent;
   color: var(--ink-muted);
@@ -2543,7 +2543,7 @@ textarea {
   overflow-y: auto;
 }
 
-/* The same form sits at the bottom or directly below the active reply target. */
+/* The same form sits above the comment feed or directly below the active reply target. */
 .issue-composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2551,9 +2551,9 @@ textarea {
   align-items: end;
   min-width: 0;
 }
-.issue-comments-area > .issue-composer {
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
+.issue-comments-area > .issue-composer:not(:last-child) {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
 }
 .issue-comment-card > .issue-composer {
   grid-column: 2;
