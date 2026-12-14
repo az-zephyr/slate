@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { constants as fsConstants } from 'node:fs';
+import { chmod, copyFile, mkdir, writeFile } from 'node:fs/promises';
 import {
   ATTACHMENT_MAX_BYTES,
   type AttachmentKind,
@@ -162,6 +162,68 @@ export async function fetchCardAttachments(
   return rows.map(row => mapAttachment(row, uploadsRoot));
 }
 
+const MAX_OUTPUT_STEM_BYTES = 160;
+const MAX_COLLISION_INDEX = 20;
+
+function truncateUtf8(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
+  let result = '';
+  let bytes = 0;
+  for (const ch of text) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    if (bytes + chBytes > maxBytes) break;
+    result += ch;
+    bytes += chBytes;
+  }
+  return result.trim();
+}
+
+function buildOutputFilenameParts(filename: string, mimeType: string): { stem: string; ext: string } {
+  const ext = safeExtension(filename, mimeType);
+  const rawStem = ext && filename.toLowerCase().endsWith(ext) ? filename.slice(0, -ext.length) : filename;
+  const cleaned = rawStem
+    .replace(/[:*?"<>|]/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/^[.\s]+|[.\s]+$/g, '');
+  const stem = truncateUtf8(cleaned, MAX_OUTPUT_STEM_BYTES) || 'output';
+  return { stem, ext };
+}
+
+function outputFilenameCandidates(stem: string, ext: string, fallbackId: string): string[] {
+  const candidates = [`${stem}${ext}`];
+  for (let i = 2; i <= MAX_COLLISION_INDEX; i++) {
+    candidates.push(`${stem}-${i}${ext}`);
+  }
+  candidates.push(`${stem}-${fallbackId.slice(0, 8)}${ext}`);
+  return candidates;
+}
+
+async function writeUniqueOutputFile(
+  uploadsRoot: string,
+  projectId: string,
+  filename: string,
+  mimeType: string,
+  id: string,
+  writeAt: (diskPath: string) => Promise<void>,
+): Promise<{ storagePath: string; diskPath: string }> {
+  const { stem, ext } = buildOutputFilenameParts(filename, mimeType);
+  const outputsDir = resolveSafeStoragePath(uploadsRoot, `${projectId}/outputs`);
+  await mkdir(outputsDir, { recursive: true, mode: 0o700 });
+
+  for (const candidate of outputFilenameCandidates(stem, ext, id)) {
+    const storagePath = `${projectId}/outputs/${candidate}`;
+    const diskPath = resolveSafeStoragePath(uploadsRoot, storagePath);
+    try {
+      await writeAt(diskPath);
+      return { storagePath, diskPath };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue;
+      throw err;
+    }
+  }
+  throw new HttpError(409, 'Unable to allocate a unique output filename; please retry');
+}
+
 export async function stageManagedOutputText(
   uploadsRoot: string,
   projectId: string,
@@ -181,18 +243,19 @@ export async function stageManagedOutputText(
   const filename = sanitizeFilename(rawFilename);
   const mimeType = normalizeMimeType(rawMimeType, filename);
   const kind: AttachmentKind = INLINE_IMAGE_MIMES.has(mimeType) ? 'image' : 'file';
-  const ext = safeExtension(filename, mimeType);
-  const now = new Date();
-  const ym = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  const storagePath = `${projectId}/${ym}/${id}${ext}`;
-  const diskPath = resolveSafeStoragePath(uploadsRoot, storagePath);
   const buf = Buffer.from(content, 'utf8');
   if (buf.byteLength === 0) throw new HttpError(400, 'Output document content cannot be empty');
   if (buf.byteLength > ATTACHMENT_MAX_BYTES) {
     throw new HttpError(413, `Output file size cannot exceed ${Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024))}MB`);
   }
-  await mkdir(path.dirname(diskPath), { recursive: true, mode: 0o700 });
-  await writeFile(diskPath, buf, { mode: 0o600 });
+  const { storagePath, diskPath } = await writeUniqueOutputFile(
+    uploadsRoot,
+    projectId,
+    filename,
+    mimeType,
+    id,
+    target => writeFile(target, buf, { flag: 'wx', mode: 0o600 }),
+  );
   return { id, filename, mimeType, kind, sizeBytes: buf.byteLength, storagePath, diskPath };
 }
 
@@ -243,7 +306,7 @@ export async function bindAttachmentToOutput(
   outputId: string,
   attachmentId: string,
   uploadsRoot: string,
-): Promise<CardAttachment> {
+): Promise<{ attachment: CardAttachment; movedDiskPath?: string; oldDiskPath?: string }> {
   const row = (
     await client.query<AttachmentRow>(`SELECT ${ATTACHMENT_COLS} FROM card_attachments WHERE id = $1`, [attachmentId])
   ).rows[0];
@@ -252,17 +315,41 @@ export async function bindAttachmentToOutput(
   if (row.card_id !== null || row.event_id !== null || row.output_id !== null) {
     throw new HttpError(400, 'Output attachment is already bound to another card, comment, or output');
   }
+
+  let nextStoragePath = row.storage_path;
+  let movedDiskPath: string | undefined;
+  let oldDiskPath: string | undefined;
+  const currentDiskPath = resolveSafeStoragePath(uploadsRoot, row.storage_path);
+  try {
+    const placed = await writeUniqueOutputFile(uploadsRoot, projectId, row.filename, row.mime_type, row.id, target =>
+      copyFile(currentDiskPath, target, fsConstants.COPYFILE_EXCL),
+    );
+    await chmod(placed.diskPath, 0o600).catch(() => {});
+    nextStoragePath = placed.storagePath;
+    movedDiskPath = placed.diskPath;
+    oldDiskPath = currentDiskPath;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+
   const updated = (
     await client.query<AttachmentRow>(
       `UPDATE card_attachments
-       SET card_id = $1, output_id = $2
-       WHERE id = $3 AND project_id = $4 AND card_id IS NULL AND event_id IS NULL AND output_id IS NULL
+       SET card_id = $1, output_id = $2, storage_path = $3
+       WHERE id = $4 AND project_id = $5 AND card_id IS NULL AND event_id IS NULL AND output_id IS NULL
        RETURNING ${ATTACHMENT_COLS}`,
-      [cardId, outputId, attachmentId, projectId],
+      [cardId, outputId, nextStoragePath, attachmentId, projectId],
     )
   ).rows[0];
-  if (!updated) throw new HttpError(409, 'Output attachment binding conflict; please retry');
-  return mapAttachment(updated, uploadsRoot);
+  if (!updated) {
+    if (movedDiskPath) await unlinkStoragePaths(uploadsRoot, [nextStoragePath]);
+    throw new HttpError(409, 'Output attachment binding conflict; please retry');
+  }
+  return {
+    attachment: mapAttachment(updated, uploadsRoot),
+    ...(movedDiskPath ? { movedDiskPath } : {}),
+    ...(oldDiskPath ? { oldDiskPath } : {}),
+  };
 }
 
 export async function fetchAttachmentsByOutputIds(

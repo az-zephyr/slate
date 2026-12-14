@@ -291,6 +291,23 @@ describe('Card Outputs API', () => {
     const mdOut = mdRes.json().output;
     expect(mdOut.label).toBe('Lorelei 项目架构概览.md');
     expect(mdOut.attachment.filename).toBe('Lorelei 项目架构概览.md');
+    expect(mdOut.attachment.localPath).toBe(path.join(uploadsDir, project.id, 'outputs', 'Lorelei 项目架构概览.md'));
+
+    // Duplicate filename in the same project gets a numeric collision suffix
+    const dupRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs`,
+      headers: agentHeader,
+      payload: {
+        filename: 'Lorelei 项目架构概览.md',
+        content: '# Lorelei v2\n',
+      },
+    });
+    expect(dupRes.statusCode).toBe(201);
+    const dupOut = dupRes.json().output;
+    expect(dupOut.attachment.localPath).toBe(path.join(uploadsDir, project.id, 'outputs', 'Lorelei 项目架构概览-2.md'));
+    await app.inject({ method: 'DELETE', url: `/v1/cards/${card.id}/outputs/${dupOut.id}` });
+    expect(existsSync(dupOut.attachment.localPath)).toBe(false);
 
     // 2. Uploaded attachment bound without label inherits attachment filename
     const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -313,6 +330,9 @@ describe('Card Outputs API', () => {
     const imgOut = imgOutRes.json().output;
     expect(imgOut.label).toBe('系统架构图.png');
     expect(imgOut.attachment.filename).toBe('系统架构图.png');
+    expect(imgOut.attachment.localPath).toBe(path.join(uploadsDir, project.id, 'outputs', '系统架构图.png'));
+    expect(existsSync(imgOut.attachment.localPath)).toBe(true);
+    expect(existsSync(uploadedImg.localPath)).toBe(false);
 
     // 3. Reject output with neither label nor file/path/branch/url
     const emptyRes = await app.inject({
@@ -349,10 +369,10 @@ describe('Card Outputs API', () => {
         (e: { type: string; data: { outputAction?: string } }) =>
           e.type === 'card_updated' && e.data.outputAction === 'deleted',
       );
-    expect(auditEvents).toHaveLength(2);
-    expect(auditEvents[0].data.summary).toBe('移除了产出「Lorelei 项目架构概览.md」');
-    expect(auditEvents[1].data.summary).toBe('移除了产出「系统架构图.png」');
-    expect(auditEvents[1].actorKind).toBe('agent');
+    expect(auditEvents).toHaveLength(3);
+    expect(auditEvents[1].data.summary).toBe('移除了产出「Lorelei 项目架构概览.md」');
+    expect(auditEvents[2].data.summary).toBe('移除了产出「系统架构图.png」');
+    expect(auditEvents[2].actorKind).toBe('agent');
 
     // Deleting an already-removed output returns 404
     const missingDelRes = await app.inject({

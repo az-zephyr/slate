@@ -74,6 +74,8 @@ export async function addCardOutput(
 
   let storedOutput!: CardOutput;
   let hydratedAttachment: CardAttachment | undefined;
+  let movedOutputDiskPath: string | undefined;
+  let replacedUploadDiskPath: string | undefined;
   try {
     await transaction(pool, async client => {
       const current = await readCardRow(client, cardId);
@@ -89,7 +91,7 @@ export async function addCardOutput(
           uploadsRoot,
         );
       } else if (input.attachmentId) {
-        hydratedAttachment = await bindAttachmentToOutput(
+        const bound = await bindAttachmentToOutput(
           client,
           current.project_id,
           cardId,
@@ -97,6 +99,9 @@ export async function addCardOutput(
           input.attachmentId,
           uploadsRoot,
         );
+        hydratedAttachment = bound.attachment;
+        movedOutputDiskPath = bound.movedDiskPath;
+        replacedUploadDiskPath = bound.oldDiskPath;
       }
 
       const resolvedLabel =
@@ -137,7 +142,11 @@ export async function addCardOutput(
     });
   } catch (err) {
     if (staged) await unlink(staged.diskPath).catch(() => {});
+    if (movedOutputDiskPath) await unlink(movedOutputDiskPath).catch(() => {});
     throw err;
+  }
+  if (replacedUploadDiskPath) {
+    await unlink(replacedUploadDiskPath).catch(() => {});
   }
 
   const hydratedOutput: CardOutput = hydratedAttachment
