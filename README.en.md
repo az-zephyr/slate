@@ -94,3 +94,5 @@ pnpm build        # Build all workspace packages
 ## Acknowledgments
 
 Thanks to **Antigravity**, **Codex**, and **GrokBots** for helping power this project—especially **Antigravity**, whose addition accelerated Slate's development and brought the project to life.
+
+Thanks to the [LINUX DO](https://linux.do/) community for its open-source spirit and for providing a welcoming space for developers to share and discuss projects.
