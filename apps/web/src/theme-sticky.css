@@ -1430,30 +1430,72 @@ body {
 }
 
 .drawer-panel .inline-add input {
-  background: var(--surface-well);
-  border: 1px solid var(--edge-subtle);
-  border-radius: 10px;
-  box-shadow: var(--neu-in-sm);
+  height: 34px;
+  padding: 0 11px;
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+  box-shadow: none;
+  color: var(--ink);
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+.drawer-panel .inline-add:not(.has-error) input:hover:not(:focus):not(:disabled),
+.drawer-panel .inline-add:not(.has-error) input:not(:placeholder-shown):not(:focus) {
+  background: var(--surface);
+  border-style: solid;
+  border-color: var(--border-strong);
 }
 .drawer-panel .inline-add input:focus {
-  background: var(--surface-raised);
+  background: var(--note-bg);
+  border-style: solid;
   border-color: var(--accent);
-  box-shadow: var(--neu-in-sm), var(--focus-ring);
+  box-shadow: var(--focus-ring);
+}
+.drawer-panel .inline-add.has-error input {
+  background: var(--note-bg);
+  border-style: solid;
+  border-color: var(--danger);
+  box-shadow: none;
+}
+.drawer-panel .inline-add.has-error input:focus {
+  border-color: var(--danger);
+  box-shadow: var(--focus-ring-danger);
 }
 
 .drawer-panel .inline-add-submit {
-  background: var(--surface-raised);
-  border: 1px solid var(--edge-highlight);
+  height: 34px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 9px;
-  box-shadow: var(--neu-out-sm);
-  color: var(--ink-secondary);
-  padding: 5px 12px;
+  box-shadow: none;
+  color: var(--ink-muted);
+}
+.drawer-panel .inline-add-submit[type="submit"]:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--ink);
 }
 .drawer-panel .inline-add-submit:hover:not(:disabled) {
-  background: var(--surface-raised);
+  background: var(--surface);
+  border-color: var(--border-strong);
   color: var(--ink);
-  transform: translateY(-1px);
-  box-shadow: var(--neu-out-md);
+  transform: none;
+  box-shadow: none;
+}
+.drawer-panel .inline-add-submit[type="submit"]:hover:not(:disabled) {
+  background: var(--note-bg);
+  border-color: var(--border-strong);
+  color: var(--ink);
+  box-shadow: var(--neu-out-sm);
+}
+.drawer-panel .inline-add-submit:active:not(:disabled) {
+  background: var(--surface-subtle);
+  box-shadow: none;
+  transform: translateY(0.5px);
 }
 
 .drawer-panel .compact-inline-trigger {
@@ -1647,7 +1689,6 @@ body {
 }
 
 .tag-add-form input:focus,
-.inline-add input:focus,
 .draft-title-input:focus {
   background: var(--surface-raised);
 }
