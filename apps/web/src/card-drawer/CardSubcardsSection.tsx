@@ -1,5 +1,5 @@
 import type { CardDetail } from '@slate/contracts';
-import { Plus } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { type FormEvent, forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { getCardStatusLabel, useI18n } from '../i18n';
 
@@ -108,9 +108,12 @@ export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSe
           <div className="subcards-list">
             {childrenCards.map(child => (
               <button key={child.id} type="button" className="subcard-row" onClick={() => onSelectCard(child.id)}>
-                <span className={`status-dot ${child.status}`} />
-                <span className="subcard-title">{child.title}</span>
-                <span className="muted xs">{getCardStatusLabel(t, child.status)}</span>
+                <span className={`status-dot ${child.status}`} aria-hidden="true" />
+                <span className="subcard-title" title={child.title}>
+                  {child.title}
+                </span>
+                <span className="subcard-status">{getCardStatusLabel(t, child.status)}</span>
+                <ChevronRight size={13} className="subcard-chevron" aria-hidden="true" />
               </button>
             ))}
           </div>

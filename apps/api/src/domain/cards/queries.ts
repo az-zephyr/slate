@@ -3,6 +3,7 @@ import type {
   CardDetail,
   CardEvent,
   CardOutput,
+  CardParentSummary,
   CardRevision,
   CardStatus,
   CardSummary,
@@ -99,6 +100,19 @@ export async function getCardDetail(
     async client => {
       const row = await readCardRow(client, cardId);
       assertAgentProjectAccess(actor, row.project_id);
+
+      let parent: CardParentSummary | null = null;
+      if (row.parent_id) {
+        const parentRow = (
+          await client.query<{ id: string; title: string; status: CardStatus }>(
+            'SELECT id, title, status FROM cards WHERE id = $1',
+            [row.parent_id],
+          )
+        ).rows[0];
+        if (parentRow) {
+          parent = { id: parentRow.id, title: parentRow.title, status: parentRow.status };
+        }
+      }
 
       const childRows = (
         await client.query<CardRow>(
@@ -298,6 +312,7 @@ export async function getCardDetail(
         outputs,
         attachments,
         decisions,
+        parent,
         children,
         events: decoded,
         revisions,

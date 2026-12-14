@@ -8,7 +8,19 @@ import type {
   Priority,
   Project,
 } from '@slate/contracts';
-import { Archive, ArchiveRestore, History, Loader2, MessageSquare, Play, Sparkles, Trash2, X } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  CornerLeftUp,
+  History,
+  Loader2,
+  MessageSquare,
+  Play,
+  Sparkles,
+  Trash2,
+  Unlink,
+  X,
+} from 'lucide-react';
 import { type ClipboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api';
 import { extractClipboardFiles } from './attachments-utils';
@@ -76,6 +88,7 @@ export function CardDrawer({
   const [editingBody, setEditingBody] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [confirmUnlinkParentOpen, setConfirmUnlinkParentOpen] = useState(false);
 
   const attachmentsRef = useRef<CardAttachmentsHandle>(null);
   const bodyRef = useRef<CardBodyHandle>(null);
@@ -399,6 +412,16 @@ export function CardDrawer({
     }
   }
 
+  async function confirmUnlinkParent() {
+    if (!card?.parentId) return;
+    const ok = await patchCard(
+      { parentId: null },
+      { onError: message => setError(message || t('card.unlinkParentFailed')) },
+    );
+    if (mountedRef.current) setConfirmUnlinkParentOpen(false);
+    return ok;
+  }
+
   function handleDrawerPaste(e: ClipboardEvent<HTMLElement>) {
     if (!card || pending) return;
     const pastedFiles = extractClipboardFiles(e.clipboardData);
@@ -612,9 +635,42 @@ export function CardDrawer({
               <div className="issue-doc">
                 <div className="card-title-block">
                   {card.parentId && (
-                    <button type="button" className="text-link xs" onClick={() => onSelectCard(card.parentId!)}>
-                      {t('card.backToParent')}
-                    </button>
+                    <div className="parent-card-bar">
+                      <button
+                        type="button"
+                        className="parent-card-link"
+                        title={
+                          card.parent
+                            ? t('card.parentOpenTooltip', { title: card.parent.title })
+                            : t('card.backToParent')
+                        }
+                        onClick={() => onSelectCard(card.parentId!)}
+                      >
+                        <span className="parent-card-prefix">
+                          <CornerLeftUp size={12} className="parent-card-arrow" aria-hidden="true" />
+                          <span className="parent-card-label">{t('card.parentLabel')}</span>
+                        </span>
+                        <span className="parent-card-divider" aria-hidden="true" />
+                        {card.parent ? (
+                          <span className="parent-card-target">
+                            <span className={`status-dot tiny ${card.parent.status}`} aria-hidden="true" />
+                            <span className="parent-card-title">{card.parent.title}</span>
+                          </span>
+                        ) : (
+                          <span className="parent-card-title">{t('card.backToParent')}</span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="parent-card-unlink has-tooltip"
+                        data-tooltip={t('card.unlinkParentTooltip')}
+                        aria-label={t('card.unlinkParentAria')}
+                        disabled={pending}
+                        onClick={() => setConfirmUnlinkParentOpen(true)}
+                      >
+                        <Unlink size={12} aria-hidden="true" />
+                      </button>
+                    </div>
                   )}
                   {editingTitle ? (
                     <>
@@ -801,6 +857,19 @@ export function CardDrawer({
           pending={pending}
           onConfirm={() => void confirmDelete()}
           onCancel={() => setConfirmDeleteOpen(false)}
+        />
+
+        <ConfirmDialog
+          open={confirmUnlinkParentOpen && Boolean(card?.parentId)}
+          title={t('card.unlinkParentConfirmTitle')}
+          description={t('card.unlinkParentConfirmDesc', {
+            title: card?.parent?.title ?? t('card.parentLabel'),
+          })}
+          confirmLabel={t('card.unlinkParentConfirmAction')}
+          tone="danger"
+          pending={pending}
+          onConfirm={() => void confirmUnlinkParent()}
+          onCancel={() => setConfirmUnlinkParentOpen(false)}
         />
       </aside>
     </div>

@@ -184,10 +184,12 @@ describe('Cards CRUD, Validation & Queries API', () => {
       await app.inject({ method: 'PATCH', url: `/v1/cards/${cardC.id}`, payload: { parentId: cardA.id } })
     ).json();
     expect(reparented.parentId).toBe(cardA.id);
+    expect(reparented.parent).toEqual({ id: cardA.id, title: '卡片 A', status: 'todo' });
     const detached = (
       await app.inject({ method: 'PATCH', url: `/v1/cards/${cardC.id}`, payload: { parentId: null } })
     ).json();
     expect(detached.parentId).toBeNull();
+    expect(detached.parent).toBeNull();
 
     // 2. Same-status reorder in done column preserves completedAt & version; no-op update/archive are idempotent
     const doneRes = (

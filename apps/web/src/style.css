@@ -2717,10 +2717,124 @@ textarea {
 .card-title-block {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
-.card-title-block > .text-link {
+.parent-card-bar {
+  display: inline-flex;
+  align-items: stretch;
   align-self: flex-start;
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle, var(--bg));
+  transition:
+    border-color 140ms var(--ease-out),
+    background-color 140ms var(--ease-out);
+}
+.parent-card-bar:hover {
+  border-color: var(--border-strong);
+}
+.parent-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 7px 0 0 7px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background-color 140ms var(--ease-out),
+    color 140ms var(--ease-out);
+}
+.parent-card-link:hover {
+  background: var(--surface);
+}
+.parent-card-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  position: relative;
+  z-index: 1;
+}
+.parent-card-prefix {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  color: var(--ink-muted);
+}
+.parent-card-arrow {
+  flex-shrink: 0;
+  transition:
+    transform 140ms var(--ease-out),
+    color 140ms var(--ease-out);
+}
+.parent-card-link:hover .parent-card-arrow {
+  color: var(--accent);
+  transform: translate(-1px, -1px);
+}
+.parent-card-label {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.parent-card-divider {
+  width: 1px;
+  height: 12px;
+  flex-shrink: 0;
+  background: var(--border-strong);
+}
+.parent-card-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.parent-card-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+.parent-card-unlink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0 7px 7px 0;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ease-out),
+    color 140ms var(--ease-out);
+}
+.parent-card-unlink:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.parent-card-unlink:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-danger);
+  position: relative;
+  z-index: 1;
+}
+.parent-card-unlink:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .editable-title {
   margin: 0;
@@ -3713,20 +3827,51 @@ textarea {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg);
+  color: var(--ink);
   cursor: pointer;
   text-align: left;
   transition:
-    border-color 0.14s,
-    background 0.14s;
+    border-color 140ms var(--ease-out),
+    background-color 140ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    transform 140ms var(--ease-out);
 }
 .subcard-row:hover {
   border-color: var(--accent);
-  background: #ffffff;
+  background: var(--surface);
+}
+.subcard-row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .subcard-title {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
   color: var(--ink);
+}
+.subcard-status {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.subcard-chevron {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+  opacity: 0.65;
+  transition:
+    transform 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    opacity 140ms var(--ease-out);
+}
+.subcard-row:hover .subcard-chevron {
+  color: var(--accent);
+  opacity: 1;
+  transform: translateX(2px);
 }
 
 .outputs-list {

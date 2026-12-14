@@ -275,12 +275,19 @@ export interface CardEvent {
   createdAt: string;
 }
 
+export interface CardParentSummary {
+  id: string;
+  title: string;
+  status: CardStatus;
+}
+
 export interface CardDetail extends CardSummary {
   body: string;
   checklist: ChecklistItem[];
   outputs: CardOutput[];
   attachments: CardAttachment[];
   decisions: CardDecision[];
+  parent?: CardParentSummary | null;
   children: CardSummary[];
   events: CardEvent[];
   revisions: CardRevision[];

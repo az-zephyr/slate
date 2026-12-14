@@ -1319,6 +1319,31 @@ body {
   transform: translateY(-1px);
 }
 
+.drawer-panel .parent-card-bar {
+  background: var(--surface);
+  border-color: var(--edge-highlight);
+  border-radius: 8px;
+}
+.drawer-panel .parent-card-bar:hover {
+  border-color: var(--border-strong);
+}
+.drawer-panel .parent-card-link {
+  border-radius: 7px 0 0 7px;
+}
+.drawer-panel .parent-card-link:hover {
+  background: var(--surface-subtle);
+}
+.drawer-panel .parent-card-link:active {
+  background: var(--surface-well);
+}
+.drawer-panel .parent-card-divider {
+  background: var(--edge-highlight);
+}
+.drawer-panel .parent-card-unlink {
+  border-left-color: var(--edge-subtle);
+  border-radius: 0 7px 7px 0;
+}
+
 .drawer-panel .meta-strip {
   border-bottom: 1px dashed var(--edge-subtle);
   padding-bottom: 14px;
@@ -1693,8 +1718,21 @@ body {
   background: var(--surface-raised);
 }
 
+.subcard-row {
+  background: var(--surface);
+  border-color: var(--edge-highlight);
+  border-radius: 10px;
+  box-shadow: var(--neu-out-sm);
+}
 .subcard-row:hover {
   background: var(--surface-raised);
+  border-color: var(--border-strong);
+  box-shadow: var(--neu-out-md);
+  transform: translateY(-1px);
+}
+.subcard-row:active {
+  transform: translateY(0.5px);
+  box-shadow: var(--neu-in-sm);
 }
 
 .diff-col.before,
