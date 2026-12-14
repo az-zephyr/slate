@@ -159,8 +159,8 @@ describe('Workspace & On-Demand Worktree', () => {
       project: proj('auto', '/tmp/repo'),
       agentId,
     });
-    expect(prompt).toContain('用户请求梳理此卡片');
-    expect(prompt).toContain('本轮不修改仓库代码、不创建 worktree、不变更卡片状态');
+    expect(prompt).toContain('当前处于正式执行前的「任务梳理」阶段');
+    expect(prompt).toContain('通过 `slate ask` 提出（保持当前状态，待用户确认后再开始执行）');
     expect(prompt).toContain('用户补充说明：重点看多实例隔离');
   });
 

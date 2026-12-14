@@ -77,7 +77,7 @@ function formatTriggerEventText(card: CardDetail, ev: CardEvent, indent = ''): s
   if (ev.type === 'card_clarify_requested') {
     const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
     const base =
-      '用户请求梳理此卡片。请只读查阅项目上下文，帮助整理并完善卡片信息；本轮不修改仓库代码、不创建 worktree、不变更卡片状态。';
+      '当前处于正式执行前的「任务梳理」阶段（尚未进入实现）。请只读了解项目现状，将这张卡片整理成精炼、可执行的任务说明；若有需要用户拍板的关键取舍，通过 `slate ask` 提出（保持当前状态，待用户确认后再开始执行）。';
     return note ? `${base}\n\n用户补充说明：${note}` : base;
   }
 
