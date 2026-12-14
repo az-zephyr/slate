@@ -466,7 +466,7 @@ describe('Cards CRUD, Validation & Queries API', () => {
     });
     expect(resolveRes.statusCode).toBe(200);
 
-    // Child card: 2 open-ended decisions (2 comments), dismiss 1 (0 extra comments) => 2 comments, 1 pending decision.
+    // Child card: 2 open-ended decisions (audit events only, 0 comments), dismiss 1 => 0 comments, 1 pending decision.
     const childDec1Res = await app.inject({
       method: 'POST',
       url: `/v1/cards/${childCard.id}/decisions`,
@@ -494,17 +494,17 @@ describe('Cards CRUD, Validation & Queries API', () => {
       pendingDecisionCount: number;
     }>;
     const byId = new Map(list.map(c => [c.id, c]));
-    expect(byId.get(parentCard.id)).toMatchObject({ commentCount: 4, pendingDecisionCount: 1 });
-    expect(byId.get(childCard.id)).toMatchObject({ commentCount: 2, pendingDecisionCount: 1 });
+    expect(byId.get(parentCard.id)).toMatchObject({ commentCount: 2, pendingDecisionCount: 1 });
+    expect(byId.get(childCard.id)).toMatchObject({ commentCount: 0, pendingDecisionCount: 1 });
     expect(byId.get(emptyCard.id)).toMatchObject({ commentCount: 0, pendingDecisionCount: 0 });
 
     const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${parentCard.id}` })).json();
-    expect(detail.commentCount).toBe(4);
+    expect(detail.commentCount).toBe(2);
     expect(detail.pendingDecisionCount).toBe(1);
     expect(detail.children).toHaveLength(1);
     expect(detail.children[0]).toMatchObject({
       id: childCard.id,
-      commentCount: 2,
+      commentCount: 0,
       pendingDecisionCount: 1,
     });
     expect(detail.children[0].participants).toHaveLength(1);
@@ -518,7 +518,7 @@ describe('Cards CRUD, Validation & Queries API', () => {
       })
     ).json();
     expect(moved.changed).toBe(true);
-    expect(moved.card).toMatchObject({ commentCount: 4, pendingDecisionCount: 1 });
+    expect(moved.card).toMatchObject({ commentCount: 2, pendingDecisionCount: 1 });
 
     const noop = (
       await app.inject({
@@ -528,7 +528,7 @@ describe('Cards CRUD, Validation & Queries API', () => {
       })
     ).json();
     expect(noop.changed).toBe(false);
-    expect(noop.card).toMatchObject({ commentCount: 4, pendingDecisionCount: 1 });
+    expect(noop.card).toMatchObject({ commentCount: 2, pendingDecisionCount: 1 });
 
     // Direct helper verification: empty input, duplicate IDs, and chunking beyond 500 IDs.
     expect((await fetchCardCountsByCards(db.pool, [])).size).toBe(0);
@@ -540,8 +540,8 @@ describe('Cards CRUD, Validation & Queries API', () => {
       emptyCard.id,
     ];
     const chunkedCounts = await fetchCardCountsByCards(db.pool, paddedIds);
-    expect(chunkedCounts.get(parentCard.id)).toEqual({ attachmentCount: 0, commentCount: 4, pendingDecisionCount: 1 });
-    expect(chunkedCounts.get(childCard.id)).toEqual({ attachmentCount: 0, commentCount: 2, pendingDecisionCount: 1 });
+    expect(chunkedCounts.get(parentCard.id)).toEqual({ attachmentCount: 0, commentCount: 2, pendingDecisionCount: 1 });
+    expect(chunkedCounts.get(childCard.id)).toEqual({ attachmentCount: 0, commentCount: 0, pendingDecisionCount: 1 });
     expect(chunkedCounts.has(emptyCard.id)).toBe(false);
   });
 

@@ -1,5 +1,5 @@
 import type { CardColor, CardEvent, CardRevision, CardStatus, ChecklistItem, Priority } from '@slate/contracts';
-import { ArrowRight, Check, Copy, FileDiff, X } from 'lucide-react';
+import { ArrowRight, Check, CircleHelp, Copy, FileDiff, ListTree, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCardColorLabel, getCardStatusLabel, getPriorityLabel, type TranslateFn, useI18n } from '../i18n';
 import { formatEventTime } from './utils';
@@ -109,6 +109,12 @@ function AuditIcon({ type }: { type: CardEvent['type'] }) {
         />
       </svg>
     );
+  }
+  if (type === 'card_clarify_requested') {
+    return <ListTree size={14} className="audit-glyph" aria-hidden="true" />;
+  }
+  if (type === 'decision_created') {
+    return <CircleHelp size={14} className="audit-glyph" aria-hidden="true" />;
   }
   return (
     <svg className="audit-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -258,6 +264,20 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
                         {ev.type === 'agent_stop_requested' && (
                           <span className="audit-desc">
                             {t('card.audit.stopRequested', { name: String(ev.data.agentName ?? 'Agent') })}
+                          </span>
+                        )}
+                        {ev.type === 'card_clarify_requested' && (
+                          <span className="audit-desc">
+                            {t('card.audit.clarifyRequested', { name: String(ev.data.agentName ?? 'Agent') })}
+                            {note && <span className="audit-note"> · {note}</span>}
+                          </span>
+                        )}
+                        {ev.type === 'decision_created' && (
+                          <span className="audit-desc">
+                            {t('card.audit.decisionCreated')}
+                            {typeof ev.data.question === 'string' && ev.data.question && (
+                              <span className="audit-note"> · {ev.data.question}</span>
+                            )}
                           </span>
                         )}
                         {rev && changedFields.length > 0 && (

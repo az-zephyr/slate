@@ -13,10 +13,9 @@ import {
   ArchiveRestore,
   CornerLeftUp,
   History,
-  Loader2,
+  ListTree,
   MessageSquare,
   Play,
-  Sparkles,
   Trash2,
   Unlink,
   X,
@@ -503,17 +502,13 @@ export function CardDrawer({
                 {canShowClarify && (
                   <button
                     type="button"
-                    className="btn ghost xs has-tooltip"
+                    className="btn xs clarify-btn has-tooltip"
                     data-tooltip={clarifyTooltip}
                     disabled={clarifyDisabled}
                     onClick={() => void clarifyCard()}
                   >
-                    {isAnyAgentRunning ? (
-                      <Loader2 size={12} className="spin" aria-hidden="true" />
-                    ) : (
-                      <Sparkles size={12} aria-hidden="true" />
-                    )}{' '}
-                    {isAnyAgentRunning ? t('card.clarifyRunning') : t('card.clarifyAction')}
+                    <ListTree size={13} aria-hidden="true" />
+                    {t('card.clarifyAction')}
                   </button>
                 )}
                 {card.status === 'todo' && (

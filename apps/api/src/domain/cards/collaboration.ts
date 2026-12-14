@@ -192,7 +192,6 @@ export async function requestCardClarify(
     }
 
     const note = input.note?.trim() || '';
-    const text = note ? `请求 AI 梳理此卡片：${note}` : '请求 AI 梳理此卡片';
 
     await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
       cardId,
@@ -203,13 +202,11 @@ export async function requestCardClarify(
       current.project_id,
       cardId,
       actor,
-      'comment',
+      'card_clarify_requested',
       {
-        text,
-        intent: 'clarify',
-        ...(note ? { clarifyNote: note } : {}),
-        mentions: input.agentId ? [targetAgent.id] : [],
-        mentionNames: input.agentId ? [targetAgent.name] : [],
+        agentId: targetAgent.id,
+        agentName: targetAgent.name,
+        ...(note ? { note } : {}),
         targetActorIds: [targetAgent.id],
         routingReason,
       },
@@ -337,8 +334,8 @@ export async function clearProcessing(
 
     if (resolvedOutcome === 'completed' && resolvedEventId) {
       const triggerRow = (
-        await client.query<{ server_seq: string }>(
-          `SELECT server_seq FROM card_events WHERE id = $1 AND card_id = $2`,
+        await client.query<{ server_seq: string; created_at: string }>(
+          `SELECT server_seq, created_at FROM card_events WHERE id = $1 AND card_id = $2`,
           [resolvedEventId, cardId],
         )
       ).rows[0];
@@ -349,7 +346,16 @@ export async function clearProcessing(
            LIMIT 1`,
           [cardId, actor.id, triggerRow.server_seq],
         );
-        if (agentWrite.rowCount === 0) {
+        const decisionWrite =
+          agentWrite.rowCount === 0
+            ? await client.query<{ id: string }>(
+                `SELECT id FROM card_decisions
+                 WHERE card_id = $1 AND agent_id = $2 AND created_at >= $3
+                 LIMIT 1`,
+                [cardId, actor.id, triggerRow.created_at],
+              )
+            : null;
+        if (agentWrite.rowCount === 0 && (decisionWrite?.rowCount ?? 0) === 0) {
           resolvedOutcome = 'no_write';
           resolvedSummary = resolvedSummary ?? '本轮执行已结束，但未向卡片写入任何更新';
         }

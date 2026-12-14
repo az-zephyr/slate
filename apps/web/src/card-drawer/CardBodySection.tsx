@@ -1,4 +1,4 @@
-import { Check, FilePenLine, Loader2, Pencil, Sparkles } from 'lucide-react';
+import { Check, FilePenLine, ListTree, Loader2, Pencil } from 'lucide-react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
@@ -188,10 +188,10 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
           ) : (
             <div className="doc-body-empty">
               <p className="muted">{t('card.body.emptyHint')}</p>
-              {showClarifyAction && onClarify && (
+              {showClarifyAction && !clarifyRunning && onClarify && (
                 <button
                   type="button"
-                  className="btn ghost xs doc-body-clarify-btn has-tooltip tooltip-right"
+                  className="btn xs clarify-btn has-tooltip tooltip-right"
                   data-tooltip={clarifyTooltip}
                   disabled={clarifyDisabled}
                   onClick={e => {
@@ -199,12 +199,8 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
                     onClarify();
                   }}
                 >
-                  {clarifyRunning ? (
-                    <Loader2 size={12} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Sparkles size={12} aria-hidden="true" />
-                  )}
-                  {clarifyRunning ? t('card.clarifyRunning') : t('card.clarifyAction')}
+                  <ListTree size={13} aria-hidden="true" />
+                  {t('card.clarifyAction')}
                 </button>
               )}
             </div>

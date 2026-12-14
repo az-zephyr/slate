@@ -721,7 +721,7 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       })
     ).json();
 
-    // Human triggers clarify -> wakes effective default agent, keeps card in todo
+    // Human triggers clarify -> wakes effective default agent via dedicated system event without polluting comments
     const res = await app.inject({
       method: 'POST',
       url: `/v1/cards/${card.id}/clarify`,
@@ -729,14 +729,16 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
     });
     expect(res.statusCode).toBe(201);
     const ev = res.json();
-    expect(ev.type).toBe('comment');
-    expect(ev.data.intent).toBe('clarify');
-    expect(ev.data.clarifyNote).toBe('先评估最小拆分边界');
+    expect(ev.type).toBe('card_clarify_requested');
+    expect(ev.data.note).toBe('先评估最小拆分边界');
+    expect(ev.data.agentId).toBe(reg.agent.id);
+    expect(ev.data.agentName).toBe('Codex');
     expect(ev.data.targetActorIds).toEqual([reg.agent.id]);
     expect(ev.data.routingReason).toBe('default_agent');
 
     const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
     expect(detail.status).toBe('todo');
+    expect(detail.commentCount).toBe(0);
 
     // Agents cannot invoke clarify endpoint
     const agentRes = await app.inject({

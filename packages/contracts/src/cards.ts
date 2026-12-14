@@ -248,7 +248,9 @@ export type CardEventType =
   | 'status_changed'
   | 'output_added'
   | 'revision_reverted'
-  | 'agent_stop_requested';
+  | 'agent_stop_requested'
+  | 'card_clarify_requested'
+  | 'decision_created';
 
 export type ActorResponseStatus = 'pending' | 'processing' | 'responded' | 'no_write' | 'failed' | 'stopped';
 

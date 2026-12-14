@@ -55,23 +55,23 @@ export async function createCardDecision(
 
     await touchParticipant(client, cardId, actor.id, 'paused', '等待你确认决策');
 
-    const lines = [`【待你确认】${input.question}`];
-    if (input.context) lines.push(input.context);
-    if (options.length > 0) {
-      lines.push(
-        options
-          .map(o => `- ${o.label}${o.recommended ? '（推荐）' : ''}${o.description ? `：${o.description}` : ''}`)
-          .join('\n'),
-      );
-    }
+    await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
+      cardId,
+    ]);
 
     await appendEvent(
       client,
       current.project_id,
       cardId,
       actor,
-      'comment',
-      { text: lines.join('\n'), decisionId, targetActorIds: [], routingReason: 'none' },
+      'decision_created',
+      {
+        decisionId,
+        question: input.question,
+        optionCount: options.length,
+        targetActorIds: [],
+        routingReason: 'none',
+      },
       publish,
     );
   });
@@ -79,7 +79,7 @@ export async function createCardDecision(
   const row = (await pool.query<DecisionRow>(`${DECISION_SELECT} WHERE d.id = $1`, [decisionId])).rows[0]!;
   return {
     ...mapDecision(row),
-    hint: '已创建待确认决策并自动写入卡片评论，你的参与态已置为暂停；无需再调用 slate comment 重复提问，请结束本轮等待人确认。',
+    hint: '已创建待确认决策并记录到审计日志，你的参与态已置为暂停；无需再调用 slate comment 重复提问，请结束本轮等待人确认。',
   };
 }
 

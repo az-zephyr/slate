@@ -64,35 +64,21 @@ export function findExistingParticipantWorktree(
   return { workDir: self.workDir, branch: self.branch };
 }
 
-function formatClarifyTriggerText(ev: CardEvent, attLines: string[]): string {
-  const note = typeof ev.data.clarifyNote === 'string' ? ev.data.clarifyNote.trim() : '';
-  const lines = [
-    '用户发起了「AI 梳理」，请先只读调研当前项目上下文，将这张卡片整理成清晰、可执行的任务卡片：',
-    '- **本轮边界**：仅做梳理与卡片整理，**不要修改仓库代码、不要调用 `slate worktree`、不要切换卡片状态**（保持当前状态等待用户确认后再执行）。',
-    '- **完善卡片**：结合项目代码/文档现状与卡片已有信息，通过 `slate update` 补全或优化 `body`（背景与目标、范围约束、验收标准）、可执行 `checklist` 及合适的 `tags` / `priority`；若原标题过于口语、含糊或偏长，也可一并优化 `title`。',
-    '- **拆分与拍板**：若任务粒度过大，可按需用 `slate create`（传 `parentId`）拆分子卡或在评论中提出拆分建议；若存在影响方案走向的关键模糊点或取舍，请调用 `slate ask` 发起结构化待确认决策等待用户拍板。',
-    '- **简明汇报**：完成后通过 `slate comment` 简述本次梳理改动（如是否优化了标题、补充了哪些要点或提出了哪些待确认问题）。',
-  ];
-  if (note) {
-    lines.push('', `用户补充说明：${note}`);
-  }
-  if (attLines.length > 0) {
-    lines.push('', ...attLines);
-  }
-  return lines.join('\n');
-}
-
 function formatTriggerEventText(card: CardDetail, ev: CardEvent, indent = ''): string {
   const atts = resolveEventAttachments(card, ev);
   const attLines = atts.map(a => formatAttachmentBullet(a, indent));
 
   if (ev.type === 'comment') {
-    if (ev.data.intent === 'clarify') {
-      return formatClarifyTriggerText(ev, attLines);
-    }
     const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : '';
     const head = text || (attLines.length > 0 ? '发送了以下附件：' : '发表了评论');
     return [head, ...attLines].join('\n');
+  }
+
+  if (ev.type === 'card_clarify_requested') {
+    const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
+    const base =
+      '用户请求梳理此卡片。请只读查阅项目上下文，帮助整理并完善卡片信息；本轮不修改仓库代码、不创建 worktree、不变更卡片状态。';
+    return note ? `${base}\n\n用户补充说明：${note}` : base;
   }
 
   if (ev.type === 'status_changed') {
@@ -178,6 +164,18 @@ function formatTimelineEvent(ev: CardEvent, cardAttachmentsById: Map<string, Car
   if (ev.type === 'agent_stop_requested') {
     const target = typeof ev.data.agentName === 'string' ? ev.data.agentName : 'Agent';
     return `- ${actor} 请求停止 ${target}`;
+  }
+
+  if (ev.type === 'card_clarify_requested') {
+    const target = typeof ev.data.agentName === 'string' ? ev.data.agentName : 'Agent';
+    const note = typeof ev.data.note === 'string' && ev.data.note.trim() ? `：${ev.data.note.trim()}` : '';
+    return `- ${actor} 请求 ${target} 梳理卡片${note}`;
+  }
+
+  if (ev.type === 'decision_created') {
+    const question =
+      typeof ev.data.question === 'string' && ev.data.question.trim() ? `：${ev.data.question.trim()}` : '';
+    return `- ${actor} 发起了待确认决策${question}`;
   }
 
   return `- ${actor}（${ev.type}）`;

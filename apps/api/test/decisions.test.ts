@@ -65,12 +65,26 @@ describe('Card Decisions & Mention Guards API', () => {
     expect(decision.status).toBe('pending');
     expect(decision.options).toHaveLength(2);
 
-    // Card summary & detail surface pendingDecisionCount = 1 and pinned decision
+    // Card summary & detail surface pendingDecisionCount = 1 and pinned decision,
+    // without polluting comments, and clearProcessing treats ask as a real write (completed, not no_write)
     const cardsList = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
     expect(cardsList[0].pendingDecisionCount).toBe(1);
+    expect(cardsList[0].commentCount).toBe(0);
     const detailBefore = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
     expect(detailBefore.decisions).toHaveLength(1);
     expect(detailBefore.decisions[0].question).toContain('登录失效后');
+    expect(detailBefore.events.some((ev: { type: string }) => ev.type === 'decision_created')).toBe(true);
+    expect(detailBefore.events.some((ev: { type: string }) => ev.type === 'comment')).toBe(false);
+
+    const createdEv = detailBefore.events.find((ev: { type: string }) => ev.type === 'card_created');
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing/clear`,
+      headers: claudeHeader,
+      payload: { eventId: createdEv.id, outcome: 'completed' },
+    });
+    const detailAfterClear = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detailAfterClear.participants[0].lastOutcome).toBe('completed');
 
     // 2. Human resolves decision with one click -> wakes Claude Code via comment event
     const resolveRes = await app.inject({

@@ -14,6 +14,7 @@ export const migrationNames = [
   '008_output_attachments',
   '009_card_agent_runs',
   '010_card_color',
+  '011_card_clarify_event',
 ] as const;
 
 export async function migrate(pool: Pool) {
@@ -22,21 +23,31 @@ export async function migrate(pool: Pool) {
       async name => [name, await readFile(new URL(`./${name}.sql`, import.meta.url), 'utf8')] as const,
     ),
   );
-  await transaction(pool, async client => {
-    client.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
-      name TEXT PRIMARY KEY,
-      applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
-    ) STRICT`);
-    // Seamlessly recognize existing v2 migration record when upgrading db filename.
-    await client.query(
-      `UPDATE schema_migrations SET name = '001_initial' WHERE name = '001_v2_initial' AND NOT EXISTS (SELECT 1 FROM schema_migrations WHERE name = '001_initial')`,
-    );
-    for (const [name, sql] of migrations) {
-      if ((await client.query('SELECT 1 FROM schema_migrations WHERE name=$1', [name])).rowCount) continue;
-      client.exec(sql);
-      await client.query('INSERT INTO schema_migrations(name) VALUES($1)', [name]);
-    }
-  });
+  // SQLite requires foreign_keys=OFF outside a transaction when rebuilding a referenced table (e.g. 011).
+  await pool.query('PRAGMA foreign_keys = OFF');
+  try {
+    await transaction(pool, async client => {
+      client.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+        name TEXT PRIMARY KEY,
+        applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
+      ) STRICT`);
+      // Seamlessly recognize existing v2 migration record when upgrading db filename.
+      await client.query(
+        `UPDATE schema_migrations SET name = '001_initial' WHERE name = '001_v2_initial' AND NOT EXISTS (SELECT 1 FROM schema_migrations WHERE name = '001_initial')`,
+      );
+      for (const [name, sql] of migrations) {
+        if ((await client.query('SELECT 1 FROM schema_migrations WHERE name=$1', [name])).rowCount) continue;
+        client.exec(sql);
+        await client.query('INSERT INTO schema_migrations(name) VALUES($1)', [name]);
+      }
+      const fkViolations = await client.query('PRAGMA foreign_key_check');
+      if (fkViolations.rowCount > 0) {
+        throw new Error(`SQLite foreign key check failed after migrations: ${JSON.stringify(fkViolations.rows)}`);
+      }
+    });
+  } finally {
+    await pool.query('PRAGMA foreign_keys = ON');
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

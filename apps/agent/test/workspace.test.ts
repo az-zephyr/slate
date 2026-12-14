@@ -144,10 +144,11 @@ describe('Workspace & On-Demand Worktree', () => {
     }
   });
 
-  it('builds read-only clarify guidance for comment events with intent=clarify', () => {
+  it('builds concise read-only clarify guidance for card_clarify_requested events', () => {
     const clarifyEv: CardEvent = {
       ...ev,
-      data: { text: '请求 AI 梳理此卡片', intent: 'clarify', clarifyNote: '重点看多实例隔离' },
+      type: 'card_clarify_requested',
+      data: { agentId, agentName: 'Codex', note: '重点看多实例隔离' },
     };
     const prompt = buildPrompt({
       agentName: 'Codex',
@@ -158,9 +159,8 @@ describe('Workspace & On-Demand Worktree', () => {
       project: proj('auto', '/tmp/repo'),
       agentId,
     });
-    expect(prompt).toContain('用户发起了「AI 梳理」');
-    expect(prompt).toContain('不要修改仓库代码、不要调用 `slate worktree`、不要切换卡片状态');
-    expect(prompt).toContain('也可一并优化 `title`');
+    expect(prompt).toContain('用户请求梳理此卡片');
+    expect(prompt).toContain('本轮不修改仓库代码、不创建 worktree、不变更卡片状态');
     expect(prompt).toContain('用户补充说明：重点看多实例隔离');
   });
 

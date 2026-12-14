@@ -260,7 +260,7 @@ export class AgentLoop {
         this.abortCard(ev.cardId, ev.serverSeq);
         continue;
       }
-      if (!['card_created', 'comment', 'status_changed'].includes(ev.type)) continue;
+      if (!['card_created', 'comment', 'status_changed', 'card_clarify_requested'].includes(ev.type)) continue;
       if (this.state.jobs.some(j => j.event.id === ev.id)) continue;
       this.state.jobs.push({ event: ev, phase: 'queued' });
     }
