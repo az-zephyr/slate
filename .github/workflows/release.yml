@@ -27,6 +27,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -86,5 +87,8 @@ jobs:
             TAG="$GITHUB_REF_NAME"
           fi
           if [ -n "$TAG" ]; then
-            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --generate-notes
+            if ! gh release view "$TAG" >/dev/null 2>&1; then
+              node scripts/generate-release-notes.mjs "$TAG" > /tmp/release-notes.md
+              gh release create "$TAG" --title "$TAG" --notes-file /tmp/release-notes.md
+            fi
           fi
