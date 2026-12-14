@@ -34,6 +34,7 @@ import {
   touchParticipant,
   validateCardDefaultAgent,
 } from './cards/shared.js';
+import { cleanupCardWorkspaceFiles } from './cards/workspace-cleanup.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
 export {
@@ -658,7 +659,15 @@ export async function changeCardStatus(
   });
 }
 
-export async function archiveCard(pool: Pool, cardId: string, archived: boolean, publish?: PublishNotification) {
+export async function archiveCard(
+  pool: Pool,
+  cardId: string,
+  archived: boolean,
+  publish?: PublishNotification,
+  cleanupOptions?: { sandboxRoot?: string; localDir?: string },
+) {
+  let projectRootPath: string | null = null;
+  let shouldCleanup = false;
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
     if (Boolean(current.archived_at) === archived) return;
@@ -666,6 +675,30 @@ export async function archiveCard(pool: Pool, cardId: string, archived: boolean,
       `UPDATE cards SET archived_at = $2, updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`,
       [cardId, archived ? new Date() : null],
     );
+    if (archived) {
+      shouldCleanup = true;
+      const proj = (
+        await client.query<{ root_path: string }>('SELECT root_path FROM projects WHERE id = $1', [current.project_id])
+      ).rows[0];
+      projectRootPath = proj?.root_path ?? null;
+      const runningAgents = (
+        await client.query<{ agent_id: string }>(
+          `SELECT agent_id
+           FROM card_participants
+           WHERE card_id = $1
+             AND (state = 'running' OR (processing_until IS NOT NULL AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+          [cardId],
+        )
+      ).rows;
+      for (const running of runningAgents) {
+        notifyAfterCommit(client, publish, {
+          type: 'command',
+          command: 'stop-agent',
+          agentId: running.agent_id,
+          cardId,
+        });
+      }
+    }
     notifyAfterCommit(client, publish, {
       type: 'board_updated',
       projectId: current.project_id,
@@ -673,6 +706,14 @@ export async function archiveCard(pool: Pool, cardId: string, archived: boolean,
       reason: archived ? 'archived' : 'unarchived',
     });
   });
+  if (shouldCleanup) {
+    await cleanupCardWorkspaceFiles({
+      cardId,
+      projectRootPath,
+      sandboxRoot: cleanupOptions?.sandboxRoot ?? config.sandboxRoot,
+      localDir: cleanupOptions?.localDir ?? config.localDir,
+    }).catch(() => {});
+  }
   return { ok: true as const };
 }
 
@@ -681,10 +722,16 @@ export async function deleteCard(
   cardId: string,
   publish?: PublishNotification,
   uploadsRoot = config.uploadsDir,
+  cleanupOptions?: { sandboxRoot?: string; localDir?: string },
 ) {
   let attachmentPaths: string[] = [];
+  let projectRootPath: string | null = null;
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
+    const proj = (
+      await client.query<{ root_path: string }>('SELECT root_path FROM projects WHERE id = $1', [current.project_id])
+    ).rows[0];
+    projectRootPath = proj?.root_path ?? null;
     const runningAgents = (
       await client.query<{ agent_id: string }>(
         `SELECT agent_id
@@ -714,5 +761,11 @@ export async function deleteCard(
   if (attachmentPaths.length > 0) {
     await unlinkStoragePaths(uploadsRoot, attachmentPaths);
   }
+  await cleanupCardWorkspaceFiles({
+    cardId,
+    projectRootPath,
+    sandboxRoot: cleanupOptions?.sandboxRoot ?? config.sandboxRoot,
+    localDir: cleanupOptions?.localDir ?? config.localDir,
+  }).catch(() => {});
   return { ok: true as const };
 }

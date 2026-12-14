@@ -16,6 +16,7 @@ const webDistDir = process.env.SLATE_WEB_DIST ? resolve(process.env.SLATE_WEB_DI
 
 export const config = {
   databasePath,
+  localDir: slateHome ?? dirname(databasePath),
   uploadsDir: process.env.SLATE_UPLOADS_DIR
     ? resolve(slateHome ?? repositoryRoot, process.env.SLATE_UPLOADS_DIR)
     : resolve(dirname(databasePath), 'uploads'),

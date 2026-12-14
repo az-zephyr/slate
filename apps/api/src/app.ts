@@ -14,6 +14,7 @@ export async function createApp(options: {
   pool: Pool;
   webOrigin?: string;
   sandboxRoot?: string;
+  localDir?: string;
   uploadsRoot?: string;
   webDistDir?: string | null;
   revealFile?: (filePath: string) => Promise<void>;
@@ -65,6 +66,7 @@ export async function createApp(options: {
   });
   registerRoutes(app, options.pool, streams, {
     sandboxRoot: options.sandboxRoot ?? config.sandboxRoot,
+    localDir: options.localDir ?? config.localDir,
     uploadsRoot: options.uploadsRoot ?? config.uploadsDir,
     ...(options.revealFile ? { revealFile: options.revealFile } : {}),
     ...(options.pickDirectory ? { pickDirectory: options.pickDirectory } : {}),

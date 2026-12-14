@@ -190,6 +190,7 @@ export function registerRoutes(
   streams: BoardEventStreams,
   options: {
     sandboxRoot: string;
+    localDir: string;
     uploadsRoot: string;
     revealFile?: (filePath: string) => Promise<void>;
     pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
@@ -539,12 +540,18 @@ export function registerRoutes(
       .object({ archived: z.boolean().default(true) })
       .strict()
       .parse(request.body ?? {});
-    return archiveCard(pool, idParam(request), body.archived, streams.publish);
+    return archiveCard(pool, idParam(request), body.archived, streams.publish, {
+      sandboxRoot: options.sandboxRoot,
+      localDir: options.localDir,
+    });
   });
 
   app.delete('/v1/cards/:id', async request => {
     requireHuman(request, 'delete cards');
-    return deleteCard(pool, idParam(request), streams.publish, options.uploadsRoot);
+    return deleteCard(pool, idParam(request), streams.publish, options.uploadsRoot, {
+      sandboxRoot: options.sandboxRoot,
+      localDir: options.localDir,
+    });
   });
 
   app.post('/v1/cards/:id/agents/:agentId/stop', async (request, reply) => {
