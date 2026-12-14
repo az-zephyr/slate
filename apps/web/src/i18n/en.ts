@@ -537,8 +537,8 @@ export const en: Record<MessageKey, string> = {
   'card.runs.roundsCount': '{count} rounds',
 
   'card.comments.areaAria': 'Comments',
-  'card.comments.expandReplies': 'View all {count} replies',
-  'card.comments.collapseReplies': 'Collapse replies',
+  'card.comments.expandReplies': 'Show earlier replies ({hidden})',
+  'card.comments.collapseReplies': 'Hide earlier replies',
   'card.comments.jumpLatest': 'Latest',
   'card.comments.emptyHint': 'No comments yet. Leave a note or type @ to assign an agent.',
   'card.comments.loadEarlier': 'Show earlier discussions ({count})',

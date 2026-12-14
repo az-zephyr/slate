@@ -562,26 +562,42 @@ export function CardCommentsSection({
               {renderComment(root, root.id)}
               {replyCount > 0 && (
                 <div className="comment-replies">
-                  {replies.map(({ event, target }) => renderComment(event, root.id, target))}
-                  {replyCount > REPLY_PREVIEW_SIZE && (
-                    <button
-                      type="button"
-                      className="comment-expand-btn thread-toggle"
-                      aria-expanded={expanded}
-                      onClick={() => {
-                        if (editingEarlierReply) setReplyingToId(null);
-                        setThreadExpanded(root.id, !expanded);
-                      }}
-                    >
-                      {expanded
-                        ? t('card.comments.collapseReplies')
-                        : t('card.comments.expandReplies', { count: replyCount })}
-                      {expanded ? (
-                        <ChevronUp size={13} aria-hidden="true" />
-                      ) : (
+                  {!expanded && replyCount > REPLY_PREVIEW_SIZE && (
+                    <div className="thread-fold-row">
+                      <button
+                        type="button"
+                        className="thread-toggle"
+                        aria-expanded={false}
+                        onClick={() => setThreadExpanded(root.id, true)}
+                      >
                         <ChevronDown size={13} aria-hidden="true" />
-                      )}
-                    </button>
+                        <span>
+                          {t('card.comments.expandReplies', {
+                            hidden: replyCount - REPLY_PREVIEW_SIZE,
+                            count: replyCount,
+                          })}
+                        </span>
+                      </button>
+                      <span className="thread-fold-line" aria-hidden="true" />
+                    </div>
+                  )}
+                  {replies.map(({ event, target }) => renderComment(event, root.id, target))}
+                  {expanded && replyCount > REPLY_PREVIEW_SIZE && (
+                    <div className="thread-fold-row is-expanded">
+                      <button
+                        type="button"
+                        className="thread-toggle"
+                        aria-expanded={true}
+                        onClick={() => {
+                          if (editingEarlierReply) setReplyingToId(null);
+                          setThreadExpanded(root.id, false);
+                        }}
+                      >
+                        <ChevronUp size={13} aria-hidden="true" />
+                        <span>{t('card.comments.collapseReplies')}</span>
+                      </button>
+                      <span className="thread-fold-line" aria-hidden="true" />
+                    </div>
                   )}
                 </div>
               )}
