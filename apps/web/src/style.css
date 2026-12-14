@@ -7584,6 +7584,10 @@ textarea {
   height: auto;
   display: block;
 }
+.mermaid-stage p,
+.md-body .mermaid-card .mermaid-stage p {
+  margin: 0;
+}
 .mermaid-loading {
   padding: 20px 16px;
   text-align: center;

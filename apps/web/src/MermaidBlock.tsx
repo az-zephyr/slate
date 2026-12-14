@@ -52,15 +52,56 @@ function loadMermaid(): Promise<MermaidModule> {
   return mermaidPromise;
 }
 
-function mountSvgSafely(container: HTMLElement | null, svgMarkup: string) {
-  if (!container) return;
-  const parsed = new DOMParser().parseFromString(svgMarkup, 'image/svg+xml');
-  const root = parsed.documentElement;
-  if (root?.tagName.toLowerCase() !== 'svg' || parsed.querySelector('parsererror')) {
+function sanitizeSvgTree(svg: SVGSVGElement) {
+  for (const script of svg.querySelectorAll('script')) {
+    script.remove();
+  }
+  for (const el of svg.querySelectorAll('*')) {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on')) {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (
+        (name === 'href' || name === 'xlink:href' || name === 'src') &&
+        /^\s*(?:javascript|vbscript):/i.test(attr.value)
+      ) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
+}
+
+function parseMermaidSvg(svgMarkup: string): SVGSVGElement | null {
+  const parser = new DOMParser();
+  const xmlDoc = parser.parseFromString(svgMarkup, 'image/svg+xml');
+  const xmlRoot = xmlDoc.documentElement;
+  if (xmlRoot?.tagName.toLowerCase() === 'svg' && !xmlDoc.querySelector('parsererror')) {
+    const svg = xmlRoot as unknown as SVGSVGElement;
+    sanitizeSvgTree(svg);
+    return svg;
+  }
+
+  // Mermaid v12 serializes HTML inside `<foreignObject>` with HTML5 void tags
+  // (e.g. `<br>`), which strict `image/svg+xml` parsing rejects. Fall back to
+  // the inert HTML5 parser, which natively handles both SVG and HTML namespaces.
+  const htmlDoc = parser.parseFromString(svgMarkup, 'text/html');
+  const htmlSvg = htmlDoc.body.querySelector('svg');
+  if (!htmlSvg) return null;
+  sanitizeSvgTree(htmlSvg);
+  return htmlSvg;
+}
+
+function mountSvgSafely(container: HTMLElement | null, svgMarkup: string): boolean {
+  if (!container) return false;
+  const root = parseMermaidSvg(svgMarkup);
+  if (!root) {
     container.replaceChildren();
-    return;
+    return false;
   }
   container.replaceChildren(document.importNode(root, true));
+  return true;
 }
 
 interface MermaidBlockProps {
@@ -91,6 +132,9 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
         renderSeq += 1;
         const { svg: rendered } = await mermaid.render(`slate-mermaid-${renderSeq}`, code);
         if (cancelled) return;
+        if (!parseMermaidSvg(rendered)) {
+          throw new Error(t('mermaid.renderFailed'));
+        }
         setSvg(rendered);
       } catch (err) {
         if (cancelled) return;
@@ -106,10 +150,10 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
   }, [code, t]);
 
   useEffect(() => {
-    if (!showSource && svg) {
+    if (!loading && !showSource && svg) {
       mountSvgSafely(inlineStageRef.current, svg);
     }
-  }, [svg, showSource]);
+  }, [svg, showSource, loading]);
 
   useEffect(() => {
     if (zoomed && svg) {
