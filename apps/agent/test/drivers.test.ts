@@ -711,4 +711,59 @@ printf '%s\\n' '{"event":"result","result":{"conversation_id":"a-empty","status"
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('caches codex checkAuth until credential file changes or force is requested', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'wb-codex-auth-cache-'));
+    const prevCodex = process.env.CODEX_BIN;
+    const prevCodexHome = process.env.CODEX_HOME;
+    try {
+      const codexHome = path.join(tmp, 'codex-home');
+      mkdirSync(codexHome, { recursive: true });
+      const authFile = path.join(codexHome, 'auth.json');
+      writeFileSync(authFile, '{"token":"v1"}');
+      const countFile = path.join(tmp, 'spawn-count.txt');
+      const fakeBin = path.join(tmp, 'fake-codex-auth');
+      writeFileSync(
+        fakeBin,
+        `#!/bin/sh
+echo x >> ${JSON.stringify(countFile)}
+if grep -q '"v2"' ${JSON.stringify(authFile)}; then
+  echo 'Logged in as v2'
+else
+  echo 'Not logged in'
+fi
+`,
+      );
+      chmodSync(fakeBin, 0o755);
+
+      process.env.CODEX_BIN = fakeBin;
+      process.env.CODEX_HOME = codexHome;
+
+      const driver = createCodexDriver();
+      const signal = new AbortController().signal;
+
+      const r1 = await driver.checkAuth(signal);
+      expect(r1.loginState).toBe('logged_out');
+      const r2 = await driver.checkAuth(signal);
+      expect(r2.loginState).toBe('logged_out');
+      expect(readFileSync(countFile, 'utf8').trim().split('\n')).toHaveLength(1);
+
+      // Force bypasses cache even when credential file is unchanged
+      const r3 = await driver.checkAuth(signal, { force: true });
+      expect(r3.loginState).toBe('logged_out');
+      expect(readFileSync(countFile, 'utf8').trim().split('\n')).toHaveLength(2);
+
+      // Updating auth.json invalidates cache automatically
+      writeFileSync(authFile, '{"token":"v2","extra":true}');
+      const r4 = await driver.checkAuth(signal);
+      expect(r4.loginState).toBe('logged_in');
+      expect(readFileSync(countFile, 'utf8').trim().split('\n')).toHaveLength(3);
+    } finally {
+      if (prevCodex === undefined) delete process.env.CODEX_BIN;
+      else process.env.CODEX_BIN = prevCodex;
+      if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = prevCodexHome;
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

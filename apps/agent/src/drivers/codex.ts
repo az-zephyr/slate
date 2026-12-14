@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { CardRunStepInput } from '@slate/contracts';
@@ -216,6 +217,24 @@ export function applyCodexStreamLine(
 }
 
 export function createCodexDriver(): CliDriver {
+  let cachedAuth: { result: AuthCheckResult; fingerprint: string } | null = null;
+
+  const authFingerprint = (bin: string) => {
+    const codexHome = process.env.CODEX_HOME?.trim()
+      ? path.resolve(process.env.CODEX_HOME.trim())
+      : path.join(homedir(), '.codex');
+    const parts = [bin, process.env.OPENAI_API_KEY ? '1' : '0'];
+    for (const p of [path.join(codexHome, 'auth.json'), path.join(codexHome, 'config.toml')]) {
+      try {
+        const st = statSync(p);
+        parts.push(`${st.mtimeMs}:${st.size}`);
+      } catch {
+        parts.push('0');
+      }
+    }
+    return parts.join('|');
+  };
+
   const resolveBin = () =>
     findExecutable(
       [
@@ -263,9 +282,16 @@ export function createCodexDriver(): CliDriver {
     authMode: 'device_flow',
     binaryPath: resolveBin,
 
-    async checkAuth(signal) {
+    async checkAuth(signal, options) {
       const bin = resolveBin();
-      if (!bin) return { loginState: 'error', loginMessage: '本机未找到 codex 可执行文件' };
+      if (!bin) {
+        cachedAuth = null;
+        return { loginState: 'error', loginMessage: '本机未找到 codex 可执行文件' };
+      }
+      const fingerprint = authFingerprint(bin);
+      if (!options?.force && cachedAuth && cachedAuth.fingerprint === fingerprint) {
+        return cachedAuth.result;
+      }
       let output = '';
       const res = await spawnLoginCmd(
         ['login', 'status'],
@@ -274,7 +300,11 @@ export function createCodexDriver(): CliDriver {
           output = (output + chunk).slice(-16_384);
         },
       );
-      return parseCodexLoginStatus(stripAnsi(output), res.code);
+      const parsed = parseCodexLoginStatus(stripAnsi(output), res.code);
+      if (!signal.aborted) {
+        cachedAuth = { result: parsed, fingerprint };
+      }
+      return parsed;
     },
 
     startDeviceLogin(signal, onOutput) {
@@ -385,12 +415,15 @@ export function createCodexDriver(): CliDriver {
               '请在看板 Agent 面板点击设备登录，或在本机运行 codex login',
             );
             if (authErr) {
+              cachedAuth = null;
               result.authFailure = authErr;
               result.completed = false;
               result.errorMessage = authErr.loginMessage;
             } else if (!result.errorMessage) {
               result.errorMessage = extractCodexStderrSummary(stderr);
             }
+          } else if (result.completed && code === 0 && cachedAuth?.result.loginState !== 'logged_in') {
+            cachedAuth = null;
           }
           clearKill?.();
           options.signal.removeEventListener('abort', stop);

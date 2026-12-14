@@ -49,7 +49,7 @@ export async function runAgentProcess(options: {
     cardId: options.cardId,
     maxConcurrency,
     onAuthChanged: () => {
-      void presence?.report();
+      void presence?.report({ forceAuthCheck: true });
     },
     log: console.log,
   });
@@ -61,7 +61,7 @@ export async function runAgentProcess(options: {
     credentialFile: file,
     recordsDir,
     onAuthChanged: () => {
-      void presence?.report();
+      void presence?.report({ forceAuthCheck: true });
     },
     log: console.log,
   });

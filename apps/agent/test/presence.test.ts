@@ -475,4 +475,49 @@ describe('AgentPresenceReporter', () => {
     await reporter.stop();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('skips duplicate connectionChanged states and forwards forceAuthCheck on command/explicit force', async () => {
+    const api = {
+      presence: vi.fn(async (): Promise<AgentPresenceAck> => ({ ok: true, pendingLoginRequest: null })),
+      loginProgress: vi.fn(async (id: string, body: AgentLoginProgress) => makeLoginProgressResponse(id, body)),
+    };
+    const checkAuth = vi.fn(async (_signal: AbortSignal, _opts?: { force?: boolean }) => ({
+      loginState: 'logged_in' as const,
+    }));
+    const driver = makeDriver({ checkAuth });
+    const loop = { state: { cursor: 'cur-1' }, busy: false, loginBlocked: false };
+    const reporter = new AgentPresenceReporter(api, driver, loop);
+
+    await reporter.start();
+    expect(api.presence).toHaveBeenCalledTimes(1);
+    expect(checkAuth).toHaveBeenLastCalledWith(expect.any(AbortSignal), undefined);
+
+    // Initial sseConnected is false -> repeated false must be ignored
+    reporter.connectionChanged(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.presence).toHaveBeenCalledTimes(1);
+
+    // Transition false -> true triggers one non-forced heartbeat; repeated true is ignored
+    reporter.connectionChanged(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.presence).toHaveBeenCalledTimes(2);
+    expect(checkAuth).toHaveBeenLastCalledWith(expect.any(AbortSignal), undefined);
+
+    reporter.connectionChanged(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.presence).toHaveBeenCalledTimes(2);
+
+    // command() forces a fresh auth check
+    reporter.command();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.presence).toHaveBeenCalledTimes(3);
+    expect(checkAuth).toHaveBeenLastCalledWith(expect.any(AbortSignal), { force: true });
+
+    // report({ forceAuthCheck: true }) also forwards { force: true }
+    await reporter.report({ forceAuthCheck: true });
+    expect(checkAuth).toHaveBeenLastCalledWith(expect.any(AbortSignal), { force: true });
+
+    await reporter.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

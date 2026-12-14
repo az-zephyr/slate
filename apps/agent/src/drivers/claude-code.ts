@@ -68,6 +68,20 @@ export function parseClaudeAuthStatus(output: string, code: number | null): Auth
 
 export function createClaudeCodeDriver(): CliDriver {
   let runtimeAuthFailure: { failure: AuthCheckResult; detectedAtMs: number } | null = null;
+  let cachedAuth: { result: AuthCheckResult; fingerprint: string } | null = null;
+
+  const authFingerprint = (bin: string) => {
+    const parts = [bin];
+    for (const p of [path.join(homedir(), '.claude.json'), path.join(homedir(), '.claude', '.credentials.json')]) {
+      try {
+        const st = statSync(p);
+        parts.push(`${st.mtimeMs}:${st.size}`);
+      } catch {
+        parts.push('0');
+      }
+    }
+    return parts.join('|');
+  };
 
   const latestCredMtime = () => {
     let max = 0;
@@ -103,16 +117,24 @@ export function createClaudeCodeDriver(): CliDriver {
     authMode: process.env.ANTHROPIC_API_KEY ? 'api_key' : 'local_session',
     binaryPath: resolveBin,
 
-    async checkAuth(signal): Promise<AuthCheckResult> {
+    async checkAuth(signal, options): Promise<AuthCheckResult> {
       const bin = resolveBin();
-      if (!bin) return { loginState: 'error', loginMessage: '本机未安装 Claude Code CLI（未找到 claude）' };
+      if (!bin) {
+        cachedAuth = null;
+        return { loginState: 'error', loginMessage: '本机未安装 Claude Code CLI（未找到 claude）' };
+      }
       if (process.env.ANTHROPIC_API_KEY) return { loginState: 'logged_in', loginMessage: '已检测到 ANTHROPIC_API_KEY' };
       if (runtimeAuthFailure) {
         if (latestCredMtime() > runtimeAuthFailure.detectedAtMs) {
           runtimeAuthFailure = null;
+          cachedAuth = null;
         } else {
           return runtimeAuthFailure.failure;
         }
+      }
+      const fingerprint = authFingerprint(bin);
+      if (!options?.force && cachedAuth && cachedAuth.fingerprint === fingerprint) {
+        return cachedAuth.result;
       }
 
       const combined = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
@@ -143,7 +165,11 @@ export function createClaudeCodeDriver(): CliDriver {
         child.on('error', () => finish(null));
         child.on('close', finish);
       });
-      return parseClaudeAuthStatus(output, code);
+      const parsed = parseClaudeAuthStatus(output, code);
+      if (!signal.aborted) {
+        cachedAuth = { result: parsed, fingerprint };
+      }
+      return parsed;
     },
 
     async run(options: DriverRunOptions): Promise<DriverRunResult> {
@@ -306,11 +332,15 @@ export function createClaudeCodeDriver(): CliDriver {
             if (authErr) result.authFailure = authErr;
           }
           if (result.authFailure) {
+            cachedAuth = null;
             result.completed = false;
             result.errorMessage = result.authFailure.loginMessage;
             runtimeAuthFailure = { failure: result.authFailure, detectedAtMs: Date.now() };
           } else {
-            if (result.completed && code === 0) runtimeAuthFailure = null;
+            if (result.completed && code === 0) {
+              runtimeAuthFailure = null;
+              if (cachedAuth?.result.loginState !== 'logged_in') cachedAuth = null;
+            }
             if (runFailed && !result.errorMessage) {
               const stderrLine = stderrTail
                 .split(/\r?\n/)

@@ -59,7 +59,7 @@ export interface CliDriver {
   readonly type: DriverType;
   readonly authMode: AuthMode;
   binaryPath(): string | null;
-  checkAuth(signal: AbortSignal): Promise<AuthCheckResult>;
+  checkAuth(signal: AbortSignal, options?: { force?: boolean }): Promise<AuthCheckResult>;
   startDeviceLogin?(signal: AbortSignal, onOutput: (chunk: string) => void): Promise<{ code: number | null }>;
   parseDeviceOutput?(output: string): { verificationUri: string; userCode: string } | null;
   run(options: DriverRunOptions): Promise<DriverRunResult>;

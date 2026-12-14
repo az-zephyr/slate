@@ -29,6 +29,7 @@ export class AgentPresenceReporter {
   private activeLogin?: { id: string; controller: AbortController; done: Promise<void> };
   private handled = new Set<string>();
   private dirty = false;
+  private forceAuthCheck = false;
 
   constructor(
     private readonly api: Pick<BoardApi, 'presence' | 'loginProgress'>,
@@ -50,23 +51,27 @@ export class AgentPresenceReporter {
   }
 
   connectionChanged = (sseConnected: boolean) => {
+    if (this.sseConnected === sseConnected) return;
     this.sseConnected = sseConnected;
     void this.report();
   };
 
   command = () => {
-    void this.report();
+    void this.report({ forceAuthCheck: true });
   };
 
-  report(): Promise<void> {
+  report(options?: { forceAuthCheck?: boolean }): Promise<void> {
     if (this.stopping.signal.aborted) return Promise.resolve();
+    if (options?.forceAuthCheck) this.forceAuthCheck = true;
     this.dirty = true;
     if (this.reporting) return this.reporting;
     this.reporting = (async () => {
       while (this.dirty && !this.stopping.signal.aborted) {
         this.dirty = false;
+        const force = this.forceAuthCheck;
+        this.forceAuthCheck = false;
         try {
-          const auth = await this.driver.checkAuth(this.stopping.signal);
+          const auth = await this.driver.checkAuth(this.stopping.signal, force ? { force: true } : undefined);
           if (this.stopping.signal.aborted) break;
           const ack = await this.api.presence({
             adapterInstanceId: this.adapterInstanceId,
@@ -111,7 +116,7 @@ export class AgentPresenceReporter {
         this.loop.loginBlocked = false;
         if (!this.stopping.signal.aborted) {
           this.loop.onIdle?.();
-          void this.report();
+          void this.report({ forceAuthCheck: true });
         }
       });
     this.activeLogin = { id: req.id, controller, done };
@@ -181,7 +186,7 @@ export class AgentPresenceReporter {
         });
         return;
       }
-      const auth = await this.driver.checkAuth(this.stopping.signal);
+      const auth = await this.driver.checkAuth(this.stopping.signal, { force: true });
       if (signal.aborted) return;
       const ok = auth.loginState === 'logged_in';
       await progress({
