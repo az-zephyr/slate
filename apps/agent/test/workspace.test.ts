@@ -144,6 +144,26 @@ describe('Workspace & On-Demand Worktree', () => {
     }
   });
 
+  it('builds read-only clarify guidance for comment events with intent=clarify', () => {
+    const clarifyEv: CardEvent = {
+      ...ev,
+      data: { text: '请求 AI 梳理此卡片', intent: 'clarify', clarifyNote: '重点看多实例隔离' },
+    };
+    const prompt = buildPrompt({
+      agentName: 'Codex',
+      driver: 'codex',
+      card: mkCard(),
+      event: clarifyEv,
+      workspace: mkWs('/tmp/repo', '/tmp/actor'),
+      project: proj('auto', '/tmp/repo'),
+      agentId,
+    });
+    expect(prompt).toContain('用户发起了「AI 梳理」');
+    expect(prompt).toContain('不要修改仓库代码、不要调用 `slate worktree`、不要切换卡片状态');
+    expect(prompt).toContain('也可一并优化 `title`');
+    expect(prompt).toContain('用户补充说明：重点看多实例隔离');
+  });
+
   it('preserves existing worktree on initial processing and omits workDir in activity heartbeats', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-hb-'));
     const [actorDir, wtDir] = [path.join(tmp, 'actor'), path.join(tmp, 'wt')] as const;

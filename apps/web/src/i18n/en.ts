@@ -383,6 +383,13 @@ export const en: Record<MessageKey, string> = {
   'card.dismissDecisionFailed': 'Failed to dismiss decision',
   'card.submitCommentFailed': 'Failed to post comment',
   'card.updateTitleFailed': 'Failed to update title',
+  'card.clarifyAction': 'Clarify with AI',
+  'card.clarifyRunning': 'Clarifying…',
+  'card.clarifyTooltip':
+    'Wake {name} to refine title, description, checklist, and open questions (read-only, keeps status)',
+  'card.clarifyNoAgentTooltip': 'Configure an enabled default agent for this card or space first',
+  'card.clarifyBusyTooltip': 'An agent is already working on this card',
+  'card.clarifyFailed': 'Failed to start AI clarification',
   'card.createSubcardFailed': 'Failed to create subcard',
   'card.stopAgentFailed': 'Failed to stop agent',
   'card.archiveFailed': 'Failed to update archive status',

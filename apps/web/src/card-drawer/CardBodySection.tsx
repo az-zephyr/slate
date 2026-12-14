@@ -1,4 +1,4 @@
-import { Check, FilePenLine, Loader2, Pencil } from 'lucide-react';
+import { Check, FilePenLine, Loader2, Pencil, Sparkles } from 'lucide-react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
@@ -15,10 +15,25 @@ interface CardBodySectionProps {
   pending: boolean;
   onPatchCard: PatchCardFn;
   onEditingChange: (editing: boolean) => void;
+  showClarifyAction?: boolean;
+  clarifyDisabled?: boolean;
+  clarifyRunning?: boolean;
+  clarifyTooltip?: string;
+  onClarify?: () => void;
 }
 
 export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(function CardBodySection(
-  { body, pending, onPatchCard, onEditingChange },
+  {
+    body,
+    pending,
+    onPatchCard,
+    onEditingChange,
+    showClarifyAction = false,
+    clarifyDisabled = false,
+    clarifyRunning = false,
+    clarifyTooltip,
+    onClarify,
+  },
   ref,
 ) {
   const { t } = useI18n();
@@ -168,7 +183,32 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
             startEditing();
           }}
         >
-          {body ? <MarkdownContent content={body} /> : <p className="muted">{t('card.body.emptyHint')}</p>}
+          {body ? (
+            <MarkdownContent content={body} />
+          ) : (
+            <div className="doc-body-empty">
+              <p className="muted">{t('card.body.emptyHint')}</p>
+              {showClarifyAction && onClarify && (
+                <button
+                  type="button"
+                  className="btn ghost xs doc-body-clarify-btn has-tooltip tooltip-right"
+                  data-tooltip={clarifyTooltip}
+                  disabled={clarifyDisabled}
+                  onClick={e => {
+                    e.stopPropagation();
+                    onClarify();
+                  }}
+                >
+                  {clarifyRunning ? (
+                    <Loader2 size={12} className="spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles size={12} aria-hidden="true" />
+                  )}
+                  {clarifyRunning ? t('card.clarifyRunning') : t('card.clarifyAction')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

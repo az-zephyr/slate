@@ -13,6 +13,7 @@ import {
   assistantRunProgressSchema,
   assistantRunStreamSchema,
   attachmentCloneSchema,
+  cardClarifySchema,
   cardCreateSchema,
   cardDecisionCreateSchema,
   cardDecisionResolveSchema,
@@ -84,6 +85,7 @@ import {
   listEvents,
   previewOutputFile,
   reportProcessing,
+  requestCardClarify,
   resolveCardDecision,
   stopCardAgent,
   updateCard,
@@ -449,6 +451,12 @@ export function registerRoutes(
   app.post('/v1/cards/:id/status', async request => {
     const data = cardStatusChangeSchema.parse(request.body);
     return changeCardStatus(pool, request.actor, idParam(request), data, streams.publish);
+  });
+
+  app.post('/v1/cards/:id/clarify', async (request, reply) => {
+    requireHuman(request, 'clarify cards');
+    const data = cardClarifySchema.parse(request.body ?? {});
+    return reply.code(201).send(await requestCardClarify(pool, request.actor, idParam(request), data, streams.publish));
   });
 
   app.post('/v1/cards/:id/comments', async (request, reply) => {

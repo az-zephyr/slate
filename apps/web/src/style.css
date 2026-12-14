@@ -3430,6 +3430,26 @@ textarea {
 .doc-body:hover {
   background: var(--bg);
 }
+.doc-body-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.doc-body-empty .muted {
+  margin: 0;
+}
+.doc-body-clarify-btn {
+  flex-shrink: 0;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.doc-body-clarify-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+}
 .markdown-pre {
   margin: 0;
   white-space: pre-wrap;

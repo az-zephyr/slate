@@ -36,7 +36,14 @@ import {
 } from './cards/shared.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
-export { addComment, clearProcessing, listEvents, reportProcessing, stopCardAgent } from './cards/collaboration.js';
+export {
+  addComment,
+  clearProcessing,
+  listEvents,
+  reportProcessing,
+  requestCardClarify,
+  stopCardAgent,
+} from './cards/collaboration.js';
 export { createCardDecision, dismissCardDecision, resolveCardDecision } from './cards/decisions.js';
 export { addCardOutput, deleteCardOutput, getOutputLocalPath, previewOutputFile } from './cards/outputs.js';
 export { getCardDetail, listCards } from './cards/queries.js';

@@ -8,7 +8,7 @@ import type {
   Priority,
   Project,
 } from '@slate/contracts';
-import { Archive, ArchiveRestore, History, MessageSquare, Play, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, History, Loader2, MessageSquare, Play, Sparkles, Trash2, X } from 'lucide-react';
 import { type ClipboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api';
 import { extractClipboardFiles } from './attachments-utils';
@@ -267,6 +267,13 @@ export function CardDrawer({
     );
   }
 
+  function clarifyCard() {
+    return runCardMutation(
+      id => api(`/cards/${id}/clarify`, { method: 'POST', body: JSON.stringify({}) }).then(() => undefined),
+      t('card.clarifyFailed'),
+    );
+  }
+
   function resolveDecision(decisionId: string, payload: { optionId?: string; note?: string }) {
     return runCardMutation(
       id =>
@@ -400,6 +407,15 @@ export function CardDrawer({
     void attachmentsRef.current?.uploadFiles(pastedFiles);
   }
 
+  const canShowClarify = Boolean(card && !card.archivedAt && card.status !== 'done');
+  const isAnyAgentRunning = Boolean(card?.participants.some(p => p.state === 'running'));
+  const clarifyDisabled = pending || !effectiveDefaultAgent || isAnyAgentRunning;
+  const clarifyTooltip = !effectiveDefaultAgent
+    ? t('card.clarifyNoAgentTooltip')
+    : isAnyAgentRunning
+      ? t('card.clarifyBusyTooltip')
+      : t('card.clarifyTooltip', { name: effectiveDefaultAgent.name });
+
   return (
     <div className="drawer-overlay" onClick={onClose}>
       <aside
@@ -461,6 +477,22 @@ export function CardDrawer({
           <div className="drawer-header-actions">
             {card && (
               <>
+                {canShowClarify && (
+                  <button
+                    type="button"
+                    className="btn ghost xs has-tooltip"
+                    data-tooltip={clarifyTooltip}
+                    disabled={clarifyDisabled}
+                    onClick={() => void clarifyCard()}
+                  >
+                    {isAnyAgentRunning ? (
+                      <Loader2 size={12} className="spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles size={12} aria-hidden="true" />
+                    )}{' '}
+                    {isAnyAgentRunning ? t('card.clarifyRunning') : t('card.clarifyAction')}
+                  </button>
+                )}
                 {card.status === 'todo' && (
                   <button
                     type="button"
@@ -677,6 +709,11 @@ export function CardDrawer({
                   pending={pending}
                   onPatchCard={patchCard}
                   onEditingChange={setEditingBody}
+                  showClarifyAction={canShowClarify}
+                  clarifyDisabled={clarifyDisabled}
+                  clarifyRunning={isAnyAgentRunning}
+                  clarifyTooltip={clarifyTooltip}
+                  onClarify={() => void clarifyCard()}
                 />
 
                 {/* Input Attachments (Images + Files + Lightbox) */}

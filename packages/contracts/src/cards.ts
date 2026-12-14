@@ -118,6 +118,14 @@ export const cardStatusChangeSchema = z
   .strict();
 export type CardStatusChangeInput = z.infer<typeof cardStatusChangeSchema>;
 
+export const cardClarifySchema = z
+  .object({
+    agentId: z.string().uuid().optional(),
+    note: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+export type CardClarifyInput = z.infer<typeof cardClarifySchema>;
+
 const commentReplyRefSchema = z.union([
   z.string().uuid(),
   z

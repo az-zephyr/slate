@@ -701,4 +701,59 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
     });
     expect(missingSeqReply.statusCode).toBe(400);
   });
+
+  it('requests AI clarify without changing todo status and enforces agent/human rules', async () => {
+    const reg = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: 'AI 梳理测试', defaultAgentId: reg.agent.id },
+      })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: 'Web 看板与接入程序分离', status: 'todo' },
+      })
+    ).json();
+
+    // Human triggers clarify -> wakes effective default agent, keeps card in todo
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/clarify`,
+      payload: { note: '先评估最小拆分边界' },
+    });
+    expect(res.statusCode).toBe(201);
+    const ev = res.json();
+    expect(ev.type).toBe('comment');
+    expect(ev.data.intent).toBe('clarify');
+    expect(ev.data.clarifyNote).toBe('先评估最小拆分边界');
+    expect(ev.data.targetActorIds).toEqual([reg.agent.id]);
+    expect(ev.data.routingReason).toBe('default_agent');
+
+    const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detail.status).toBe('todo');
+
+    // Agents cannot invoke clarify endpoint
+    const agentRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/clarify`,
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: {},
+    });
+    expect(agentRes.statusCode).toBe(403);
+
+    // No enabled default agent returns 400
+    await app.inject({ method: 'PATCH', url: `/v1/projects/${project.id}`, payload: { defaultAgentId: null } });
+    const noAgentRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/clarify`,
+      payload: {},
+    });
+    expect(noAgentRes.statusCode).toBe(400);
+  });
 });

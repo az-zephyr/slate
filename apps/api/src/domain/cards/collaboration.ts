@@ -1,4 +1,5 @@
 import type {
+  CardClarifyInput,
   CardEvent,
   CommentCreateInput,
   DriverType,
@@ -22,6 +23,7 @@ import {
   decodeEvent,
   type EventRow,
   getCardDefaultAgent,
+  getEffectiveCardDefaultAgent,
   getProjectDefaultAgent,
   readCardRow,
   resolveMentionAgents,
@@ -157,6 +159,62 @@ export async function addComment(
     }
 
     return event;
+  });
+}
+
+export async function requestCardClarify(
+  pool: Pool,
+  actor: RequestActor,
+  cardId: string,
+  input: CardClarifyInput,
+  publish?: PublishNotification,
+): Promise<CardEvent> {
+  return transaction(pool, async client => {
+    const current = await readCardRow(client, cardId);
+    if (current.archived_at) {
+      throw new HttpError(400, 'Archived cards cannot be clarified');
+    }
+
+    let targetAgent: { id: string; name: string; driver: DriverType } | null = null;
+    let routingReason: RoutingReason = 'default_agent';
+    if (input.agentId) {
+      const resolved = await resolveMentionAgents(client, current.project_id, [input.agentId]);
+      targetAgent = resolved[0] ?? null;
+      if (!targetAgent) {
+        throw new HttpError(400, 'Selected agent is not available for this project');
+      }
+      routingReason = 'mention';
+    } else {
+      targetAgent = await getEffectiveCardDefaultAgent(client, current.project_id, current.default_agent_id ?? null);
+      if (!targetAgent) {
+        throw new HttpError(400, 'No enabled agent is configured to clarify this card');
+      }
+    }
+
+    const note = input.note?.trim() || '';
+    const text = note ? `请求 AI 梳理此卡片：${note}` : '请求 AI 梳理此卡片';
+
+    await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
+      cardId,
+    ]);
+
+    return appendEvent(
+      client,
+      current.project_id,
+      cardId,
+      actor,
+      'comment',
+      {
+        text,
+        intent: 'clarify',
+        ...(note ? { clarifyNote: note } : {}),
+        mentions: input.agentId ? [targetAgent.id] : [],
+        mentionNames: input.agentId ? [targetAgent.name] : [],
+        targetActorIds: [targetAgent.id],
+        routingReason,
+      },
+      publish,
+    );
   });
 }
 
