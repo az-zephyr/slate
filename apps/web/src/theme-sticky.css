@@ -81,7 +81,7 @@
     0 2px 0 rgba(128, 113, 94, 0.18), 0 3px 6px rgba(108, 94, 76, 0.1), inset 0 1px 0 rgba(255, 253, 248, 0.8);
   --neu-out-md:
     0 2px 0 rgba(128, 113, 94, 0.16), 0 6px 14px rgba(102, 88, 70, 0.13), inset 0 1px 0 rgba(255, 253, 248, 0.78);
-  --neu-in-sm: inset 0 1.5px 3px rgba(112, 98, 80, 0.18), inset 0 -1px 0 rgba(255, 253, 248, 0.72);
+  --neu-in-sm: inset 0 1px 2px rgba(112, 98, 80, 0.12);
 
   /* Flat Stationery Column Lanes */
   --col-lane-bg: rgba(247, 243, 235, 0.42);
@@ -177,7 +177,7 @@
 
   --neu-out-sm: 0 2px 4px rgba(9, 8, 7, 0.36), inset 1px 1px 0 rgba(255, 249, 234, 0.08);
   --neu-out-md: 0 4px 10px rgba(9, 8, 7, 0.44), inset 1px 1px 0 rgba(255, 249, 234, 0.12);
-  --neu-in-sm: inset 2px 2px 4px rgba(9, 8, 7, 0.5), inset -2px -2px 4px rgba(64, 59, 52, 0.34);
+  --neu-in-sm: inset 0 1.5px 3px rgba(9, 8, 7, 0.38);
 
   --col-lane-bg: rgba(55, 54, 51, 0.38);
   --col-lane-border: rgba(255, 248, 236, 0.055);
@@ -1269,11 +1269,17 @@ body {
 .field input,
 .field textarea,
 .field select,
-.decision-foot input,
 .draft-clarify-row input {
   background: var(--surface-well);
   border: 1px solid var(--edge-subtle);
   box-shadow: var(--neu-in-sm);
+  color: var(--ink);
+}
+
+.decision-foot input {
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
   color: var(--ink);
 }
 
@@ -1545,11 +1551,16 @@ body {
 .field input:focus,
 .field textarea:focus,
 .field select:focus,
-.decision-foot input:focus,
 .draft-clarify-row input:focus {
   background: var(--surface-raised);
   border-color: var(--accent);
-  box-shadow: var(--neu-in-sm), var(--focus-ring);
+  box-shadow: var(--focus-ring);
+}
+
+.decision-foot input:focus {
+  background: var(--note-bg);
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 
 .mode-switch {
