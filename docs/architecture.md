@@ -26,6 +26,19 @@
 | `card_attachments` | 统一管理落盘在 `.local/uploads/` 的本机托管文件（`005_card_attachments.sql`、`006_comment_attachments.sql`、`008_output_attachments.sql`）：支持图片与任意普通文件作为卡片附件、AI 建卡附件、评论附件或托管产出，支持服务端 `copyFile` 克隆（`POST /v1/attachments/clone`）、页内文本预览（`GET /v1/attachments/:id/preview`）、本机访达定位（`POST /v1/attachments/:id/reveal`）与删卡自动清理，服务启动自动清理超过 24 小时未绑定的孤儿附件 |
 | `card_agent_runs` | 卡片级 Agent 执行轮次与结构化步骤轨迹（`009_card_agent_runs.sql`）：记录每轮 `runId` 的状态（`running/completed/no_write/failed/stopped`）、工作目录/分支、摘要与最近 80 条结构化步骤（`slate / command / tool / message / status`），驱动 SSE `card_run_step` 实时推送与卡片抽屉历史回放 |
 
+## Agent 构建与工具设计原则
+
+新增或演进 `slate` CLI、Prompt 注入与服务端协作能力时，遵循以下设计标尺（具体实现见下方「核心协同规则」）：
+
+1. **提供工具，不编排行为**：把探索、试错与路径决策权留给模型，代码只负责安全边界、状态机、路由与止停等确定性主干。
+2. **工具精简、正交，粒度对齐意图**：命令集保持低重叠，高频复合意图适度封装，低频长尾靠正交原语组合，避免轮次爆炸。
+3. **硬约束下沉到环境与工具**：不可妥协的权限、只读隔离与状态红线由服务端和工具硬拦截，不靠 Prompt 约束。
+4. **返回自带自愈信息**：冲突、校验失败或无操作（no-op）均返回结构化上下文与可执行的下一步提示，支持模型自主恢复。
+5. **上下文渐进披露**：默认只注入高信噪比摘要与索引，历史详情和大文件交由 Agent 按需拉取。
+6. **并发安全与增量优先**：默认面向人机共编与多 Agent 并行设计，优先支持乐观锁、局部增量更新、幂等与事件合并。
+7. **重隔离按需延迟分配**：不对每次唤醒预分配重资源，只读任务保持轻量，确需写代码或隔离环境时再由 Agent 按需申请。
+8. **人机交接一等化与全程白盒**：将人工拍板与验收沉淀为结构化原语，状态完全外置，配合审计快照与执行轨迹确保过程可观测、可中断、可续跑。
+
 ## 核心协同规则
 
 1. **权限、并发防踩踏与只读审计**：人与 Agent 均可建卡/拆子卡、编辑正文/清单/标签、上传附件、挂载产出并自由流转 `todo / doing / review`；`done` 仅由人验收标记。每次编辑均写入 `card_revisions` 只读审计快照（不做虚假回退）；`PATCH /v1/cards/:id` 支持可选 `expectedVersion` 乐观锁（冲突返回 `409` 与自愈提示）与 `checklistOps`（`add / update / remove`）局部增量更新，防止人机共编或多 Agent 同卡并行互相覆盖。`GET /v1/cards/:id` 支持 `?includeRevisions=false&eventLimit=N` 裁剪，`slate read` 与卡片初始 Prompt 默认跳过全量 `revisions` 快照并截断最近事件，更早时间线通过 `slate events` 按游标分页拉取。
