@@ -38,7 +38,7 @@ Name a new card “Draft a release summary” and attach a document or `CHANGELO
 | In Review | Documents, images, files, or Git branches | Preview the **Outputs** and request changes. Only you can mark the card **Done**. |
 | Done | Deliverables, discussion, and revision history | Revisit the decisions and results. |
 
-![Six cards on the board. Antigravity is working, Codex is waiting for a decision, and one card is ready for review.](docs/assets/board-overview.png)
+![Six real development cards on the board: one running, one waiting for a decision, one in review, and one completed.](docs/assets/board-overview.png)
 
 Agents can update Markdown documents and Mermaid diagrams, check off steps, and create subcards. Expand the run history to see individual steps, or open the read-only revision history to see how the card changed.
 
@@ -46,17 +46,19 @@ Agents can update Markdown documents and Mermaid diagrams, check off steps, and 
 
 When an agent needs a decision, the question appears at the top of the card. The status bar shows how many decisions are pending across the board. Pick an option, add any instructions, and confirm to resume the agent that asked.
 
-![Codex offers two options. The user selects a breakdown by package and asks for a bar chart.](docs/assets/card-collaboration.png)
+![The agent proposes two execution motion designs. The user selects the warm paper shimmer option and adds a compact-height constraint.](docs/assets/card-collaboration.png)
 
 You can set a default agent for a project or an individual card. To **hand off work**, type `@` in a comment or click **Assign Agent** and choose one or more agents. The decisions and files stay on the card.
 
-To **request a revision**, reply to the relevant comment with feedback, a screenshot, or a file. In the demo, Codex uploads a revised chart alongside the first version so you can compare them before signing off.
+To **request a revision**, reply to the relevant comment with feedback, a screenshot, or a file. When the agent uploads a revised version, the initial draft stays in **Outputs** so you can compare them before signing off.
+
+![Outputs keep both the initial draft and v2 deliverables side by side, with the revision comment and agent response below.](docs/assets/card-outputs.png)
 
 ### Review the board with the Workspace Assistant
 
 Press `⌘K` or `Ctrl+K` and ask “Which tasks need my input? What should I tackle first?” The assistant links to the relevant cards and proposes cards to create, update, or archive. It applies only the changes you select and confirm.
 
-![The Workspace Assistant cites two cards and proposes two follow-up tasks. The user selects one.](docs/assets/project-assistant.png)
+![The Workspace Assistant cites two cards and proposes two actions—creating a regression card and raising a card's priority—ready for selective confirmation.](docs/assets/project-assistant.png)
 
 If you have rough notes, documents, or screenshots, use **AI Draft** to turn them into editable drafts. Review them before creating the cards.
 
