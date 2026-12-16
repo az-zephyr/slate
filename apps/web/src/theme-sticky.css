@@ -393,17 +393,17 @@ body {
   color: var(--danger);
 }
 
-/* Debossed Paper Search Box */
+/* Flat Warm Stationery Search Box */
 .search-box {
-  background: var(--surface-well);
-  border: 1px solid var(--edge-subtle);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
   border-radius: 9px;
-  box-shadow: var(--neu-in-sm);
+  box-shadow: none;
 }
 .search-box:focus-within {
-  background: var(--surface-raised);
+  background: var(--note-bg);
   border-color: var(--accent);
-  box-shadow: var(--neu-in-sm), var(--focus-ring);
+  box-shadow: var(--focus-ring);
 }
 
 /* Tactile Letterpress Buttons */
@@ -556,7 +556,7 @@ body {
 .assistant-panel .composer-box {
   background: var(--note-bg);
   border-color: var(--border-strong);
-  box-shadow: var(--neu-in-sm);
+  box-shadow: none;
   padding: 12px 12px 10px;
 }
 
@@ -1017,9 +1017,9 @@ body {
   height: 28px;
   flex-shrink: 0;
   border-radius: 8px;
-  background: var(--surface-well);
-  border: 1px solid var(--edge-subtle);
-  box-shadow: var(--neu-in-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: none;
 }
 
 .prefs-seg-btn {
@@ -1270,10 +1270,16 @@ body {
 .field textarea,
 .field select,
 .draft-clarify-row input {
-  background: var(--surface-well);
-  border: 1px solid var(--edge-subtle);
-  box-shadow: var(--neu-in-sm);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
   color: var(--ink);
+}
+.field input:hover:not(:focus):not(:disabled),
+.field textarea:hover:not(:focus):not(:disabled),
+.field select:hover:not(:focus):not(:disabled),
+.draft-clarify-row input:hover:not(:focus):not(:disabled) {
+  background: var(--note-bg);
 }
 
 .decision-foot input {
@@ -1391,7 +1397,7 @@ body {
     0 12px;
   background-repeat: no-repeat;
   background-attachment: local;
-  box-shadow: var(--neu-in-sm);
+  box-shadow: none;
 }
 
 .drawer-panel .participant-item {
@@ -1446,8 +1452,8 @@ body {
 }
 
 .drawer-panel .check-progress .progress-track {
-  background: var(--surface-well);
-  box-shadow: var(--neu-in-sm);
+  background: var(--surface);
+  box-shadow: none;
 }
 
 .drawer-panel .check-row {
@@ -1552,7 +1558,7 @@ body {
 .field textarea:focus,
 .field select:focus,
 .draft-clarify-row input:focus {
-  background: var(--surface-raised);
+  background: var(--note-bg);
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
@@ -1564,9 +1570,9 @@ body {
 }
 
 .mode-switch {
-  background: var(--surface-well);
-  border: 1px solid var(--edge-subtle);
-  box-shadow: var(--neu-in-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: none;
 }
 
 .mode-tab.active {
@@ -1592,8 +1598,8 @@ body {
     place-content: center;
     border-radius: 4px;
     border: 1px solid var(--ink-muted);
-    background: var(--surface-well);
-    box-shadow: var(--neu-in-sm);
+    background: var(--surface);
+    box-shadow: none;
   }
   .draft-card-top input[type="checkbox"]:checked {
     border-color: var(--primary-base);
@@ -1617,9 +1623,9 @@ body {
 }
 
 .ai-running-prompt {
-  background: var(--surface-well);
-  border: 1px solid var(--edge-subtle);
-  box-shadow: var(--neu-in-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: none;
   color: var(--ink-secondary);
 }
 
