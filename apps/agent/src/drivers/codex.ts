@@ -19,18 +19,16 @@ import {
   stripAnsi,
 } from './types.js';
 
-const DEFAULT_MODEL = process.env.CODEX_MODEL ?? 'gpt-6.1-sol';
-const DEFAULT_EFFORT = process.env.CODEX_REASONING_EFFORT ?? 'xhigh';
-
 export function codexArgs(workDir: string, sessionId?: string, opts?: { skipPermissions?: boolean }) {
   const permissionArgs = opts?.skipPermissions ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--approve-for-me'];
-  const args = [
-    'exec',
-    '--ignore-user-config',
-    '-m',
-    DEFAULT_MODEL,
-    '-c',
-    `model_reasoning_effort="${DEFAULT_EFFORT}"`,
+  const args = ['exec', '--ignore-user-config'];
+  if (process.env.CODEX_MODEL) {
+    args.push('-m', process.env.CODEX_MODEL);
+  }
+  if (process.env.CODEX_REASONING_EFFORT) {
+    args.push('-c', `model_reasoning_effort="${process.env.CODEX_REASONING_EFFORT}"`);
+  }
+  args.push(
     ...permissionArgs,
     '--skip-git-repo-check',
     '--cd',
@@ -38,7 +36,7 @@ export function codexArgs(workDir: string, sessionId?: string, opts?: { skipPerm
     '--json',
     '-c',
     'shell_environment_policy.inherit="all"',
-  ];
+  );
   if (sessionId !== undefined) {
     args.push('resume', sessionIdSchema.parse(sessionId));
   }

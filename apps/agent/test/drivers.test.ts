@@ -33,7 +33,27 @@ import { buildPrompt } from '../src/prompt.js';
 
 describe('CLI Drivers, Args & Stream Parsing', () => {
   it('builds valid headless args for codex, claude-code, and antigravity', () => {
-    expect(codexArgs('/tmp/work', 'sess-1')).toEqual(expect.arrayContaining(['--approve-for-me', 'resume', 'sess-1']));
+    const prevCodexModel = process.env.CODEX_MODEL;
+    const prevCodexEffort = process.env.CODEX_REASONING_EFFORT;
+    delete process.env.CODEX_MODEL;
+    delete process.env.CODEX_REASONING_EFFORT;
+    try {
+      const defaultCodex = codexArgs('/tmp/work', 'sess-1');
+      expect(defaultCodex).toEqual(expect.arrayContaining(['--approve-for-me', 'resume', 'sess-1']));
+      expect(defaultCodex).not.toContain('-m');
+      expect(defaultCodex.some(arg => arg.startsWith('model_reasoning_effort='))).toBe(false);
+
+      process.env.CODEX_MODEL = 'gpt-5-codex';
+      process.env.CODEX_REASONING_EFFORT = 'high';
+      expect(codexArgs('/tmp/work')).toEqual(
+        expect.arrayContaining(['-m', 'gpt-5-codex', '-c', 'model_reasoning_effort="high"']),
+      );
+    } finally {
+      if (prevCodexModel === undefined) delete process.env.CODEX_MODEL;
+      else process.env.CODEX_MODEL = prevCodexModel;
+      if (prevCodexEffort === undefined) delete process.env.CODEX_REASONING_EFFORT;
+      else process.env.CODEX_REASONING_EFFORT = prevCodexEffort;
+    }
     expect(codexArgs('/tmp/work', 'sess-1', { skipPermissions: true })).toContain(
       '--dangerously-bypass-approvals-and-sandbox',
     );
