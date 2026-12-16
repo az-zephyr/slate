@@ -15,6 +15,7 @@ export const migrationNames = [
   '009_card_agent_runs',
   '010_card_color',
   '011_card_clarify_event',
+  '012_decision_created_event',
 ] as const;
 
 export async function migrate(pool: Pool) {

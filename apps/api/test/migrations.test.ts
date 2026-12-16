@@ -19,7 +19,9 @@ describe('SQLite migrations', () => {
           name TEXT PRIMARY KEY,
           applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
         ) STRICT`);
-        for (const name of migrationNames.filter(n => n !== '011_card_clarify_event')) {
+        for (const name of migrationNames.filter(
+          n => n !== '011_card_clarify_event' && n !== '012_decision_created_event',
+        )) {
           const sql = await readFile(new URL(`../src/db/${name}.sql`, import.meta.url), 'utf8');
           client.exec(sql);
           await client.query('INSERT INTO schema_migrations(name) VALUES($1)', [name]);
