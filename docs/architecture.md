@@ -50,3 +50,35 @@
 6. **真并行隔离（按需 Worktree）**：接入程序在默认 `auto` 模式下先按 `(cardId, agentId)` 分配轻量独立工作目录（`.slate-actors/<cardShort>/<actorShort>`，未绑 `rootPath` 时走默认沙箱）并在 Prompt 中注入只读项目原目录与 Git 可用提示；调研、方案、评审、文档等非改代码任务直接只读查阅原目录并通过 `slate output` 交付，不预先建分支；当任务确实需要修改 Git 仓库代码并验证测试时，Agent 自主调用 `slate worktree` 按需创建/复用独立 `git worktree` 与分支（`slate/<cardShort>/<driver>-<actorShort>`，目录 `.slate-worktrees/`）并自动回写协作者状态（显式 `worktree` 模式仍保持启动预建行为）；若卡片参与者记录中已有生效中的 worktree，续跑时会在 Prompt 中衔接该目录与分支以保持 `sessionId` 连续。运行时配置与 `slate` 启动脚本位于 `.local/`，不污染用户仓库。
    Agent 用 `path` 和 `branch` 挂载的代码产出，预览和访达定位按卡片、产出作者和分支匹配 `card_participants.work_dir`，优先从该工作目录解析相对路径。没有匹配记录或文件不存在时，沿用项目根目录（未绑定时为沙箱根目录）。绝对路径和 `~/` 路径直接解析。文件的真实路径始终须位于项目目录或沙箱内。
 7. **任务附件与本机托管文件**：建卡、卡片附件区与评论区均支持上传图片（`png/jpeg/webp/gif`）及 PDF、日志、Markdown 等任意普通文件（单文件上限 20MB）；其中文本类附件与 Agent 托管产出支持页内预览（`GET /v1/attachments/:id/preview` / `GET /v1/cards/:id/outputs/:outputId/preview`），图片支持缩略图与全屏灯箱，前端统一提供「在访达中显示」（`POST /v1/attachments/:id/reveal` 与 `POST /v1/cards/:id/outputs/:outputId/reveal`）和「复制路径」（`GET /v1/attachments/:id/content` 对非栅格图片强制 `attachment` + `X-Content-Type-Options: nosniff` + 沙箱 CSP 防 XSS）；AI 一次拆多卡复用附件时由 `POST /v1/attachments/clone` 在本机直接 `copyFile` 克隆。卡片执行、评论附件 `@Agent` 与 AI 建卡均在 Prompt 中统一注入附件元信息与本机绝对路径，由各 CLI（Codex / Claude Code / Antigravity）按需通过本机路径读取图片与普通文件，AI 建卡沙箱自动做只读副本暂存而不污染用户仓库。
+
+## Agent 驱动抽象边界与扩展机制
+
+### 1. 接口定位与模式取舍
+
+- **保持现有 `CliDriver` 极简接口与独立工厂实现**：`apps/agent/src/drivers/types.ts` 仅约定 6 个核心成员（`type`、`authMode`、`binaryPath`、`checkAuth`、可选 `startDeviceLogin / parseDeviceOutput`、`run`）以及无业务分支的底层纯函数工具（`findExecutable`、`baseEnv`、`spawnCli`、`killProcessTree`、`stripAnsi`、`detectAuthFailure`、`classifyCommandStep`、`classifyToolStep`）。
+- **不引入模板方法基类，不引入动态插件/目录扫描机制**：三大 CLI（`codex` / `claude-code` / `antigravity`）在参数构造、Prompt 投递方式（stdin 管道 vs `-p=` 参数及日志脱敏）、鉴权探测协议（子进程纯文本 / JSON / 本地目录探测与 mtime 自恢复）、流式 NDJSON 状态机、`resumeUnavailable` 归因上高度异构；强抽基类只会导致钩子膨胀、破坏单文件自洽，而动态插件机制违背静态契约边界与「显式优于隐式」原则。
+- **可收拢的静态元数据 vs 保留独立的 CLI 差异**：
+  - **可收拢（显式注册表方向）**：驱动 ID 枚举与展示名（`packages/contracts/src/shared.ts`）；接入侧的工厂映射、CLI 命令名、工作区技能目录（`.agents/skills/slate-card` / `.claude/skills/slate-card`）与隔离引导文件名（`AGENTS.md` / `CLAUDE.md`）。后续演进优先在 `apps/agent/src/drivers/index.ts` 使用 `Record<DriverType, ...>` 显式注册表替代 `if/else` 兜底与硬编码数组，由 TypeScript 编译期强制穷尽校验，并驱动 `workspace.ts` 自动同步 `.git/info/exclude`。
+  - **保留独立**：各 CLI 的参数拼接与环境变量透传、鉴权探测与缓存/失效恢复策略、可选设备授权流、流式协议解析状态机及退出错误归因，继续内聚在各自 `drivers/<driver>.ts` 文件内。
+
+### 2. 数据库 `driver` 字段 `CHECK` 约束演进策略
+
+- 当前 `agents`（`001_initial.sql`，被 5 张子表通过 `ON DELETE CASCADE` 引用）与 `card_agent_runs`（`009_card_agent_runs.sql`，随历史执行轮次增长体积最大）均带有严格枚举约束 `CHECK (driver IN ('codex', 'claude-code', 'antigravity'))`。由于 SQLite 不支持原地修改 `CHECK` 约束，沿用枚举约束意味着每新增一个驱动都要执行一次双表重建迁移（依赖 `migrate.ts` 事务外关闭 `PRAGMA foreign_keys = OFF` 并执行 `PRAGMA foreign_key_check`）。
+- **演进约定**：当前仅 3 个驱动时不提前发空迁移；**在引入第 4 个驱动时，通过唯一一次双表重建迁移**将两张表的 `driver` 约束放宽为小写安全 slug 结构约束：
+  ```sql
+  driver text NOT NULL CHECK (length(driver) BETWEEN 1 AND 64 AND driver GLOB '[a-z0-9]*' AND driver NOT GLOB '*[^a-z0-9_-]*')
+  ```
+  此后精确驱动白名单校验由单一真相源 `@slate/contracts`（`driverTypeSchema`）统一把关，存储层仍保证非空与分支/文件名安全，第 5 个及之后的驱动接入数据库迁移成本降为 0。
+
+### 3. 新增 Agent 驱动类型接入清单
+
+新增驱动 ID 须为小写安全 slug（`[a-z0-9][a-z0-9_-]*`，用于 Git 分支名与凭据文件名），按以下顺序完成接入：
+
+| 层次 | 触点文件 | 必改内容与防漏要点 |
+| --- | --- | --- |
+| **1. 共享契约（必改）** | `packages/contracts/src/shared.ts` | 扩充 `driverTypeSchema` 枚举与 `driverLabels` 映射（全栈类型与 Zod 校验唯一源头） |
+| **2. 数据库与 API（必改）** | `apps/api/src/db/0XX_*.sql`、`apps/api/src/db/migrate.ts`、`apps/api/src/domain/agents.ts` | 按上述演进策略新增迁移（严禁改历史迁移）并在 `migrationNames` 登记；若新驱动支持 `device_flow` 或非 `local_session` 默认鉴权，同步更新 `defaultAuthModeForDriver` 与 `validateVerificationUri` |
+| **3. 驱动实现与注册（必改）** | `apps/agent/src/drivers/<driver>.ts`、`apps/agent/src/drivers/index.ts`、`apps/agent/src/drivers/types.ts` | 实现独立 `CliDriver` 工厂并导出纯解析函数便于直测；在 `drivers/index.ts` 同时登记 `createDriver` 与 `detectInstalledDrivers`；若新 CLI 工具名或 401 文案超出通用词表，按需补充 `classifyToolStep` / `detectAuthFailure` |
+| **4. 工作区技能路径（按需必改）** | `apps/agent/src/workspace.ts` | 若新 CLI 不读取 `.agents/skills/slate-card` 与 `AGENTS.md`，同步更新技能目录、隔离引导文件名，**并务必将新技能目录加入 `ensureGitInfoExclude`**，避免污染用户仓库 `git status` |
+| **5. 前端品牌图标（必改）** | `apps/web/src/BrandMarks.tsx`（及 `assets/agents/`、`public/third-party-notices.txt`） | 补齐 `DriverGlyph` 图标（其余前端页面已全量消费 `driverLabels` 与 `DriverGlyph`，无需逐页改动） |
+| **6. CLI 文案与测试（配套）** | `apps/agent/src/multi.ts`、`apps/api/src/cli/agent-credential.ts`、`cli/bin/slate.mjs`、`scripts/dev-up.mjs`、`apps/web/src/i18n/{zh-CN,en}.ts`、`apps/agent/test/drivers.test.ts` | 更新探测空态/启动 Banner/用法提示文案，补充驱动参数、流式解析、鉴权失效与 resume 退化单测，运行 `pnpm check` 与 `pnpm build` 验收 |
