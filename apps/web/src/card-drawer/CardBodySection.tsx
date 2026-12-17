@@ -188,21 +188,29 @@ export const CardBodySection = forwardRef<CardBodyHandle, CardBodySectionProps>(
           ) : (
             <div className="doc-body-empty">
               <p className="muted">{t('card.body.emptyHint')}</p>
-              {showClarifyAction && !clarifyRunning && onClarify && (
-                <button
-                  type="button"
-                  className="btn xs clarify-btn has-tooltip tooltip-right"
-                  data-tooltip={clarifyTooltip}
-                  disabled={clarifyDisabled}
-                  onClick={e => {
-                    e.stopPropagation();
-                    onClarify();
-                  }}
-                >
-                  <ListTree size={13} aria-hidden="true" />
-                  {t('card.clarifyAction')}
-                </button>
-              )}
+              {showClarifyAction &&
+                (clarifyRunning ? (
+                  <span className="doc-body-running-pill" role="status">
+                    <span className="pulse-dot" />
+                    <span>{t('card.runs.status.running')}</span>
+                  </span>
+                ) : (
+                  onClarify && (
+                    <button
+                      type="button"
+                      className="btn xs clarify-btn has-tooltip tooltip-right"
+                      data-tooltip={clarifyTooltip}
+                      disabled={clarifyDisabled}
+                      onClick={e => {
+                        e.stopPropagation();
+                        onClarify();
+                      }}
+                    >
+                      <ListTree size={13} aria-hidden="true" />
+                      {t('card.clarifyAction')}
+                    </button>
+                  )
+                ))}
             </div>
           )}
         </div>

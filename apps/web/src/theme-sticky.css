@@ -382,9 +382,23 @@ body {
 }
 
 .agent-pill.accent {
-  background: var(--citrus-soft);
-  border-color: var(--citrus-border);
+  background:
+    linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.48) 50%, transparent 75%) 0 0 / 240% 100% no-repeat,
+    var(--citrus-soft);
+  border-color: var(--citrus);
   color: var(--citrus-cta);
+  animation:
+    agentSurfaceSweep 2.4s ease-in-out infinite,
+    agentPillBreath 2.1s ease-in-out infinite;
+}
+:root[data-theme="dark"] .agent-pill.accent {
+  background:
+    linear-gradient(110deg, transparent 25%, rgba(255, 197, 165, 0.18) 50%, transparent 75%) 0 0 / 240% 100% no-repeat,
+    var(--citrus-soft);
+}
+.agent-pill.accent:hover {
+  color: var(--citrus-hover);
+  border-color: var(--citrus);
 }
 .agent-pill.success {
   color: var(--ink);
@@ -781,6 +795,21 @@ body {
   border-color: var(--citrus);
   --halo: var(--citrus-soft);
 }
+.kanban-card.is-running::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2.5px var(--citrus-border),
+    0 0 18px 1px var(--primary-glow);
+  animation: agentHaloBreath 2.1s ease-in-out infinite;
+}
+.kanban-card.is-running.dragging::after {
+  opacity: 0;
+  animation: none;
+}
 .kanban-card.needs-decision {
   border-color: var(--lemon);
   --halo: var(--warning-soft);
@@ -865,9 +894,21 @@ body {
 }
 
 .kanban-card .participant-pill.running {
+  position: relative;
+  overflow: hidden;
   background: var(--primary-face);
   border-color: var(--primary-base);
   color: white;
+  box-shadow: 0 0 0 2px var(--citrus-soft);
+}
+.kanban-card .participant-pill.running::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+  transform: translateX(-130%);
+  animation: agentPillSheen 2.2s ease-in-out infinite;
+  pointer-events: none;
 }
 .participant-pill.running .pulse-dot,
 .participant-pill.running .pulse-dot::after {
@@ -1233,6 +1274,16 @@ body {
   background: linear-gradient(180deg, var(--note-top) 0%, var(--note-bg) 100%);
   border-bottom: 1px dashed var(--card-tint-border);
 }
+.drawer-header.is-running {
+  border-bottom-style: solid;
+  border-bottom-color: var(--citrus-border);
+}
+:root[data-theme="dark"] .drawer-running-pill,
+:root[data-theme="dark"] .status-chip.busy {
+  background:
+    linear-gradient(110deg, transparent 25%, rgba(255, 197, 165, 0.18) 50%, transparent 75%) 0 0 / 240% 100% no-repeat,
+    var(--citrus-soft);
+}
 
 /* Unify all secondary surfaces that previously used hardcoded #ffffff */
 .modal-card,
@@ -1404,6 +1455,24 @@ body {
   background: var(--surface);
   border: 1px solid var(--edge-highlight);
   border-radius: 12px;
+}
+.drawer-panel .participant-item.is-running {
+  background: var(--citrus-soft);
+  border-color: var(--citrus);
+  box-shadow:
+    0 0 0 2px var(--citrus-soft),
+    0 4px 12px -4px var(--primary-glow);
+}
+.drawer-panel .participant-item.is-no-write {
+  background: var(--warning-soft);
+  border-color: var(--lemon-border);
+}
+.drawer-panel .participant-item.is-failed {
+  background: var(--danger-soft);
+  border-color: #fecdd3;
+}
+.drawer-panel .participant-item.is-orphan {
+  background: var(--surface-subtle);
 }
 
 .drawer-panel .participant-steps-toggle {
@@ -1755,6 +1824,13 @@ body {
 .diff-col.before,
 .agent-card.is-auth-error {
   background: var(--danger-soft);
+}
+.agent-card.is-running {
+  background: var(--citrus-soft);
+  border-color: var(--citrus);
+  box-shadow:
+    0 0 0 2px var(--citrus-soft),
+    0 6px 16px -6px var(--primary-glow);
 }
 
 .color-swatch {

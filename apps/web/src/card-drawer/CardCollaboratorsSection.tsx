@@ -86,7 +86,12 @@ function RunStepList({ run }: { run: CardAgentRun }) {
   }, [isRunning, stepCount, loadedStepsLength]);
 
   if (run.steps.length === 0) {
-    return <div className="run-step-empty">{isRunning ? t('card.runs.initializing') : t('card.runs.noSteps')}</div>;
+    return (
+      <div className={`run-step-empty${isRunning ? ' is-running' : ''}`}>
+        {isRunning && <span className="pulse-dot" />}
+        <span>{isRunning ? t('card.runs.initializing') : t('card.runs.noSteps')}</span>
+      </div>
+    );
   }
 
   return (
@@ -352,6 +357,7 @@ export function CardCollaboratorsSection({
 
             return (
               <div key={p.agentId} className={`participant-item ${status.rowClass}`}>
+                {p.processing && <span className="running-flow-track is-top" aria-hidden="true" />}
                 <div className="participant-row">
                   <div className="participant-left">
                     <span className={status.dotClass} />
@@ -415,8 +421,9 @@ export function CardCollaboratorsSection({
                         </button>
                       </div>
                     ) : agentRuns.length === 0 ? (
-                      <div className="run-history-state">
-                        {p.processing ? t('card.runs.waitingSteps') : t('card.runs.noStepRecords')}
+                      <div className={`run-history-state${p.processing ? ' is-running' : ''}`}>
+                        {p.processing && <span className="pulse-dot" />}
+                        <span>{p.processing ? t('card.runs.waitingSteps') : t('card.runs.noStepRecords')}</span>
                       </div>
                     ) : singleRun ? (
                       (() => {

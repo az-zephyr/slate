@@ -824,6 +824,7 @@ textarea {
   background: var(--citrus);
   display: inline-block;
   flex-shrink: 0;
+  animation: agentDotCore 1.6s ease-in-out infinite;
 }
 .pulse-dot::after {
   content: "";
@@ -831,8 +832,49 @@ textarea {
   inset: 0;
   border-radius: 50%;
   background: var(--citrus);
-  animation: agentPulse 2.4s ease-in-out infinite;
+  animation: agentPulse 1.6s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
   pointer-events: none;
+}
+
+.running-flow-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: var(--citrus-soft);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.running-flow-track.is-top {
+  top: 0;
+  left: 1px;
+  right: 1px;
+  border-radius: 10px 10px 0 0;
+}
+.running-flow-track.is-bottom {
+  bottom: 0;
+}
+.running-flow-track.is-card-bottom {
+  bottom: 0;
+  height: 3px;
+  border-radius: 0 0 6px 6px;
+}
+.running-flow-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 44%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--citrus) 30%,
+    var(--lemon-bright) 56%,
+    var(--citrus) 82%,
+    transparent 100%
+  );
+  animation: agentFlowSlide 1.65s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Agent icons and actor marks */
@@ -1647,6 +1689,7 @@ textarea {
   justify-content: flex-end;
 }
 .drawer-header {
+  position: relative;
   padding: 14px 22px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
@@ -1656,7 +1699,34 @@ textarea {
   gap: 10px;
   transition:
     background-color 0.18s ease,
+    border-color 0.18s ease,
     box-shadow 0.18s ease;
+}
+.drawer-header.is-running {
+  border-bottom-color: var(--citrus-border);
+}
+.drawer-running-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--citrus-border);
+  background:
+    linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.42) 50%, transparent 75%) 0 0 / 240% 100% no-repeat,
+    var(--citrus-soft);
+  color: var(--citrus-cta);
+  font-size: 11.5px;
+  font-weight: 650;
+  flex-shrink: 0;
+  white-space: nowrap;
+  animation: agentSurfaceSweep 2.4s ease-in-out infinite;
+}
+.drawer-running-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .archived-card-banner {
   display: flex;
@@ -3064,12 +3134,14 @@ textarea {
   gap: 6px;
 }
 .participant-item {
+  position: relative;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   transition:
     border-color 140ms var(--ease-out),
-    background-color 140ms var(--ease-out);
+    background-color 140ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
 }
 .participant-item.is-running {
   border-color: rgba(255, 107, 53, 0.45);
@@ -3252,6 +3324,11 @@ textarea {
   color: var(--ink-muted);
   padding: 4px 2px;
 }
+.run-history-state.is-running {
+  justify-content: flex-start;
+  color: var(--citrus-cta);
+  font-weight: 550;
+}
 .run-history-state.is-error {
   color: var(--danger);
 }
@@ -3414,6 +3491,13 @@ textarea {
   color: var(--ink-muted);
   padding: 10px 12px;
 }
+.run-step-empty.is-running {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--citrus-cta);
+  font-weight: 550;
+}
 .run-step-list {
   margin: 0;
   padding: 6px 8px 8px 10px;
@@ -3481,6 +3565,16 @@ textarea {
 .run-step-item.is-latest .run-step-icon {
   background: var(--citrus-soft);
   color: var(--citrus);
+}
+.run-step-item.is-latest .run-step-icon::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 1.5px solid var(--citrus);
+  opacity: 0;
+  pointer-events: none;
+  animation: agentStepIconPulse 1.6s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
 }
 .run-step-icon.kind-slate {
   background: var(--accent-soft);
@@ -3597,6 +3691,18 @@ textarea {
 }
 .doc-body-empty .muted {
   margin: 0;
+}
+.doc-body-running-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--citrus-border);
+  background: var(--citrus-soft);
+  color: var(--citrus-cta);
+  font-size: 12px;
+  font-weight: 600;
 }
 .clarify-btn {
   padding: 4px 10px;
@@ -4555,6 +4661,7 @@ textarea {
   gap: 10px;
 }
 .agent-card {
+  position: relative;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 12px 14px;
@@ -4573,6 +4680,16 @@ textarea {
 }
 .agent-card.is-online {
   border-color: #a7f3d0;
+}
+.agent-card.is-running {
+  border-color: var(--citrus);
+  background: var(--citrus-soft);
+  box-shadow:
+    0 0 0 2px var(--citrus-soft),
+    0 6px 16px -6px var(--primary-glow);
+}
+.agent-card.is-running .running-flow-track.is-top {
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
 }
 .agent-card.is-auth-error {
   border-color: #fecdd3;
@@ -4654,9 +4771,12 @@ textarea {
   font-weight: 650;
 }
 .status-chip.busy {
-  background: var(--citrus-soft);
+  background:
+    linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.42) 50%, transparent 75%) 0 0 / 240% 100% no-repeat,
+    var(--citrus-soft);
   color: var(--citrus-cta);
   border-color: var(--citrus-border);
+  animation: agentSurfaceSweep 2.4s ease-in-out infinite;
 }
 .agent-err-msg {
   margin: 0;
@@ -5266,15 +5386,90 @@ textarea {
     opacity: 1;
   }
 }
-@keyframes agentPulse {
+@keyframes agentDotCore {
   0%,
   100% {
-    transform: scale(1);
-    opacity: 0.5;
+    transform: scale(0.92);
+    opacity: 0.92;
   }
   50% {
-    transform: scale(1.9);
-    opacity: 0.12;
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+@keyframes agentPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  75%,
+  100% {
+    transform: scale(2.55);
+    opacity: 0;
+  }
+}
+@keyframes agentFlowSlide {
+  0% {
+    transform: translateX(-115%);
+  }
+  100% {
+    transform: translateX(265%);
+  }
+}
+@keyframes agentSurfaceSweep {
+  0% {
+    background-position:
+      180% 0,
+      0 0;
+  }
+  100% {
+    background-position:
+      -80% 0,
+      0 0;
+  }
+}
+@keyframes agentHaloBreath {
+  0%,
+  100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes agentPillSheen {
+  0%,
+  20% {
+    transform: translateX(-130%);
+  }
+  70%,
+  100% {
+    transform: translateX(130%);
+  }
+}
+@keyframes agentPillBreath {
+  0%,
+  100% {
+    box-shadow:
+      var(--neu-out-sm),
+      0 0 0 1px var(--citrus-soft);
+  }
+  50% {
+    box-shadow:
+      var(--neu-out-sm),
+      0 0 0 3px var(--citrus-soft),
+      0 0 14px var(--primary-glow);
+  }
+}
+@keyframes agentStepIconPulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.78;
+  }
+  80%,
+  100% {
+    transform: scale(1.48);
+    opacity: 0;
   }
 }
 @keyframes checkPop {
@@ -7969,5 +8164,14 @@ textarea {
   *::after {
     animation: none !important;
     transition-duration: 0s !important;
+  }
+  .running-flow-track::after {
+    width: 100%;
+    transform: none;
+    opacity: 0.68;
+    background: var(--citrus);
+  }
+  .kanban-card.is-running::after {
+    opacity: 0.7;
   }
 }

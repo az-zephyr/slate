@@ -260,6 +260,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                     : agent.authMode === 'api_key'
                       ? t('agent.authApiKey')
                       : t('agent.authLocalSession');
+                const isRunning = agent.enabled && agent.online && !authBad && agent.activeCards.length > 0;
                 const dotClass = !agent.enabled
                   ? 'muted'
                   : !agent.online
@@ -273,11 +274,12 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                 return (
                   <div
                     key={agent.id}
-                    className={`agent-card balanced ${authBad ? 'is-auth-error' : agent.online ? 'is-online' : 'is-offline'}`}
+                    className={`agent-card balanced ${authBad ? 'is-auth-error' : isRunning ? 'is-running' : agent.online ? 'is-online' : 'is-offline'}`}
                   >
+                    {isRunning && <span className="running-flow-track is-top" aria-hidden="true" />}
                     <div className="agent-card-top nowrap">
                       <div className="agent-card-id">
-                        <span className={`dot ${dotClass}`} />
+                        {isRunning ? <span className="pulse-dot" /> : <span className={`dot ${dotClass}`} />}
                         <ActorMark variant={agent.driver} size="sm" />
                         <strong className="agent-name">{agent.name}</strong>
                         {isDefault && (
