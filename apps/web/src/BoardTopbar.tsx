@@ -131,6 +131,9 @@ export function BoardTopbar({
             data-tooltip={t('topbar.manageAgentsTooltip')}
             onClick={onOpenAgents}
           >
+            {authIssueAgents.length === 0 && runningAgents.length > 0 && (
+              <span className="running-orbit-ring is-pill" aria-hidden="true" />
+            )}
             <span
               className={
                 runningAgents.length

@@ -118,7 +118,7 @@ const KanbanCard = memo(function KanbanCard({
         }
       }}
     >
-      {hasRunning && <span className="running-flow-track is-card-bottom" aria-hidden="true" />}
+      {hasRunning && <span className="running-orbit-ring is-card" aria-hidden="true" />}
       {needsDecision && <Bookmark className="note-bookmark" size={19} aria-hidden="true" />}
       {!needsDecision && card.status === 'done' && (
         <CircleCheckBig className="note-stamp" size={18} aria-hidden="true" />

@@ -430,8 +430,7 @@ export function CardDrawer({
   }
 
   const canShowClarify = Boolean(card && !card.archivedAt && card.status !== 'done');
-  const runningParticipants = card?.participants.filter(p => p.processing) ?? [];
-  const isAnyAgentRunning = runningParticipants.length > 0;
+  const isAnyAgentRunning = Boolean(card?.participants.some(p => p.processing));
   const clarifyDisabled = pending || !effectiveDefaultAgent || isAnyAgentRunning;
   const clarifyTooltip = !effectiveDefaultAgent
     ? t('card.clarifyNoAgentTooltip')
@@ -449,10 +448,7 @@ export function CardDrawer({
         onClick={e => e.stopPropagation()}
         onPaste={handleDrawerPaste}
       >
-        <header
-          className={`drawer-header ${card?.color ? `has-color color-${card.color}` : ''} ${isAnyAgentRunning ? 'is-running' : ''}`}
-        >
-          {isAnyAgentRunning && <span className="running-flow-track is-bottom" aria-hidden="true" />}
+        <header className={`drawer-header ${card?.color ? `has-color color-${card.color}` : ''}`}>
           <div className="drawer-header-meta">
             {card && (
               <>
@@ -496,22 +492,6 @@ export function CardDrawer({
                       dotColor: !a.enabled ? '#a8b0c4' : a.online ? '#06d6a0' : '#eab308',
                     }))}
                   />
-                )}
-                {isAnyAgentRunning && (
-                  <span
-                    className="drawer-running-pill"
-                    role="status"
-                    title={runningParticipants
-                      .map(p => (p.activityText ? `${p.agentName}: ${p.activityText}` : p.agentName))
-                      .join(' · ')}
-                  >
-                    <span className="pulse-dot" />
-                    <span className="drawer-running-pill-text">
-                      {runningParticipants.length > 1
-                        ? `${t('card.runs.status.running')} · ${runningParticipants.length}`
-                        : t('card.runs.status.running')}
-                    </span>
-                  </span>
                 )}
               </>
             )}

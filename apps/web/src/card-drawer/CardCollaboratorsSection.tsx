@@ -357,7 +357,7 @@ export function CardCollaboratorsSection({
 
             return (
               <div key={p.agentId} className={`participant-item ${status.rowClass}`}>
-                {p.processing && <span className="running-flow-track is-top" aria-hidden="true" />}
+                {p.processing && <span className="running-orbit-ring" aria-hidden="true" />}
                 <div className="participant-row">
                   <div className="participant-left">
                     <span className={status.dotClass} />

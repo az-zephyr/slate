@@ -276,7 +276,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                     key={agent.id}
                     className={`agent-card balanced ${authBad ? 'is-auth-error' : isRunning ? 'is-running' : agent.online ? 'is-online' : 'is-offline'}`}
                   >
-                    {isRunning && <span className="running-flow-track is-top" aria-hidden="true" />}
+                    {isRunning && <span className="running-orbit-ring" aria-hidden="true" />}
                     <div className="agent-card-top nowrap">
                       <div className="agent-card-id">
                         {isRunning ? <span className="pulse-dot" /> : <span className={`dot ${dotClass}`} />}

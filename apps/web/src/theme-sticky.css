@@ -383,9 +383,9 @@ body {
 
 .agent-pill.accent {
   background:
-    linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.48) 50%, transparent 75%) 0 0 / 240% 100% no-repeat,
+    linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.42) 50%, transparent 75%) 0 0 / 240% 100% no-repeat,
     var(--citrus-soft);
-  border-color: var(--citrus);
+  border-color: var(--citrus-border);
   color: var(--citrus-cta);
   animation:
     agentSurfaceSweep 2.4s ease-in-out infinite,
@@ -757,6 +757,7 @@ body {
   border-block: 1px solid var(--tape-edge);
   clip-path: polygon(0 0, 100% 0, 97% 23%, 100% 42%, 98% 67%, 100% 100%, 0 100%, 3% 77%, 0 55%, 2% 32%);
   pointer-events: none;
+  z-index: 3;
 }
 
 .note-bookmark,
@@ -765,6 +766,7 @@ body {
   right: 15px;
   top: -5px;
   pointer-events: none;
+  z-index: 3;
 }
 .note-bookmark {
   color: #ba8116;
@@ -792,7 +794,7 @@ body {
 }
 
 .kanban-card.is-running {
-  border-color: var(--citrus);
+  border-color: var(--citrus-border);
   --halo: var(--citrus-soft);
 }
 .kanban-card.is-running::after {
@@ -802,11 +804,12 @@ body {
   border-radius: inherit;
   pointer-events: none;
   box-shadow:
-    0 0 0 2.5px var(--citrus-border),
+    0 0 0 2px var(--citrus-soft),
     0 0 18px 1px var(--primary-glow);
   animation: agentHaloBreath 2.1s ease-in-out infinite;
 }
-.kanban-card.is-running.dragging::after {
+.kanban-card.is-running.dragging::after,
+.kanban-card.is-running.dragging .running-orbit-ring {
   opacity: 0;
   animation: none;
 }
@@ -1274,15 +1277,22 @@ body {
   background: linear-gradient(180deg, var(--note-top) 0%, var(--note-bg) 100%);
   border-bottom: 1px dashed var(--card-tint-border);
 }
-.drawer-header.is-running {
-  border-bottom-style: solid;
-  border-bottom-color: var(--citrus-border);
-}
-:root[data-theme="dark"] .drawer-running-pill,
 :root[data-theme="dark"] .status-chip.busy {
   background:
     linear-gradient(110deg, transparent 25%, rgba(255, 197, 165, 0.18) 50%, transparent 75%) 0 0 / 240% 100% no-repeat,
     var(--citrus-soft);
+}
+:root[data-theme="dark"] .running-orbit-ring {
+  background: conic-gradient(
+    from var(--agent-orbit-angle),
+    rgba(255, 118, 73, 0.2) 0deg,
+    rgba(255, 118, 73, 0.26) 205deg,
+    var(--citrus) 272deg,
+    var(--lemon-bright) 324deg,
+    #fff5db 346deg,
+    var(--citrus) 356deg,
+    rgba(255, 118, 73, 0.2) 360deg
+  );
 }
 
 /* Unify all secondary surfaces that previously used hardcoded #ffffff */
@@ -1458,7 +1468,7 @@ body {
 }
 .drawer-panel .participant-item.is-running {
   background: var(--citrus-soft);
-  border-color: var(--citrus);
+  border-color: var(--citrus-border);
   box-shadow:
     0 0 0 2px var(--citrus-soft),
     0 4px 12px -4px var(--primary-glow);
@@ -1827,7 +1837,7 @@ body {
 }
 .agent-card.is-running {
   background: var(--citrus-soft);
-  border-color: var(--citrus);
+  border-color: var(--citrus-border);
   box-shadow:
     0 0 0 2px var(--citrus-soft),
     0 6px 16px -6px var(--primary-glow);

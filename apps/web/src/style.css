@@ -731,7 +731,14 @@ textarea {
   border: 1px solid var(--border);
 }
 
+@property --agent-orbit-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
 .agent-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -836,45 +843,39 @@ textarea {
   pointer-events: none;
 }
 
-.running-flow-track {
+.running-orbit-ring {
   position: absolute;
-  left: 0;
-  right: 0;
-  height: 2.5px;
-  background: var(--citrus-soft);
-  overflow: hidden;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--agent-orbit-angle),
+    rgba(232, 88, 40, 0.18) 0deg,
+    rgba(232, 88, 40, 0.22) 205deg,
+    var(--citrus) 272deg,
+    var(--lemon-bright) 326deg,
+    #fff4d6 346deg,
+    var(--citrus) 356deg,
+    rgba(232, 88, 40, 0.18) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
   pointer-events: none;
   z-index: 2;
+  animation: agentOrbit 2.4s linear infinite;
 }
-.running-flow-track.is-top {
-  top: 0;
-  left: 1px;
-  right: 1px;
-  border-radius: 10px 10px 0 0;
+.running-orbit-ring.is-card {
+  inset: -1.5px;
+  padding: 2.5px;
 }
-.running-flow-track.is-bottom {
-  bottom: 0;
-}
-.running-flow-track.is-card-bottom {
-  bottom: 0;
-  height: 3px;
-  border-radius: 0 0 6px 6px;
-}
-.running-flow-track::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  width: 44%;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    var(--citrus) 30%,
-    var(--lemon-bright) 56%,
-    var(--citrus) 82%,
-    transparent 100%
-  );
-  animation: agentFlowSlide 1.65s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+.running-orbit-ring.is-pill {
+  padding: 1.75px;
 }
 
 /* Agent icons and actor marks */
@@ -1689,7 +1690,6 @@ textarea {
   justify-content: flex-end;
 }
 .drawer-header {
-  position: relative;
   padding: 14px 22px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
@@ -1699,34 +1699,7 @@ textarea {
   gap: 10px;
   transition:
     background-color 0.18s ease,
-    border-color 0.18s ease,
     box-shadow 0.18s ease;
-}
-.drawer-header.is-running {
-  border-bottom-color: var(--citrus-border);
-}
-.drawer-running-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--citrus-border);
-  background:
-    linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.42) 50%, transparent 75%) 0 0 / 240% 100% no-repeat,
-    var(--citrus-soft);
-  color: var(--citrus-cta);
-  font-size: 11.5px;
-  font-weight: 650;
-  flex-shrink: 0;
-  white-space: nowrap;
-  animation: agentSurfaceSweep 2.4s ease-in-out infinite;
-}
-.drawer-running-pill-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .archived-card-banner {
   display: flex;
@@ -3692,18 +3665,6 @@ textarea {
 .doc-body-empty .muted {
   margin: 0;
 }
-.doc-body-running-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--citrus-border);
-  background: var(--citrus-soft);
-  color: var(--citrus-cta);
-  font-size: 12px;
-  font-weight: 600;
-}
 .clarify-btn {
   padding: 4px 10px;
 }
@@ -4682,14 +4643,11 @@ textarea {
   border-color: #a7f3d0;
 }
 .agent-card.is-running {
-  border-color: var(--citrus);
+  border-color: var(--citrus-border);
   background: var(--citrus-soft);
   box-shadow:
     0 0 0 2px var(--citrus-soft),
     0 6px 16px -6px var(--primary-glow);
-}
-.agent-card.is-running .running-flow-track.is-top {
-  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
 }
 .agent-card.is-auth-error {
   border-color: #fecdd3;
@@ -5408,12 +5366,9 @@ textarea {
     opacity: 0;
   }
 }
-@keyframes agentFlowSlide {
-  0% {
-    transform: translateX(-115%);
-  }
-  100% {
-    transform: translateX(265%);
+@keyframes agentOrbit {
+  to {
+    --agent-orbit-angle: 360deg;
   }
 }
 @keyframes agentSurfaceSweep {
@@ -8165,11 +8120,9 @@ textarea {
     animation: none !important;
     transition-duration: 0s !important;
   }
-  .running-flow-track::after {
-    width: 100%;
-    transform: none;
-    opacity: 0.68;
+  .running-orbit-ring {
     background: var(--citrus);
+    opacity: 0.82;
   }
   .kanban-card.is-running::after {
     opacity: 0.7;
