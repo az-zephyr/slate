@@ -1,8 +1,6 @@
 <div align="center">
 
-![Slate](docs/assets/logo.svg)
-
-# Slate
+# ![Slate](docs/assets/logo.svg) Slate
 
 **Orchestrate Codex, Claude Code, and Antigravity on one local Kanban board**
 
@@ -21,7 +19,7 @@ Write a goal on a card. Agents work in parallel, surface structured decisions wh
 </div>
 
 <details>
-<summary><strong>▶ Watch the 44-second demo (in Chinese)</strong> — follow a real feature card from To Do to Done: progress updates, in-card decisions, multi-round revisions, and ⌘K board triage</summary>
+<summary><strong>Watch the 44-second demo (in Chinese)</strong></summary>
 
 https://github.com/user-attachments/assets/4423ec20-85f3-45d8-ab14-a04bb6cf123b
 

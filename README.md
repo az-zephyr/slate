@@ -1,8 +1,6 @@
 <div align="center">
 
-![Slate](docs/assets/logo.svg)
-
-# Slate
+# ![Slate](docs/assets/logo.svg) Slate
 
 **用任务卡片调度你的 Codex、Claude Code 与 Antigravity**
 
@@ -21,7 +19,7 @@
 </div>
 
 <details>
-<summary><strong>▶ 观看 44 秒完整协作演示</strong>（跟着「为 Agent 执行态增加动效反馈」真实研发卡，从待办启动、卡片拍板、多轮改稿到验收与 ⌘K 看板整理）</summary>
+<summary><strong>观看 44 秒完整协作演示</strong></summary>
 
 https://github.com/user-attachments/assets/4423ec20-85f3-45d8-ab14-a04bb6cf123b
 
