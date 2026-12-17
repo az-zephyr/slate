@@ -499,6 +499,7 @@ export const zhCN = {
   'card.audit.stopRequested': '请求停止 {name}',
   'card.audit.clarifyRequested': '请求 {name} 梳理卡片',
   'card.audit.decisionCreated': '发起了待确认决策',
+  'card.audit.decisionResolved': '拍板了决策',
   'card.audit.hideDiff': '收起差异',
   'card.audit.showDiff': '查看差异',
   'card.audit.snapshotTitle': '只读审计快照 · v{version}',

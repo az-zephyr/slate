@@ -20,7 +20,8 @@ describe('SQLite migrations', () => {
           applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
         ) STRICT`);
         for (const name of migrationNames.filter(
-          n => n !== '011_card_clarify_event' && n !== '012_decision_created_event',
+          n =>
+            n !== '011_card_clarify_event' && n !== '012_decision_created_event' && n !== '013_decision_resolved_event',
         )) {
           const sql = await readFile(new URL(`../src/db/${name}.sql`, import.meta.url), 'utf8');
           client.exec(sql);
@@ -67,6 +68,11 @@ describe('SQLite migrations', () => {
       await pool.query(
         `INSERT INTO card_events(server_seq, id, project_id, card_id, type, actor_kind, actor_id, actor_name, data)
          VALUES(3, $1, $2, $3, 'decision_created', 'agent', 'agent-1', 'Codex', '{"question":"Q"}')`,
+        [randomUUID(), projectId, cardId],
+      );
+      await pool.query(
+        `INSERT INTO card_events(server_seq, id, project_id, card_id, type, actor_kind, actor_id, actor_name, data)
+         VALUES(4, $1, $2, $3, 'decision_resolved', 'human', 'human', '我', '{"question":"Q","selectedOptionLabel":"A"}')`,
         [randomUUID(), projectId, cardId],
       );
     } finally {

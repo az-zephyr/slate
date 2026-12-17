@@ -81,6 +81,19 @@ function formatTriggerEventText(card: CardDetail, ev: CardEvent, indent = ''): s
     return note ? `${base}\n\n用户补充说明：${note}` : base;
   }
 
+  if (ev.type === 'decision_resolved') {
+    const question = typeof ev.data.question === 'string' ? ev.data.question.trim() : '';
+    const selectedLabel = typeof ev.data.selectedOptionLabel === 'string' ? ev.data.selectedOptionLabel.trim() : '';
+    const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
+    const lines = [
+      question ? `用户已拍板决策「${question}」：` : '用户已拍板待确认决策：',
+      ...(selectedLabel ? [`- 选择方案：${selectedLabel}`] : []),
+      ...(note ? [`- 补充说明：${note}`] : []),
+    ];
+    if (lines.length === 1) lines.push('- 已确认，请继续推进。');
+    return lines.join('\n');
+  }
+
   if (ev.type === 'status_changed') {
     const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
     const toStatus = typeof ev.data.toStatus === 'string' ? ev.data.toStatus : card.status;
@@ -176,6 +189,19 @@ function formatTimelineEvent(ev: CardEvent, cardAttachmentsById: Map<string, Car
     const question =
       typeof ev.data.question === 'string' && ev.data.question.trim() ? `：${ev.data.question.trim()}` : '';
     return `- ${actor} 发起了待确认决策${question}`;
+  }
+
+  if (ev.type === 'decision_resolved') {
+    const question =
+      typeof ev.data.question === 'string' && ev.data.question.trim() ? `「${ev.data.question.trim()}」` : '';
+    const selectedLabel =
+      typeof ev.data.selectedOptionLabel === 'string' && ev.data.selectedOptionLabel.trim()
+        ? ev.data.selectedOptionLabel.trim()
+        : '';
+    const note = typeof ev.data.note === 'string' && ev.data.note.trim() ? ev.data.note.trim() : '';
+    const parts = [selectedLabel, note].filter(Boolean);
+    const detail = parts.length > 0 ? `：${parts.join(' — ')}` : '';
+    return `- ${actor} 拍板了决策${question}${detail}`;
   }
 
   return `- ${actor}（${ev.type}）`;

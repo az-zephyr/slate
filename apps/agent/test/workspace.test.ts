@@ -164,6 +164,44 @@ describe('Workspace & On-Demand Worktree', () => {
     expect(prompt).toContain('用户补充说明：重点看多实例隔离');
   });
 
+  it('formats decision_resolved events as structured trigger prompt and timeline history', () => {
+    const resolvedEv: CardEvent = {
+      ...ev,
+      type: 'decision_resolved',
+      data: {
+        decisionId: 'd1',
+        question: '鉴权方案选择哪种实现？',
+        selectedOptionId: 'token',
+        selectedOptionLabel: '静态 Token',
+        note: '先用 Token，方便联调',
+        targetActorIds: [agentId],
+      },
+    };
+    const triggerPrompt = buildPrompt({
+      agentName: 'Codex',
+      driver: 'codex',
+      card: mkCard(),
+      event: resolvedEv,
+      workspace: mkWs('/tmp/repo', '/tmp/actor'),
+      project: proj('auto', '/tmp/repo'),
+      agentId,
+    });
+    expect(triggerPrompt).toContain('用户已拍板决策「鉴权方案选择哪种实现？」：');
+    expect(triggerPrompt).toContain('- 选择方案：静态 Token');
+    expect(triggerPrompt).toContain('- 补充说明：先用 Token，方便联调');
+
+    const followUpPrompt = buildPrompt({
+      agentName: 'Codex',
+      driver: 'codex',
+      card: { ...mkCard(), events: [resolvedEv] },
+      event: { ...ev, id: '55555555-5555-4555-8555-555555555599', serverSeq: '2' },
+      workspace: mkWs('/tmp/repo', '/tmp/actor'),
+      project: proj('auto', '/tmp/repo'),
+      agentId,
+    });
+    expect(followUpPrompt).toContain('- 用户 拍板了决策「鉴权方案选择哪种实现？」：静态 Token — 先用 Token，方便联调');
+  });
+
   it('preserves existing worktree on initial processing and omits workDir in activity heartbeats', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-hb-'));
     const [actorDir, wtDir] = [path.join(tmp, 'actor'), path.join(tmp, 'wt')] as const;

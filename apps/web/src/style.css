@@ -2504,6 +2504,9 @@ textarea {
 .audit-node.decision_created {
   color: var(--warning);
 }
+.audit-node.decision_resolved {
+  color: var(--success);
+}
 .audit-main {
   flex: 1;
   min-width: 0;

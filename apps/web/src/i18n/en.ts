@@ -504,6 +504,7 @@ export const en: Record<MessageKey, string> = {
   'card.audit.stopRequested': 'requested stop for {name}',
   'card.audit.clarifyRequested': 'requested {name} to clarify this card',
   'card.audit.decisionCreated': 'requested a decision',
+  'card.audit.decisionResolved': 'resolved a decision',
   'card.audit.hideDiff': 'Hide diff',
   'card.audit.showDiff': 'View diff',
   'card.audit.snapshotTitle': 'Read-only snapshot · v{version}',

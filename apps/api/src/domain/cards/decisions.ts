@@ -119,10 +119,9 @@ export async function resolveCardDecision(
       [decisionId, input.optionId ?? null, selectedOptionLabel, note],
     );
 
-    const commentParts: string[] = [];
-    if (selectedOptionLabel) commentParts.push(`【已拍板：${selectedOptionLabel}】`);
-    else commentParts.push('【已回复确认】');
-    if (note) commentParts.push(note);
+    await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
+      cardId,
+    ]);
 
     let canWakeAgent = false;
     if (input.wakeAgent) {
@@ -143,14 +142,15 @@ export async function resolveCardDecision(
       current.project_id,
       cardId,
       actor,
-      'comment',
+      'decision_resolved',
       {
-        text: commentParts.join(' '),
         decisionId,
+        question: row.question,
+        agentId: row.agent_id,
+        agentName: row.agent_name,
         selectedOptionId: input.optionId ?? null,
         selectedOptionLabel,
-        mentions: targetActorIds,
-        mentionNames: targetActorIds.length ? [row.agent_name] : [],
+        ...(note ? { note } : {}),
         targetActorIds,
         routingReason: targetActorIds.length ? 'reply' : 'none',
       },
