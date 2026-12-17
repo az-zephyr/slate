@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getCommentThreads, getDefaultExpandedCommentIds } from '../src/card-drawer/comment-display-utils.ts';
+import { getCommentThreads } from '../src/card-drawer/comment-display-utils.ts';
 
 function makeComment(overrides = {}) {
   return {
@@ -18,21 +18,11 @@ function makeComment(overrides = {}) {
   };
 }
 
-test('getDefaultExpandedCommentIds expands latest comment and preceding agent reply when latest is human', () => {
-  const c1 = makeComment({ id: 'c-1', actorKind: 'human' });
-  const c2 = makeComment({ id: 'c-2', actorKind: 'agent', actorId: 'a-1', actorName: 'Antigravity' });
-  const c3 = makeComment({ id: 'c-3', actorKind: 'human' });
-
-  assert.deepEqual([...getDefaultExpandedCommentIds([c1, c2])], ['c-2']);
-  assert.deepEqual([...getDefaultExpandedCommentIds([c1, c2, c3])].sort(), ['c-2', 'c-3']);
-  assert.deepEqual([...getDefaultExpandedCommentIds([])], []);
-});
-
 function reply(id, replyTo) {
   return makeComment({ id, data: { replyTo } });
 }
 
-test('threads order newest-first by latest activity while keeping replies chronological', () => {
+test('threads order newest-first by latest activity', () => {
   const comments = [makeComment({ id: 'old' }), makeComment({ id: 'mid' }), makeComment({ id: 'new' })];
   const { visibleThreads } = getCommentThreads(comments, false, new Set(), null);
   assert.deepEqual(
@@ -41,7 +31,7 @@ test('threads order newest-first by latest activity while keeping replies chrono
   );
 });
 
-test('threads flatten nested replies in time order and preserve the exact reply target across other discussions', () => {
+test('threads flatten nested replies newest-first and preserve the exact reply target across other discussions', () => {
   const comments = [
     makeComment({ id: 'a' }),
     reply('b', '  a '),
@@ -57,25 +47,28 @@ test('threads flatten nested replies in time order and preserve the exact reply 
   assert.deepEqual(
     visibleThreads[0].replies.map(({ event, target }) => [event.id, target?.id ?? null]),
     [
-      ['b', null],
-      ['d', 'b'],
       ['e', 'd'],
+      ['d', 'b'],
+      ['b', null],
     ],
   );
 });
 
-test('collapsed threads preview only the last two replies and keep a live reply editor visible', () => {
+test('collapsed threads preview the latest two replies newest-first and keep a live reply editor visible', () => {
   const comments = [makeComment({ id: 'root' }), reply('a', 'root'), reply('b', 'root'), reply('c', 'a')];
   const [thread] = getCommentThreads(comments, false, new Set(), null).visibleThreads;
   assert.equal(thread.replyCount, 3);
   assert.deepEqual(
     thread.replies.map(row => row.event.id),
-    ['b', 'c'],
+    ['c', 'b'],
   );
-  assert.equal(thread.replies[1].target.id, 'a');
+  assert.equal(thread.replies[0].target.id, 'a');
   const [active] = getCommentThreads(comments, false, new Set(), 'a').visibleThreads;
   assert.equal(active.expanded, true);
-  assert.equal(active.replies[0].event.id, 'a');
+  assert.deepEqual(
+    active.replies.map(row => row.event.id),
+    ['c', 'b', 'a'],
+  );
 });
 
 test('recent replies bring their complete thread to the top of the latest page without losing earlier roots', () => {
