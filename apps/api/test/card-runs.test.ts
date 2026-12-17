@@ -318,4 +318,90 @@ describe('Card Agent Runs & Execution Step Stream API', () => {
     expect(otherProjectFrames.some(f => f.startsWith('event: card_run_step'))).toBe(false);
     expect(agentFrames.some(f => f.startsWith('event: card_run_step'))).toBe(false);
   });
+
+  it('finalizes running runs without runId (even on eventId mismatch) and auto-reconciles expired-lease runs', async () => {
+    const regA = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const regB = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude', driver: 'claude-code' } })
+    ).json();
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/projects',
+        payload: { name: '恢复与超时收敛测试', rootPath: sandboxDir },
+      })
+    ).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '卡滞运行态收敛测试', status: 'doing' },
+      })
+    ).json();
+
+    // 1. Clear without runId (simulating AgentLoop recover branch) closes the active run even if eventId differs
+    const runRecover = randomUUID();
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${regA.token}` },
+      payload: { runId: runRecover, eventId: randomUUID(), activityText: '执行中' },
+    });
+    const recoverClear = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing/clear`,
+      headers: { authorization: `Bearer ${regA.token}` },
+      payload: { eventId: randomUUID(), outcome: 'stopped', summary: '上次执行意外中断，未自动重跑' },
+    });
+    expect(recoverClear.statusCode).toBe(200);
+
+    // 2. Expired lease on Agent B is automatically closed by GET /v1/cards/:id/runs
+    const runExpired = randomUUID();
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${regB.token}` },
+      payload: { runId: runExpired, activityText: '即将超时的执行' },
+    });
+    const staleUpdatedAt = '2026-01-01T00:05:00.000000Z';
+    await db.pool.query(
+      `UPDATE card_agent_runs SET started_at = '2026-01-01T00:00:00.000000Z', updated_at = $2 WHERE id = $1`,
+      [runExpired, staleUpdatedAt],
+    );
+    await db.pool.query(
+      `UPDATE card_participants SET processing_until = '2026-01-01T00:07:00.000000Z' WHERE card_id = $1 AND agent_id = $2`,
+      [card.id, regB.agent.id],
+    );
+
+    const listRes = await app.inject({ method: 'GET', url: `/v1/cards/${card.id}/runs?limit=10` });
+    expect(listRes.statusCode).toBe(200);
+    const runs = (listRes.json() as { runs: CardAgentRun[] }).runs;
+    const byId = new Map(runs.map(r => [r.id, r]));
+
+    expect(byId.get(runRecover)?.status).toBe('stopped');
+    expect(byId.get(runRecover)?.summary).toBe('上次执行意外中断，未自动重跑');
+    expect(byId.get(runRecover)?.finishedAt).toBeTruthy();
+
+    expect(byId.get(runExpired)?.status).toBe('stopped');
+    expect(byId.get(runExpired)?.summary).toBe('上次执行心跳超时，已自动结束');
+    expect(byId.get(runExpired)?.finishedAt).toBe('2026-01-01T00:05:00.000Z');
+
+    const cardDetail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json() as {
+      participants: Array<{
+        agentId: string;
+        processing: boolean;
+        lastOutcome: string | null;
+        lastOutcomeSummary: string | null;
+      }>;
+    };
+    const pA = cardDetail.participants.find(p => p.agentId === regA.agent.id);
+    const pB = cardDetail.participants.find(p => p.agentId === regB.agent.id);
+    expect(pA?.processing).toBe(false);
+    expect(pA?.lastOutcome).toBe('stopped');
+    expect(pB?.processing).toBe(false);
+    expect(pB?.lastOutcome).toBe('stopped');
+    expect(pB?.lastOutcomeSummary).toBe('上次执行心跳超时，已自动结束');
+  });
 });

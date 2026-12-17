@@ -48,7 +48,7 @@ export {
 export { createCardDecision, dismissCardDecision, resolveCardDecision } from './cards/decisions.js';
 export { addCardOutput, deleteCardOutput, getOutputLocalPath, previewOutputFile } from './cards/outputs.js';
 export { getCardDetail, listCards } from './cards/queries.js';
-export { appendCardRunSteps, listCardRuns } from './cards/runs.js';
+export { appendCardRunSteps, listCardRuns, reconcileStaleRuns } from './cards/runs.js';
 
 export async function createCard(
   pool: Pool,
