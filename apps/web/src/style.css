@@ -6594,28 +6594,6 @@ textarea {
   overflow: hidden;
   word-break: break-word;
 }
-.ai-draft-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: transparent;
-  border: 1px dashed var(--border);
-  opacity: 0.72;
-}
-.ai-draft-skeleton-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.ai-draft-skeleton-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-top: 4px;
-}
 .ai-running-actions {
   justify-content: space-between;
 }

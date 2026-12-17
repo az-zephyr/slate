@@ -368,24 +368,11 @@ export function CreateCardModal({
               )}
             </div>
 
-            {streamState?.text ? (
+            {streamState?.text && (
               <p className="ai-stream-preview">
                 {streamState.text}
                 {streamState.stage === 'streaming' && <span className="stream-cursor" aria-hidden="true" />}
               </p>
-            ) : (
-              <div className="ai-draft-skeleton" aria-hidden="true">
-                <div className="ai-draft-skeleton-head">
-                  <span className="skeleton-line w-60" />
-                  <span className="skeleton-pill" />
-                </div>
-                <span className="skeleton-line w-100" />
-                <span className="skeleton-line w-75" />
-                <div className="ai-draft-skeleton-foot">
-                  <span className="skeleton-pill" />
-                  <span className="skeleton-pill" />
-                </div>
-              </div>
             )}
 
             <div className="modal-actions ai-running-actions">
