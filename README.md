@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/e86b5d06-8899-4574-9ac7-c9ec09eeff40
 
 ## 快速开始
 
-Slate 需要 **Node.js 22.x（至少 22.18.0）**。要让 Agent 执行任务，请先在本机安装并登录上述任意一个 CLI。用 npm 安装并启动 Slate：
+Slate 需要 **Node.js 24.4+**（推荐 **Node.js 26 LTS**）。要让 Agent 执行任务，请先在本机安装并登录上述任意一个 CLI。用 npm 安装并启动 Slate：
 
 ```sh
 npm i -g @az-zephyr/slate
@@ -78,7 +78,7 @@ slate agents --drivers codex # 为已运行的看板单独启动或重连 Codex
 
 ## 本地开发
 
-在仓库根目录使用 Node.js `>=22.18 <23` 和 pnpm 9.x。
+在仓库根目录使用 Node.js `>=24.4`（推荐 26 LTS）和 pnpm 9.x。
 
 ```sh
 pnpm install --frozen-lockfile

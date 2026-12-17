@@ -12,7 +12,7 @@ The 44-second demo (in Chinese) uses screenshots from a real local run. Follow a
 
 ## Quick start
 
-Slate requires **Node.js** `>=22.18 <23`. To run tasks, install and sign in to at least one of the three CLIs above. Install and launch Slate with npm:
+Slate requires **Node.js** `>=24.4` (**Node.js 26 LTS** recommended). To run tasks, install and sign in to at least one of the three CLIs above. Install and launch Slate with npm:
 
 ```sh
 npm i -g @az-zephyr/slate
@@ -78,7 +78,7 @@ slate agents --drivers codex # Start or reconnect Codex to a running board
 
 ## Development
 
-Run these commands from the repository root with Node.js `>=22.18 <23` and pnpm 9.x.
+Run these commands from the repository root with Node.js `>=24.4` (26 LTS recommended) and pnpm 9.x.
 
 ```sh
 pnpm install --frozen-lockfile

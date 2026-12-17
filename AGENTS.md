@@ -5,7 +5,7 @@ Slate 是本机单人、开箱即用的人机协同看板（pnpm Monorepo：Reac
 
 ## 环境与常用命令
 
-- 包管理器与运行时：`pnpm@9.x`、`Node >=22.18 <23`（禁止使用 `npm` / `yarn`）。
+- 包管理器与运行时：`pnpm@9.x`、`Node >=24.4`（开发与 CI 基线为 Node 26 LTS；禁止使用 `npm` / `yarn`）。
 - 启动本地全套服务：`pnpm start:local`（仅 API + Web：`pnpm dev`）
 - 全量质量门禁（提交前必跑）：
   ```sh

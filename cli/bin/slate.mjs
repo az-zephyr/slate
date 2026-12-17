@@ -33,8 +33,8 @@ if (firstArg === '-h' || firstArg === '--help' || firstArg === 'help') {
 }
 
 const [major, minor] = process.versions.node.split('.').map(Number);
-if (major !== 22 || minor < 18) {
-  console.error(`Slate 需要 Node.js >=22.18 <23（当前版本：v${process.versions.node}）。`);
+if (major < 24 || (major === 24 && minor < 4)) {
+  console.error(`Slate 需要 Node.js >=24.4（推荐使用 Node.js 26 LTS；当前版本：v${process.versions.node}）。`);
   process.exit(1);
 }
 

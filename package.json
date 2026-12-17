@@ -11,7 +11,7 @@
   "type": "module",
   "packageManager": "pnpm@9.15.0",
   "engines": {
-    "node": ">=22.18 <23",
+    "node": ">=24.4",
     "pnpm": ">=9 <10"
   },
   "scripts": {
