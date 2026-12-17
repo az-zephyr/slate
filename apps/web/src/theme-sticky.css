@@ -1696,16 +1696,11 @@ body {
 }
 
 .ai-running-hero {
-  background: linear-gradient(135deg, var(--surface-raised) 0%, var(--surface) 100%);
-  border: 1px solid var(--edge-highlight);
-  box-shadow: var(--neu-out-sm);
-}
-
-.ai-running-prompt {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: none;
-  color: var(--ink-secondary);
+  background: var(--note-bg);
+  border-color: var(--citrus-border);
+  box-shadow:
+    0 0 0 2px var(--citrus-soft),
+    0 6px 16px -6px var(--primary-glow);
 }
 
 .doc-section,
@@ -1717,7 +1712,6 @@ body {
 .event-bubble.agent,
 .composer-box,
 .empty-state,
-.ai-draft-skeleton,
 .ai-stream-preview {
   background: var(--surface);
   border-color: var(--border);
@@ -1759,8 +1753,7 @@ body {
 .picker-chip,
 .resp-pill,
 .timeline-fold-btn,
-.audit-diff-toggle,
-.ai-running-avatar {
+.audit-diff-toggle {
   background: var(--surface-raised);
   border-color: var(--border-strong);
   color: var(--ink);

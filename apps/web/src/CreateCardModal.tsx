@@ -339,25 +339,26 @@ export function CreateCardModal({
         {mode === 'ai' && isRunning && (
           <div className="ai-stage ai-running-stage">
             <div className="ai-running-hero" role="status" aria-live="polite">
-              <div className="ai-running-progress-bar" aria-hidden="true" />
+              <span className="running-orbit-ring" aria-hidden="true" />
               <div className="ai-running-header">
                 <div className="ai-running-avatar" aria-hidden="true">
                   <DriverGlyph variant={draftRun.driver} size={18} />
-                  <span className="pulse-dot ai-running-avatar-dot" />
                 </div>
-                <div className="ai-running-meta">
-                  <strong className="ai-running-title">
-                    {streamState?.stage === 'structuring'
-                      ? t('createCard.structuringTitle', { agentName: draftRun.agentName })
-                      : t('createCard.draftingTitle', { agentName: draftRun.agentName })}
-                  </strong>
-                  <span className="ai-running-activity">
-                    <Loader2 size={12} className="spin" aria-hidden="true" />
-                    <span>
-                      {streamState?.activityText || draftRun.activityText || t('createCard.draftingHintFallback')}
-                    </span>
-                  </span>
-                </div>
+                <strong className="ai-running-title">
+                  {streamState?.stage === 'structuring'
+                    ? t('createCard.structuringTitle', { agentName: draftRun.agentName })
+                    : t('createCard.draftingTitle', { agentName: draftRun.agentName })}
+                </strong>
+              </div>
+
+              <div className="ai-running-activity">
+                <Loader2 size={13} className="spin" aria-hidden="true" />
+                <span
+                  className="ai-running-activity-text"
+                  title={streamState?.activityText || draftRun.activityText || t('createCard.draftingHintFallback')}
+                >
+                  {streamState?.activityText || draftRun.activityText || t('createCard.draftingHintFallback')}
+                </span>
               </div>
 
               {draftRun.prompt.trim() && (
