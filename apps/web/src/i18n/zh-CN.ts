@@ -457,6 +457,7 @@ export const zhCN = {
   'card.decisions.notePlaceholderReply': '输入你的决定或回复…',
   'card.decisions.confirmWake': '确认并唤醒 @{name}',
   'card.decisions.confirmPaused': '确认决策（@{name} 已暂停）',
+  'card.decisions.resolvedTitle': '已拍板决策',
   'card.decisions.resolvedToggle': '已拍板决策 ({count})',
 
   'card.attachments.revealFailed': '无法在访达中显示该文件',

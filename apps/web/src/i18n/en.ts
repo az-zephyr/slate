@@ -462,6 +462,7 @@ export const en: Record<MessageKey, string> = {
   'card.decisions.notePlaceholderReply': 'Enter your decision or reply…',
   'card.decisions.confirmWake': 'Confirm & Wake @{name}',
   'card.decisions.confirmPaused': 'Confirm (@{name} paused)',
+  'card.decisions.resolvedTitle': 'Resolved decisions',
   'card.decisions.resolvedToggle': 'Resolved decisions ({count})',
 
   'card.attachments.revealFailed': 'Unable to reveal file in Finder',

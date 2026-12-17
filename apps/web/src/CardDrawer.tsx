@@ -31,7 +31,7 @@ import { type CardBodyHandle, CardBodySection } from './card-drawer/CardBodySect
 import { CardChecklistSection } from './card-drawer/CardChecklistSection';
 import { CardCollaboratorsSection } from './card-drawer/CardCollaboratorsSection';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
-import { CardDecisionsSection } from './card-drawer/CardDecisionsSection';
+import { CardDecisionsSection, CardResolvedDecisionsSection } from './card-drawer/CardDecisionsSection';
 import { type CardOutputsHandle, CardOutputsSection } from './card-drawer/CardOutputsSection';
 import { type CardSubcardsHandle, CardSubcardsSection } from './card-drawer/CardSubcardsSection';
 import { CardTagsSection } from './card-drawer/CardTagsSection';
@@ -815,6 +815,9 @@ export function CardDrawer({
                   }}
                   onError={setError}
                 />
+
+                {/* Resolved Decisions Archive (right above comments) */}
+                <CardResolvedDecisionsSection key={`resolved-decisions-${card.id}`} decisions={card.decisions} />
               </div>
 
               {/* LOWER: Pure Issue Comments Section */}
