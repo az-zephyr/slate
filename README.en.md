@@ -6,9 +6,9 @@ Write a goal on a card. The agent updates it as it works, so you can see **what�
 
 Slate runs on your machine and brings your signed-in **Codex, Claude Code, and Antigravity** CLIs together on one board.
 
-https://github.com/user-attachments/assets/e86b5d06-8899-4574-9ac7-c9ec09eeff40
+https://github.com/user-attachments/assets/4423ec20-85f3-45d8-ab14-a04bb6cf123b
 
-The 44-second demo (in Chinese) uses screenshots from a real local run. Follow a release summary from **To Do** to **In Review** as Codex drafts it, then see two more cards showing how to hand off work, answer a question, and request a revision.
+The 44-second demo (in Chinese) uses screenshots from a real local run. Follow a real feature card (“Add execution motion feedback for agents”) from **To Do** to **Done**—covering automatic progress updates, in-card decision making, comment revisions with versioned outputs, and board triage with the `⌘K` Workspace Assistant.
 
 ## Quick start
 

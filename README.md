@@ -6,9 +6,9 @@
 
 Slate 在本机运行，把你已登录的 **Codex、Claude Code、Antigravity** 接到同一块看板上。
 
-https://github.com/user-attachments/assets/e86b5d06-8899-4574-9ac7-c9ec09eeff40
+https://github.com/user-attachments/assets/4423ec20-85f3-45d8-ab14-a04bb6cf123b
 
-短片用一次本机运行的截图剪辑而成。先看 Codex 如何把「写一段发布摘要」从待办推进到待验收，再看另外两张卡上的任务交接、方案选择和成果修改。
+短片用一次本机实跑的界面截图剪辑而成。跟着「为 Agent 执行态增加动效反馈」这张真实研发卡，从待办启动、卡片拍板选方案、评论提修改并保留多版成果，一直看到验收完成和 `⌘K` 空间助手整理看板。
 
 ## 快速开始
 
