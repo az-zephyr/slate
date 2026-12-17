@@ -17,6 +17,88 @@ import type { PreparedWorkspace } from './workspace.js';
 
 const MAX_INITIAL_HISTORY_EVENTS = 30;
 const MAX_INLINE_CHILDREN = 20;
+export const MAX_TIMELINE_COMMENT_CHARS = 600;
+export const MAX_REPLY_QUOTE_CHARS = 240;
+
+function previousEventCursor(serverSeq: string): string {
+  const seq = BigInt(serverSeq);
+  return (seq > 0n ? seq - 1n : 0n).toString();
+}
+
+function isSelfAuthoredEvent(ev: CardEvent, identity: { agentId?: string; agentName: string }): boolean {
+  if (ev.actorKind !== 'agent') return false;
+  // Keep system-injected failure/stop notices posted by AgentLoop on behalf of this agent.
+  if (typeof ev.data.relatesTo === 'string' && ev.data.relatesTo.trim()) return false;
+  return identity.agentId ? ev.actorId === identity.agentId : ev.actorName === identity.agentName;
+}
+
+function getReplyToId(ev: CardEvent): string | null {
+  return typeof ev.data.replyTo === 'string' && ev.data.replyTo.trim() ? ev.data.replyTo.trim() : null;
+}
+
+function findReplyThreadRoot(target: CardEvent, eventsById: Map<string, CardEvent>): CardEvent | null {
+  const visited = new Set<string>([target.id]);
+  let current = target;
+  while (true) {
+    const parentId = getReplyToId(current);
+    if (!parentId || visited.has(parentId)) break;
+    const parent = eventsById.get(parentId);
+    if (!parent) break;
+    visited.add(parent.id);
+    current = parent;
+  }
+  return current.id === target.id ? null : current;
+}
+
+function formatReplyExcerpt(ev: CardEvent): string {
+  const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : '';
+  const atts = ev.attachments ?? [];
+  if (text) {
+    const compact = text.replace(/\s+/g, ' ');
+    const body =
+      compact.length > MAX_REPLY_QUOTE_CHARS
+        ? `${compact.slice(0, MAX_REPLY_QUOTE_CHARS).trimEnd()}…（原文共 ${text.length} 字，完整内容可运行 \`slate events ${previousEventCursor(ev.serverSeq)} 1\` 查看）`
+        : compact;
+    return atts.length > 0 ? `${body}（含 ${atts.length} 个附件）` : body;
+  }
+  if (atts.length > 0) {
+    const names = atts
+      .slice(0, 3)
+      .map(a => a.filename)
+      .join('、');
+    const suffix = atts.length > 3 ? ` 等 ${atts.length} 个附件` : '';
+    return `发送了附件：${names}${suffix}`;
+  }
+  return '发表了评论';
+}
+
+function formatReplyQuoteLines(ev: CardEvent, eventsById: Map<string, CardEvent>, indent = ''): string[] {
+  const replyToId = getReplyToId(ev);
+  if (!replyToId) return [];
+
+  const target = eventsById.get(replyToId);
+  if (!target) {
+    return [`${indent}> 回复较早评论（id=${replyToId}，已超出最近动态窗口；需要原文可运行 \`slate events\` 查询）`];
+  }
+
+  const targetActor = formatActorLabel(target.actorKind, target.actorName);
+  const lines = [`${indent}> 回复 #${target.serverSeq}（${targetActor}）：${formatReplyExcerpt(target)}`];
+
+  const root = findReplyThreadRoot(target, eventsById);
+  if (root) {
+    const rootActor = formatActorLabel(root.actorKind, root.actorName);
+    lines.push(`${indent}> 所属主题 #${root.serverSeq}（${rootActor}）：${formatReplyExcerpt(root)}`);
+  }
+  return lines;
+}
+
+function formatTimelineCommentText(ev: CardEvent, text: string): string {
+  if (text.length <= MAX_TIMELINE_COMMENT_CHARS) {
+    return text.replace(/\n+/g, '\n  ');
+  }
+  const clipped = text.slice(0, MAX_TIMELINE_COMMENT_CHARS).trimEnd().replace(/\n+/g, '\n  ');
+  return `${clipped}…（已截断，原文共 ${text.length} 字；完整内容可运行 \`slate events ${previousEventCursor(ev.serverSeq)} 1\` 查看）`;
+}
 
 function formatActorLabel(actorKind: 'human' | 'agent', actorName: string): string {
   if (actorKind === 'human') {
@@ -64,14 +146,20 @@ export function findExistingParticipantWorktree(
   return { workDir: self.workDir, branch: self.branch };
 }
 
-function formatTriggerEventText(card: CardDetail, ev: CardEvent, indent = ''): string {
+function formatTriggerEventText(
+  card: CardDetail,
+  ev: CardEvent,
+  eventsById: Map<string, CardEvent>,
+  indent = '',
+): string {
   const atts = resolveEventAttachments(card, ev);
   const attLines = atts.map(a => formatAttachmentBullet(a, indent));
 
   if (ev.type === 'comment') {
     const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : '';
     const head = text || (attLines.length > 0 ? '发送了以下附件：' : '发表了评论');
-    return [head, ...attLines].join('\n');
+    const quoteLines = formatReplyQuoteLines(ev, eventsById, indent);
+    return [head, ...quoteLines, ...attLines].join('\n');
   }
 
   if (ev.type === 'card_clarify_requested') {
@@ -111,12 +199,16 @@ function formatTriggerEventText(card: CardDetail, ev: CardEvent, indent = ''): s
   return `${formatActorLabel(ev.actorKind, ev.actorName)} 触发了事件（${ev.type}）。`;
 }
 
-function formatTriggerSection(card: CardDetail, triggerEvents: CardEvent[]): string {
+function formatTriggerSection(
+  card: CardDetail,
+  triggerEvents: CardEvent[],
+  eventsById: Map<string, CardEvent>,
+): string {
   if (triggerEvents.length === 1) {
-    return formatTriggerEventText(card, triggerEvents[0]!);
+    return formatTriggerEventText(card, triggerEvents[0]!, eventsById);
   }
   const items = triggerEvents.map((ev, idx) => {
-    const body = formatTriggerEventText(card, ev, '   ');
+    const body = formatTriggerEventText(card, ev, eventsById, '   ');
     const [firstLine, ...rest] = body.split('\n');
     const idTag = ev.type === 'comment' ? ` [#${ev.serverSeq}]` : '';
     return [`${idx + 1}. ${firstLine}${idTag}`, ...rest.map(l => (l.startsWith('   ') ? l : `   ${l}`))].join('\n');
@@ -124,17 +216,24 @@ function formatTriggerSection(card: CardDetail, triggerEvents: CardEvent[]): str
   return [`连续发来 ${triggerEvents.length} 条消息，请一并处理：`, '', ...items].join('\n');
 }
 
-function formatTimelineEvent(ev: CardEvent, cardAttachmentsById: Map<string, CardAttachment>): string {
+function formatTimelineEvent(
+  ev: CardEvent,
+  cardAttachmentsById: Map<string, CardAttachment>,
+  eventsById: Map<string, CardEvent>,
+): string {
   const actor = formatActorLabel(ev.actorKind, ev.actorName);
 
   if (ev.type === 'comment') {
     const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : '';
     const attLines = (ev.attachments ?? []).map(a => formatAttachmentBullet(a, '  '));
+    const replyToId = getReplyToId(ev);
+    const replyTarget = replyToId ? eventsById.get(replyToId) : undefined;
+    const replyTag = replyToId ? (replyTarget ? `（回复 #${replyTarget.serverSeq}）` : '（回复较早评论）') : '';
     if (text) {
-      const firstLine = `- ${actor}：${text.replace(/\n+/g, '\n  ')} [#${ev.serverSeq}]`;
+      const firstLine = `- ${actor}${replyTag}：${formatTimelineCommentText(ev, text)} [#${ev.serverSeq}]`;
       return [firstLine, ...attLines].join('\n');
     }
-    return [`- ${actor} 发送了附件 [#${ev.serverSeq}]：`, ...attLines].join('\n');
+    return [`- ${actor}${replyTag} 发送了附件 [#${ev.serverSeq}]：`, ...attLines].join('\n');
   }
 
   if (ev.type === 'card_updated') {
@@ -254,7 +353,10 @@ export function buildPrompt(options: {
   const triggerEventIds = new Set(triggerEvents.map(e => e.id));
   const existingWorktree = findExistingParticipantWorktree(card.participants, workspace, { agentId, agentName });
   const cardAttachmentsById = new Map((card.attachments ?? []).map(a => [a.id, a]));
-  const triggerBlock = formatTriggerSection(card, triggerEvents);
+  const eventsById = new Map<string, CardEvent>();
+  for (const ev of triggerEvents) eventsById.set(ev.id, ev);
+  for (const ev of card.events) eventsById.set(ev.id, ev);
+  const triggerBlock = formatTriggerSection(card, triggerEvents, eventsById);
 
   const singleTriggerCommentSeq =
     triggerEvents.length === 1 && triggerEvents[0]!.type === 'comment' ? triggerEvents[0]!.serverSeq : null;
@@ -265,7 +367,9 @@ export function buildPrompt(options: {
     const eventsGap = Boolean(
       card.eventsTruncated && (card.events.length === 0 || BigInt(card.events[0]!.serverSeq) > lastSeq + 1n),
     );
-    const addedEvents = sinceLastEvents.filter(e => !triggerEventIds.has(e.id));
+    const addedEvents = sinceLastEvents.filter(
+      e => !triggerEventIds.has(e.id) && !isSelfAuthoredEvent(e, { agentId, agentName }),
+    );
 
     const commentSeqMeta = singleTriggerCommentSeq ? ` · 触发评论=#${singleTriggerCommentSeq}` : '';
     const metaLines = [
@@ -282,7 +386,9 @@ export function buildPrompt(options: {
       sections.push(`更早动态已省略，需要时可运行 \`slate events ${binding.lastEventSeq} 50\` 补齐。`);
     }
     if (addedEvents.length > 0) {
-      sections.push(`## 期间动态\n${addedEvents.map(ev => formatTimelineEvent(ev, cardAttachmentsById)).join('\n')}`);
+      sections.push(
+        `## 期间动态\n${addedEvents.map(ev => formatTimelineEvent(ev, cardAttachmentsById, eventsById)).join('\n')}`,
+      );
     }
     return sections.join('\n\n');
   }
@@ -352,7 +458,7 @@ export function buildPrompt(options: {
     const historyHeading = eventsTruncated
       ? `## 最近动态（共 ${totalCount} 条，仅展示最近 ${visibleHistory.length} 条；更早历史请运行 \`slate events\`）`
       : '## 最近动态';
-    const historyBody = visibleHistory.map(ev => formatTimelineEvent(ev, cardAttachmentsById)).join('\n');
+    const historyBody = visibleHistory.map(ev => formatTimelineEvent(ev, cardAttachmentsById, eventsById)).join('\n');
     sections.push(historyBody ? `${historyHeading}\n${historyBody}` : historyHeading);
   }
 
