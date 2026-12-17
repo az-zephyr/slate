@@ -351,8 +351,8 @@ describe('AssistantRunner', () => {
       expect(captured[0]?.binDir).toBe(expectedBinDir);
       expect(captured[0]?.prompt).toContain('只读 `slate` CLI');
       expect(captured[0]?.prompt).toContain('slate read <cardId>');
-      expect(captured[0]?.prompt).toContain('不要直接动手实现任务');
-      expect(captured[0]?.prompt).toContain('绝对不要修改任何本地文件');
+      expect(captured[0]?.prompt).toContain('禁止修改任何本地文件');
+      expect(captured[0]?.prompt).toContain('执行 git 写操作或写入看板');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

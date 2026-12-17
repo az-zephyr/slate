@@ -747,6 +747,7 @@ export function CardDrawer({
                   key={`collaborators-${card.id}`}
                   cardId={card.id}
                   participants={card.participants}
+                  decisions={card.decisions}
                   pending={pending}
                   subscribeRunSteps={subscribeRunSteps}
                   onStopAgent={stopAgent}

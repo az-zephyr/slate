@@ -136,7 +136,7 @@ export async function addCardOutput(
         [cardId, JSON.stringify(outputs)],
       );
       if (actor.kind === 'agent') {
-        await touchParticipant(client, cardId, actor.id, undefined, `添加了产出：${storedOutput.label}`);
+        await touchParticipant(client, cardId, actor.id, `添加了产出：${storedOutput.label}`);
       }
       await appendEvent(client, current.project_id, cardId, actor, 'output_added', { output: storedOutput }, publish);
     });
@@ -195,7 +195,7 @@ export async function deleteCardOutput(
     );
 
     if (actor.kind === 'agent') {
-      await touchParticipant(client, cardId, actor.id, undefined, `移除了产出：${removedOutput.label}`);
+      await touchParticipant(client, cardId, actor.id, `移除了产出：${removedOutput.label}`);
     }
 
     await appendEvent(

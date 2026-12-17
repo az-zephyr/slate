@@ -242,7 +242,7 @@ test('slate worktree creates/reuses git worktrees idempotently, reports processi
     const body = JSON.parse(res.out);
     assert.equal(res.code, 0);
     assert.deepEqual([body.ok, body.reason, body.workDir], [false, reason, '/tmp/actor']);
-    assert.match(body.hint, /slate output/);
+    assert.match(body.hint, /无法创建.*worktree/);
   }
 
   // 3. Real Git repo: idempotent create & reuse + processing update + API fallback

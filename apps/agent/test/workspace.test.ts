@@ -31,7 +31,7 @@ const empty = { tags: [], checklist: [], outputs: [], attachments: [], decisions
 const zeros = { checklistTotal: 0, checklistDone: 0, outputCount: 0, attachmentCount: 0, pendingDecisionCount: 0 };
 const who = { createdByKind: 'human' as const, createdById: 'u', createdByName: '我' };
 const dates = { archivedAt: null, completedAt: null, createdAt: now, updatedAt: now };
-const pInfo = { agentId, agentName: 'Codex', driver: 'codex' as const, state: 'running' as const, processing: true };
+const pInfo = { agentId, agentName: 'Codex', driver: 'codex' as const, processing: true };
 const pNil = { activityText: '', branch, lastOutcome: null, lastOutcomeEventId: null, lastOutcomeSummary: null };
 const mkActor = (workDir: string): CardParticipant => ({ ...pInfo, ...pNil, workDir, updatedAt: now });
 const cIds = { id: cardId, projectId, projectName: 'T', parentId: null, defaultAgentId: agentId, title: 'wt' };
@@ -127,24 +127,52 @@ describe('Workspace & On-Demand Worktree', () => {
         agentId,
       });
     try {
-      expect(promptFor('auto')).toContain(`项目原目录（只读查阅/参考）：${repoDir}`);
-      expect(promptFor('auto')).toContain('可运行 slate worktree 申请独立 Git 分支与隔离目录');
-      expect(promptFor('shared', [], repoDir)).not.toContain('项目原目录（只读查阅/参考）');
-      expect(promptFor('shared', [], repoDir)).not.toContain('可运行 slate worktree');
+      const autoPrompt = promptFor('auto');
+      expect(autoPrompt).toContain(`项目原目录（只读参考，含 Git 仓库）：${repoDir}`);
+      expect(autoPrompt).toContain('可运行 `slate worktree` 创建/复用独立 worktree');
+      expect(autoPrompt).toContain('parallelMode=auto');
+
+      const sharedPrompt = promptFor('shared', [], repoDir);
+      expect(sharedPrompt).toContain('共享项目原目录，parallelMode=shared');
+      expect(sharedPrompt).not.toContain('项目原目录（只读参考');
+      expect(sharedPrompt).not.toContain('slate worktree');
 
       const p = mkActor(wtDir);
-      expect(promptFor('auto', [p])).toContain(`你此前已为本卡创建过独立 Git worktree：${wtDir}（分支：${branch}）`);
-      expect(promptFor('auto', [p])).not.toContain('可运行 slate worktree 申请独立 Git 分支与隔离目录');
+      expect(promptFor('auto', [p])).toContain(`本卡已有独立 Git worktree：${wtDir}（分支：${branch}）`);
+      expect(promptFor('auto', [p])).not.toContain('可运行 `slate worktree`');
 
       rmSync(wtDir, { recursive: true, force: true });
-      expect(promptFor('auto', [p])).not.toContain('你此前已为本卡创建过独立 Git worktree');
-      expect(promptFor('auto', [p])).toContain('可运行 slate worktree 申请独立 Git 分支与隔离目录');
+      expect(promptFor('auto', [p])).not.toContain('本卡已有独立 Git worktree');
+      expect(promptFor('auto', [p])).toContain('可运行 `slate worktree` 创建/复用独立 worktree');
+
+      const nonGitPrompt = buildPrompt({
+        agentName: 'Codex',
+        driver: 'codex',
+        card: mkCard(),
+        event: ev,
+        workspace: { ...mkWs(repoDir, actorDir), gitAvailable: false },
+        project: proj('auto', repoDir),
+        agentId,
+      });
+      expect(nonGitPrompt).toContain(`项目原目录（只读参考，非 Git 仓库或尚无提交）：${repoDir}`);
+      expect(nonGitPrompt).not.toContain('slate worktree');
+
+      const sandboxPrompt = buildPrompt({
+        agentName: 'Codex',
+        driver: 'codex',
+        card: mkCard(),
+        event: ev,
+        workspace: { ...wsBase, workDir: '/tmp/sandbox', projectRoot: null, gitAvailable: false, binDir: '/tmp/bin' },
+        project: proj('auto', ''),
+        agentId,
+      });
+      expect(sandboxPrompt).toContain('独立沙箱目录；当前项目未绑定本地代码目录');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  it('builds concise read-only clarify guidance for card_clarify_requested events', () => {
+  it('states factual clarify constraints and card_created status without prescribing actions', () => {
     const clarifyEv: CardEvent = {
       ...ev,
       type: 'card_clarify_requested',
@@ -159,9 +187,26 @@ describe('Workspace & On-Demand Worktree', () => {
       project: proj('auto', '/tmp/repo'),
       agentId,
     });
-    expect(prompt).toContain('当前处于正式执行前的「任务梳理」阶段');
-    expect(prompt).toContain('通过 `slate ask` 提出（保持当前状态，待用户确认后再开始执行）');
+    expect(prompt).toContain('用户发起了正式执行前的卡片梳理请求（当前状态：doing）');
+    expect(prompt).toContain('对项目代码仅只读查阅，不修改仓库代码，不推进卡片状态');
     expect(prompt).toContain('用户补充说明：重点看多实例隔离');
+
+    const todoCreatedEv: CardEvent = {
+      ...ev,
+      type: 'card_created',
+      data: { routingReason: 'mention', targetActorIds: [agentId] },
+    };
+    const todoCreatedPrompt = buildPrompt({
+      agentName: 'Codex',
+      driver: 'codex',
+      card: { ...mkCard(), status: 'todo' },
+      event: todoCreatedEv,
+      workspace: mkWs('/tmp/repo', '/tmp/actor'),
+      project: proj('auto', '/tmp/repo'),
+      agentId,
+    });
+    expect(todoCreatedPrompt).toContain('用户新建了卡片（当前状态：todo）并提及了你。');
+    expect(todoCreatedPrompt).not.toContain('指派给你开始执行');
   });
 
   it('formats decision_resolved events as structured trigger prompt and timeline history', () => {

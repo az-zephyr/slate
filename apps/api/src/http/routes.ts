@@ -320,7 +320,8 @@ export function registerRoutes(
            FROM card_participants cp
            JOIN cards c ON c.id = cp.card_id
            WHERE c.project_id = $1
-             AND (cp.state = 'running' OR (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+             AND cp.processing_until IS NOT NULL
+             AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
           [id],
         )
       ).rows;

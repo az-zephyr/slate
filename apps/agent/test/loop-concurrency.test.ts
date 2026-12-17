@@ -211,7 +211,7 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
 
       expect(runs).toHaveLength(2);
       expect(runs[1]?.sessionId).toBe('sess-coalesce-1');
-      expect(runs[1]?.prompt).toContain('连续发来 2 条消息，请一并处理');
+      expect(runs[1]?.prompt).toContain('期间连续收到 2 条触发事件');
       expect(runs[1]?.prompt).toContain('补充截图要求');
       expect(runs[1]?.prompt).toContain('顺便把按钮间距再调小一点');
       expect(runs[1]?.prompt).toContain(imgFile);

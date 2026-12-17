@@ -64,6 +64,9 @@ describe('Card Decisions & Mention Guards API', () => {
     const decision = askRes.json();
     expect(decision.status).toBe('pending');
     expect(decision.options).toHaveLength(2);
+    expect(decision.hint).toContain('待确认决策已展示在卡片决策区并记入审计日志');
+    expect(decision.hint).not.toContain('paused');
+    expect(decision.hint).not.toContain('结束本轮');
 
     // Card summary & detail surface pendingDecisionCount = 1 and pinned decision,
     // without polluting comments, and clearProcessing treats ask as a real write (completed, not no_write)

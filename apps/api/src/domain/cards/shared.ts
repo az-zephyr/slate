@@ -74,7 +74,6 @@ export interface ParticipantRow {
   agent_id: string;
   agent_name: string;
   driver: DriverType;
-  state: 'idle' | 'running' | 'paused';
   activity_text: string;
   work_dir: string | null;
   branch: string | null;
@@ -291,7 +290,7 @@ export async function fetchParticipantsByCards(
   for (const chunk of chunkUniqueIds(cardIds)) {
     const placeholders = chunk.map((_, i) => `$${i + 1}`).join(', ');
     const { rows } = await db.query<ParticipantRow>(
-      `SELECT cp.card_id, cp.agent_id, a.name AS agent_name, a.driver, cp.state, cp.activity_text,
+      `SELECT cp.card_id, cp.agent_id, a.name AS agent_name, a.driver, cp.activity_text,
          cp.work_dir, cp.branch, cp.processing_event_id,
          cp.last_outcome, cp.last_outcome_event_id, cp.last_outcome_summary, cp.updated_at,
          (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')) AS processing
@@ -307,7 +306,6 @@ export async function fetchParticipantsByCards(
         agentId: r.agent_id,
         agentName: r.agent_name,
         driver: r.driver,
-        state: r.state,
         processing: !!r.processing,
         activityText: r.activity_text,
         workDir: r.work_dir,
@@ -445,20 +443,13 @@ export async function readCardRow(db: Queryable, cardId: string): Promise<CardRo
   return row;
 }
 
-export async function touchParticipant(
-  client: Client,
-  cardId: string,
-  agentId: string,
-  state?: 'idle' | 'running' | 'paused',
-  activityText?: string,
-) {
+export async function touchParticipant(client: Client, cardId: string, agentId: string, activityText?: string) {
   await client.query(
-    `INSERT INTO card_participants(card_id, agent_id, state, activity_text, updated_at)
-     VALUES($1, $2, $3, $4, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
+    `INSERT INTO card_participants(card_id, agent_id, activity_text, updated_at)
+     VALUES($1, $2, $3, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
      ON CONFLICT(card_id, agent_id) DO UPDATE SET
-       state = COALESCE($5, card_participants.state),
-       activity_text = CASE WHEN $6 <> '' THEN $6 ELSE card_participants.activity_text END,
+       activity_text = CASE WHEN $4 <> '' THEN $4 ELSE card_participants.activity_text END,
        updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
-    [cardId, agentId, state ?? 'idle', activityText ?? '', state ?? null, activityText ?? ''],
+    [cardId, agentId, activityText ?? '', activityText ?? ''],
   );
 }

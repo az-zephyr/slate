@@ -311,7 +311,8 @@ export async function deleteAgent(pool: Pool, agentId: string, publish?: Publish
         `SELECT card_id
          FROM card_participants
          WHERE agent_id = $1
-           AND (state = 'running' OR (processing_until IS NOT NULL AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+           AND processing_until IS NOT NULL
+           AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
         [agentId],
       )
     ).rows;

@@ -258,7 +258,7 @@ export function App() {
         Boolean(targetCard) &&
         targetCard!.status !== 'todo' &&
         status === 'todo' &&
-        targetCard!.participants.some(p => p.processing || p.state === 'running');
+        targetCard!.participants.some(p => p.processing);
       const projectId = targetCard?.projectId ?? currentProject?.id ?? '';
       const cardDefaultAgent = targetCard?.defaultAgentId
         ? (agents.find(a => a.id === targetCard.defaultAgentId) ?? null)

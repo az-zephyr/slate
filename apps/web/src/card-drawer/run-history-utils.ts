@@ -21,7 +21,7 @@ export interface GroupedCardRuns {
 }
 
 export interface CollaboratorStatusInfo {
-  tone: 'running' | 'failed' | 'no_write' | 'stopped' | 'idle';
+  tone: 'running' | 'waiting' | 'failed' | 'no_write' | 'stopped' | 'idle';
   rowClass: string;
   dotClass: string;
   activityLabel: string;
@@ -64,6 +64,7 @@ export function groupRunsByParticipants(
 export function getCollaboratorStatusInfo(
   p: CardParticipant,
   locale: 'zh-CN' | 'en' = 'zh-CN',
+  options?: { hasPendingDecision?: boolean },
 ): CollaboratorStatusInfo {
   const isEn = locale === 'en';
   if (p.processing) {
@@ -72,6 +73,16 @@ export function getCollaboratorStatusInfo(
       rowClass: 'is-running',
       dotClass: 'pulse-dot',
       activityLabel: p.activityText || (isEn ? 'Running…' : '正在执行…'),
+      activityTooltip: undefined,
+    };
+  }
+
+  if (options?.hasPendingDecision) {
+    return {
+      tone: 'waiting',
+      rowClass: '',
+      dotClass: 'dot warning',
+      activityLabel: isEn ? 'Waiting for your decision' : '等待你确认决策',
       activityTooltip: undefined,
     };
   }
@@ -106,12 +117,12 @@ export function getCollaboratorStatusInfo(
     };
   }
 
-  if (p.state === 'paused' || p.lastOutcome === 'stopped') {
+  if (p.lastOutcome === 'stopped') {
     return {
       tone: 'stopped',
       rowClass: '',
-      dotClass: p.state === 'paused' ? 'dot warning' : 'dot muted',
-      activityLabel: p.lastOutcomeSummary || p.activityText || (isEn ? 'Stopped' : '已停止'),
+      dotClass: 'dot warning',
+      activityLabel: p.lastOutcomeSummary || (isEn ? 'Stopped' : '已停止'),
       activityTooltip: p.lastOutcomeSummary || undefined,
     };
   }

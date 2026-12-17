@@ -265,6 +265,6 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   const claudeParticipant = cardAfterMoveTodo.participants.find(
     (p: { agentId: string }) => p.agentId === claudeReg.agent.id,
   );
-  expect(claudeParticipant?.state).toBe('paused');
+  expect(claudeParticipant?.lastOutcome).toBe('stopped');
   expect(claudeParticipant?.processing).toBe(false);
 });

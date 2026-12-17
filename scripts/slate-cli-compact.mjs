@@ -149,8 +149,8 @@ export function compactReadCard(card, { withRevisions = false } = {}) {
     out.participants = card.participants.map(p => ({
       agentName: p.agentName,
       driver: p.driver,
-      state: p.state,
-      ...(p.processing ? { processing: true } : {}),
+      processing: Boolean(p.processing),
+      ...(!p.processing && p.lastOutcome && p.lastOutcome !== 'completed' ? { lastOutcome: p.lastOutcome } : {}),
       ...(p.workDir ? { workDir: p.workDir } : {}),
       ...(p.branch ? { branch: p.branch } : {}),
       ...(p.activityText ? { activityText: p.activityText } : {}),

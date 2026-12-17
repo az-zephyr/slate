@@ -164,8 +164,7 @@ function formatTriggerEventText(
 
   if (ev.type === 'card_clarify_requested') {
     const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
-    const base =
-      '当前处于正式执行前的「任务梳理」阶段（尚未进入实现）。请只读了解项目现状，将这张卡片整理成精炼、可执行的任务说明；若有需要用户拍板的关键取舍，通过 `slate ask` 提出（保持当前状态，待用户确认后再开始执行）。';
+    const base = `用户发起了正式执行前的卡片梳理请求（当前状态：${card.status}）。本轮约束：对项目代码仅只读查阅，不修改仓库代码，不推进卡片状态。`;
     return note ? `${base}\n\n用户补充说明：${note}` : base;
   }
 
@@ -178,22 +177,23 @@ function formatTriggerEventText(
       ...(selectedLabel ? [`- 选择方案：${selectedLabel}`] : []),
       ...(note ? [`- 补充说明：${note}`] : []),
     ];
-    if (lines.length === 1) lines.push('- 已确认，请继续推进。');
+    if (lines.length === 1) lines.push('- 用户已确认（未附补充说明）。');
     return lines.join('\n');
   }
 
   if (ev.type === 'status_changed') {
     const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
+    const fromStatus = typeof ev.data.fromStatus === 'string' ? ev.data.fromStatus : '';
     const toStatus = typeof ev.data.toStatus === 'string' ? ev.data.toStatus : card.status;
-    if (toStatus === 'doing') {
-      const base = '用户已将此任务移入「进行中」并指派给你开始执行';
-      return note ? `${base}：${note}` : `${base}。`;
-    }
-    return `用户将卡片状态调整为 ${toStatus}${note ? `：${note}` : '。'}`;
+    const transition = fromStatus
+      ? `用户将卡片状态从 ${fromStatus} 调整为 ${toStatus}`
+      : `用户将卡片状态调整为 ${toStatus}`;
+    return `${transition}${note ? `：${note}` : '。'}`;
   }
 
   if (ev.type === 'card_created') {
-    return '用户新建了任务卡片并指派给你开始执行。';
+    const routing = ev.data.routingReason === 'mention' ? '并提及了你' : '并触发了默认负责 Agent';
+    return `用户新建了卡片（当前状态：${card.status}）${routing}。`;
   }
 
   return `${formatActorLabel(ev.actorKind, ev.actorName)} 触发了事件（${ev.type}）。`;
@@ -213,7 +213,7 @@ function formatTriggerSection(
     const idTag = ev.type === 'comment' ? ` [#${ev.serverSeq}]` : '';
     return [`${idx + 1}. ${firstLine}${idTag}`, ...rest.map(l => (l.startsWith('   ') ? l : `   ${l}`))].join('\n');
   });
-  return [`连续发来 ${triggerEvents.length} 条消息，请一并处理：`, '', ...items].join('\n');
+  return [`期间连续收到 ${triggerEvents.length} 条触发事件：`, '', ...items].join('\n');
 }
 
 function formatTimelineEvent(
@@ -330,7 +330,10 @@ function formatChildBullet(c: CardSummary): string {
 }
 
 function formatSiblingBullet(p: CardParticipant): string {
-  const details: string[] = [p.driver, p.state];
+  const details: string[] = [p.driver, p.processing ? '执行中' : '空闲'];
+  if (!p.processing && p.lastOutcome && p.lastOutcome !== 'completed') {
+    details.push(`上轮：${p.lastOutcome}`);
+  }
   if (p.workDir) details.push(`目录 ${p.workDir}`);
   if (p.branch) details.push(`分支 ${p.branch}`);
   if (p.activityText) details.push(p.activityText);
@@ -373,11 +376,11 @@ export function buildPrompt(options: {
 
     const commentSeqMeta = singleTriggerCommentSeq ? ` · 触发评论=#${singleTriggerCommentSeq}` : '';
     const metaLines = [
-      `卡片状态：${card.status} · v${card.version} · cardId=${card.id}${commentSeqMeta}（需核对最新内容可运行 \`slate read --events 0\`）`,
+      `卡片状态：${card.status} · v${card.version} · cardId=${card.id}${commentSeqMeta}（最新内容可按需运行 \`slate read --events 0\` 查看）`,
     ];
     if (existingWorktree) {
       metaLines.push(
-        `你此前已为本卡创建过独立 Git worktree：${existingWorktree.workDir}（分支：${existingWorktree.branch}），如需继续改代码请直接在该目录中操作。`,
+        `当前进程目录：${workspace.workDir}；本卡已有独立 Git worktree：${existingWorktree.workDir}（分支：${existingWorktree.branch}）。`,
       );
     }
 
@@ -465,23 +468,36 @@ export function buildPrompt(options: {
   const envLines = [
     `- 协作者：${agentName}（${driver}）`,
     `- 协作规范：${workspace.skillPath}（通过 PATH 上的 \`slate\` CLI 读写卡片；审计历史 revisions 默认省略）`,
-    `- 工作目录：${workspace.workDir}${workspace.branch ? `（Git 分支：${workspace.branch}）` : ''}`,
   ];
-  if (projectRoot && path.resolve(workspace.workDir) !== path.resolve(projectRoot)) {
-    envLines.push(`- 项目原目录（只读查阅/参考）：${projectRoot}`);
+  if (project) {
+    const desc = project.description.trim();
+    envLines.push(`- 所属项目：${project.name}${desc ? `（${desc}）` : ''}`);
   }
-  if (existingWorktree) {
+  if (workspace.branch) {
+    envLines.push(`- 工作目录：${workspace.workDir}（独立 Git worktree，分支：${workspace.branch}）`);
+    if (projectRoot && path.resolve(workspace.workDir) !== path.resolve(projectRoot)) {
+      envLines.push(`- 项目原目录（只读参考）：${projectRoot}`);
+    }
+  } else if (projectRoot && path.resolve(workspace.workDir) === path.resolve(projectRoot)) {
+    envLines.push(`- 工作目录：${workspace.workDir}（共享项目原目录，parallelMode=shared；文件修改直接作用于原目录）`);
+  } else if (projectRoot) {
+    envLines.push(`- 工作目录：${workspace.workDir}（当前卡片专属隔离目录，非 Git 工作区）`);
     envLines.push(
-      `- 你此前已为本卡创建过独立 Git worktree：${existingWorktree.workDir}（分支：${existingWorktree.branch}），如需继续改代码请直接在该目录中操作。`,
+      `- 项目原目录（只读参考，${gitAvailable ? '含 Git 仓库' : '非 Git 仓库或尚无提交'}）：${projectRoot}`,
     );
-  } else if (gitAvailable && !workspace.branch && project?.parallelMode !== 'shared') {
-    envLines.push(
-      '- 非改代码任务请直接只读查阅项目目录并在专属目录完成；如需修改代码仓库并跑测试，可运行 slate worktree 申请独立 Git 分支与隔离目录。',
-    );
+    if (existingWorktree) {
+      envLines.push(`- 本卡已有独立 Git worktree：${existingWorktree.workDir}（分支：${existingWorktree.branch}）`);
+    } else if (gitAvailable && project?.parallelMode !== 'shared') {
+      envLines.push(
+        `- 隔离策略：parallelMode=${project?.parallelMode ?? 'auto'}；如需修改仓库源码或使用独立 Git 分支，可运行 \`slate worktree\` 创建/复用独立 worktree`,
+      );
+    }
+  } else {
+    envLines.push(`- 工作目录：${workspace.workDir}（独立沙箱目录；当前项目未绑定本地代码目录）`);
   }
   if (siblings.length > 0) {
     envLines.push(
-      `- 同卡协作者（仅只读查看对方目录/分支，勿直接修改对方工作区）：\n${siblings.map(s => `  ${formatSiblingBullet(s)}`).join('\n')}`,
+      `- 同卡协作者（对方目录与分支仅作只读参考，勿修改对方工作区）：\n${siblings.map(s => `  ${formatSiblingBullet(s)}`).join('\n')}`,
     );
   }
   sections.push(`## 协作环境\n${envLines.join('\n')}`);

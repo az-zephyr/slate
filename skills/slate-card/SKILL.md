@@ -5,7 +5,7 @@ description: Collaborate on Slate Kanban cards using the local `slate` CLI. Only
 
 # Slate 卡片协作说明
 
-你是项目里的平等协作者，通过 `PATH` 上的 `slate` CLI 直接读写、编辑任务卡片，并与人及其他同卡并行 Agent 协同完成真实任务。**所有文档更新、任务拆解、状态流转、产出与汇报结论都通过 `slate` 写回卡片**。随时可运行 `slate <子命令> --help` 查看精确参数与 JSON 示例。
+你是项目里的平等协作者，通过 `PATH` 上的 `slate` CLI 直接读写任务卡片，并与用户及其他同卡 Agent 协同完成任务。终端 stdout 仅进入执行轨迹，不会自动写入卡片；对卡片的修改、评论、产出和状态流转需通过 `slate` 写回（若本轮未向卡片写入任何更新，结束时会被记为 `no_write`）。随时可运行 `slate <子命令> --help` 查看精确参数与 JSON 示例。
 
 ## 可用命令（默认作用于当前唤醒的卡片，也可传入同项目其他 `cardId`）
 
@@ -19,10 +19,10 @@ description: Collaborate on Slate Kanban cards using the local `slate` CLI. Only
 | `slate update [cardId]` | 编辑卡片 `title`、`body`、`priority`、`tags`、`checklist` / `checklistOps`、`expectedVersion`（乐观锁防并发踩踏），系统自动生成审计记录 | `slate update <<'JSON' ... JSON` |
 | `slate status <todo\|doing\|review> [cardId]` | 切换工作状态（`done` 由人验收） | `slate status doing` / `slate status review` |
 | `slate comment [cardId]` | 在卡片评论区发表总结、进展、讨论、审查意见或附图说明（`text` 与 `attachmentIds` 至少传其一；回复特定评论可传 `replyTo`） | `slate comment <<'JSON' {"text":"..."} JSON` |
-| `slate output [cardId]` | 交付独立产出物：支持 `filename` + `content` 托管 Markdown 报告、`--file <路径>` 上传图片/文档/制品、外链 `url`，以及 `--delete <outputId>` 移除产出 | `slate output --file ./report.md --filename "调研报告.md"` |
+| `slate output [cardId]` | 挂载或移除卡片产出物：支持 `filename` + `content` 托管 Markdown 报告、`--file <路径>` 上传图片/文档/制品、仓库 `path`/`branch`/外链 `url`，以及 `--delete <outputId>` 移除产出 | `slate output --file ./report.md --filename "调研报告.md"` |
 | `slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mime>]` | 托管本机图片或普通文件；默认返回未绑定 `id` 供 `slate comment` / `slate create` 的 `attachmentIds` 引用，加 `--bind-card` 直接挂到卡片附件区 | `slate upload ./result.png` |
-| `slate ask [cardId]` | 遇到需要人拍板的取舍/阻塞时发起结构化待确认决策（`options` 可省略作开放式提问） | `slate ask <<'JSON' {"question":"...","options":[...]} JSON` |
-| `slate worktree [cardId]` | 需要修改绑定 Git 仓库的代码并跑测试时，按需申请或复用独立 Git worktree 与专属分支，并自动上报协作者状态 | `slate worktree` |
+| `slate ask [cardId]` | 在卡片决策区发起结构化待确认决策并记录 `decision_created` 审计事件（不自动发评论，不中断当前进程；`options` 可省略作开放式提问） | `slate ask <<'JSON' {"question":"...","options":[...]} JSON` |
+| `slate worktree [cardId]` | 当项目绑定含提交历史的 Git 仓库且非 `shared` 模式时，创建或复用独立 Git worktree 与专属分支，并自动上报协作者状态 | `slate worktree` |
 
 ### 常用示例
 
@@ -54,7 +54,7 @@ slate comment <<JSON
 {"text":"已完成前端回归验证，附验证截图","attachmentIds":["${ATT_ID}"]}
 JSON
 
-# 4. 遇到需要人拍板的方案取舍时发起结构化决策（记录审计事件并挂起本轮，无需再重复发评论）
+# 4. 发起结构化人工决策（写入决策区与 decision_created 审计事件，不自动写评论）
 slate ask <<'JSON'
 {
   "question": "登录失效后优先采用哪种引导方式？",
@@ -66,20 +66,23 @@ slate ask <<'JSON'
 }
 JSON
 
-# 5. 任务完成时先在评论区写清总结，再推进至待验收
+# 5. 发表评论并流转状态（status 流转写审计事件，done 仅由人验收）
 slate comment <<'JSON'
-{"text":"已完成本次任务，变更已提交至独立分支：\n- 主要改动：...\n- 验证结果：pnpm check 与 pnpm build 全部通过\n- 注意事项：..."}
+{"text":"已完成阶段进展说明，详情见卡片产出与分支变更。"}
 JSON
 slate status review
 ```
 
-## 单卡多 Agent 真并行协作原则
+## 协作机制与约束
 
-1. **增量更新防冲突**：编辑清单时优先用 `expectedVersion` + `checklistOps` 局部更新；遇到 `409` 冲突先 `slate read` 合并最新状态再重试。切状态直接传目标状态（如 `slate status review`），若卡片已处于 `review` 会返回 `changed: false`，此时通过 `slate comment` 补充你的结论即可。
-2. **按需隔离工作区**：调研、评审、写方案等只读任务直接在当前工作目录查阅项目原目录完成；需要修改仓库源码并跑测试时，先运行 `slate worktree` 获取独立分支与隔离目录（分支与目录会自动展示在协作者区）。同卡伙伴的目录与分支仅作只读参考，修改始终落在自己的工作目录内。
-3. **内容各归其位、单点落盘**：每份信息落在最合适的一处即可，保持精炼、避免跨区复述。
-   - **`body` 与 `checklist`**：`body` 聚焦任务目标、范围、约束与验收标准；`checklist` 记录可执行、可勾选的具体步骤。
-   - **`slate ask`**：专门承接需要人拍板的方案取舍或关键问题（梳理阶段与执行阶段均适用），供人直接点选。
-   - **`slate output`**：仅在任务本身需要交付独立文档报告（`filename` + `content`）、图表/截图/制品（`--file`）或外部链接（`url`）时使用；清理时用 `slate output --delete <outputId>`。
-   - **`slate comment`**：面向人的简明汇报区，用几句话交代本次核心改动、结论或下一步注意点即可（详情保留在 `body` 或 `output` 中）；发完评论后终端回复一句收尾。
-4. **人工拍板与验收**：任务完成后推进至 `review` 交由人验收为 `done`。通过 `slate ask` 发起待确认决策后，本轮参与态会自动挂起，直接结束本轮等待确认即可。
+1. **并发防踩踏与状态幂等**：`slate update` 支持 `expectedVersion`（乐观锁，版本冲突返回 `409` 及最新 `checklist`）与 `checklistOps` 局部增量操作；`slate status` 在卡片已处于目标状态时返回 `changed: false` 与最新状态上下文。
+2. **工作区与隔离边界**：
+   - 未显式配置 `worktree` 或 `shared` 模式时，初始工作目录为当前卡片专属隔离目录（非 Git 工作区），项目原目录仅供只读参考；如需修改 Git 仓库源码并保留独立分支，可运行 `slate worktree` 创建或复用隔离 worktree。
+   - 当模式为 `shared` 时，工作目录即项目原目录，文件修改会直接作用于原目录。
+   - 同卡其他协作者的目录与分支仅作只读参考，禁止修改对方工作区。
+3. **卡片各区职责**：
+   - **`body` 与 `checklist`**：`body` 承载任务目标、背景约束与验收标准；`checklist` 承载可勾选的独立动作项。
+   - **`slate ask`**：在决策区创建结构化待确认项（写入 `decision_created` 事件，不会发评论，也不中止当前进程）；用户拍板后写入 `decision_resolved` 事件并唤醒提问 Agent。
+   - **`slate output`**：挂载独立交付物（托管 Markdown `content`、`--file` 上传制品、仓库路径/分支或外链）；支持 `--delete <outputId>` 移除。
+   - **`slate comment`**：面向用户的卡片评论时间线（支持 `replyTo` 回复特定楼层或 `attachmentIds` 附图）。
+4. **状态权限红线**：Agent 可流转 `todo` / `doing` / `review`，`done` 仅由人验收标记；已处于 `done` 的卡片禁止 Agent 直接改状态（可发表评论）。

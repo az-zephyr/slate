@@ -680,7 +680,8 @@ describe('Cards CRUD, Validation & Queries API', () => {
       payload: { question: '是否上线？' },
     });
     expect(askRes.statusCode).toBe(201);
-    expect(askRes.json().hint).toContain('无需再调用 slate comment');
+    expect(askRes.json().hint).toContain('不会自动发评论');
+    expect(askRes.json().hint).toContain('不中断当前进程');
 
     // 6. Full GET /v1/cards/:id preserves revisions & all events; slim query omits revisions and bounds events
     const fullDetail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();

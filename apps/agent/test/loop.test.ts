@@ -278,7 +278,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       await loop.stop();
 
       expect(prompts).toHaveLength(1);
-      expect(prompts[0]).toContain('用户已将此任务移入「进行中」并指派给你开始执行');
+      expect(prompts[0]).toContain('用户将卡片状态从 todo 调整为 doing');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
