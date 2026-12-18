@@ -9,16 +9,18 @@ const execFileAsync = promisify(execFile);
 const GIT_CANDIDATES = ['git', '/opt/homebrew/bin/git', '/usr/local/bin/git', '/usr/bin/git'] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const GIT_EXEC_OPTIONS = { encoding: 'utf8', timeout: 15_000, windowsHide: true } as const;
+
 let resolvedGitBin: string | undefined;
 
 async function execGit(args: string[]): Promise<string> {
   if (resolvedGitBin) {
-    const { stdout } = await execFileAsync(resolvedGitBin, args, { encoding: 'utf8', timeout: 15_000 });
+    const { stdout } = await execFileAsync(resolvedGitBin, args, GIT_EXEC_OPTIONS);
     return stdout;
   }
   for (const bin of GIT_CANDIDATES) {
     try {
-      const { stdout } = await execFileAsync(bin, args, { encoding: 'utf8', timeout: 15_000 });
+      const { stdout } = await execFileAsync(bin, args, GIT_EXEC_OPTIONS);
       resolvedGitBin = bin;
       return stdout;
     } catch (err) {
@@ -26,7 +28,7 @@ async function execGit(args: string[]): Promise<string> {
       if (code !== 'ENOENT' && code !== 'EPERM') throw err;
     }
   }
-  const { stdout } = await execFileAsync('git', args, { encoding: 'utf8', timeout: 15_000 });
+  const { stdout } = await execFileAsync('git', args, GIT_EXEC_OPTIONS);
   return stdout;
 }
 

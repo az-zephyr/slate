@@ -156,7 +156,7 @@ if (values.drivers) agentArgs.push('--drivers', values.drivers);
 if (values.concurrency) agentArgs.push('--concurrency', values.concurrency);
 
 if (subcommand === 'agents') {
-  const child = spawn(process.execPath, agentArgs, { stdio: 'inherit', env: sharedEnv });
+  const child = spawn(process.execPath, agentArgs, { stdio: 'inherit', env: sharedEnv, windowsHide: true });
   for (const sig of ['SIGINT', 'SIGTERM']) {
     process.on(sig, () => {
       if (!child.killed) child.kill(sig);
@@ -166,7 +166,7 @@ if (subcommand === 'agents') {
 } else {
   const children = [];
   const startChild = (label, args, { critical = true } = {}) => {
-    const child = spawn(process.execPath, args, { stdio: 'inherit', env: sharedEnv });
+    const child = spawn(process.execPath, args, { stdio: 'inherit', env: sharedEnv, windowsHide: true });
     children.push(child);
     child.on('exit', (code, signal) => {
       if (!critical) return;

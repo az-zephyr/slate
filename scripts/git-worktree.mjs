@@ -6,17 +6,18 @@ import path from 'node:path';
 let gitBin;
 
 export function execGit(args, options = {}) {
-  if (gitBin) return execFileSync(gitBin, args, options);
+  const execOptions = { windowsHide: true, ...options };
+  if (gitBin) return execFileSync(gitBin, args, execOptions);
   for (const bin of ['git', '/opt/homebrew/bin/git', '/usr/local/bin/git', '/usr/bin/git']) {
     try {
-      const out = execFileSync(bin, args, options);
+      const out = execFileSync(bin, args, execOptions);
       gitBin = bin;
       return out;
     } catch (err) {
       if (err?.code !== 'EPERM' && err?.code !== 'ENOENT') throw err;
     }
   }
-  return execFileSync('git', args, options);
+  return execFileSync('git', args, execOptions);
 }
 
 export function resolveUserPath(rawPath) {
