@@ -7,7 +7,7 @@ import {
   type Priority,
   type Project,
 } from '@slate/contracts';
-import { ListTree, Paperclip, Tag, X } from 'lucide-react';
+import { ChevronDown, ListTree, Paperclip, Plus, Tag, X } from 'lucide-react';
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -86,37 +86,49 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
   const [tags, setTags] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState('');
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
-  const [clarifyAfterCreate, setClarifyAfterCreate] = useState(false);
   const [attachments, setAttachments] = useState<CardAttachment[]>([]);
   const [dragOver, setDragOver] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState('');
 
   const attachmentPickerRef = useRef<AttachmentPickerHandle>(null);
+  const splitRef = useRef<HTMLDivElement>(null);
 
   const resolvedAgentId = useMemo(() => {
     if (selectedAgentId && eligibleAgents.some(a => a.id === selectedAgentId)) return selectedAgentId;
     return defaultCardAgentId;
   }, [selectedAgentId, eligibleAgents, defaultCardAgentId]);
-  const resolvedAgent = useMemo(
-    () => (resolvedAgentId ? (eligibleAgents.find(a => a.id === resolvedAgentId) ?? null) : null),
-    [eligibleAgents, resolvedAgentId],
-  );
 
-  const effectiveClarify = clarifyAfterCreate && Boolean(resolvedAgentId);
   const trimmedTitle = title.trim();
   const trimmedBody = body.trim();
-  const canSubmit = Boolean(project && (trimmedTitle || (effectiveClarify && trimmedBody)));
+  const canCreate = Boolean(project && trimmedTitle);
+  const canPlan = Boolean(project && resolvedAgentId && (trimmedTitle || trimmedBody));
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       e.preventDefault();
+      if (menuOpen) {
+        setMenuOpen(false);
+        return;
+      }
       if (!submitting) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [submitting, onClose]);
+  }, [menuOpen, submitting, onClose]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!splitRef.current?.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [menuOpen]);
 
   function appendTags(raw: string) {
     const nextItems = parseTagsText(raw);
@@ -153,20 +165,22 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
     }
   }
 
-  async function submitCard() {
+  async function submitCard(options: { plan: boolean }) {
     if (!project || submitting) return;
     const finalTags = tagDraft.trim()
       ? Array.from(new Set([...tags, ...parseTagsText(tagDraft)])).slice(0, MAX_TAGS)
       : tags;
-    const finalTitle = trimmedTitle || (effectiveClarify ? deriveTitleFromBody(trimmedBody) : '');
+    const finalTitle = trimmedTitle || (options.plan ? deriveTitleFromBody(trimmedBody) : '');
     if (!finalTitle) return;
+    if (options.plan && !resolvedAgentId) return;
 
+    setMenuOpen(false);
     setSubmitting(true);
     setLocalError('');
     try {
-      // Clarify runs in read-only planning mode before execution, so avoid triggering
+      // AI planning runs in read-only mode before execution, so avoid triggering
       // a simultaneous "doing" execution wake-up on card creation.
-      const targetStatus: CardStatus = effectiveClarify && status === 'doing' ? 'todo' : status;
+      const targetStatus: CardStatus = options.plan && status === 'doing' ? 'todo' : status;
       const created = await api<{ id: string }>('/cards', {
         method: 'POST',
         body: JSON.stringify({
@@ -183,7 +197,7 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
       });
 
       let notice: string | undefined;
-      if (effectiveClarify && resolvedAgentId) {
+      if (options.plan && resolvedAgentId) {
         try {
           await api(`/cards/${created.id}/clarify`, {
             method: 'POST',
@@ -234,23 +248,19 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
 
   function handleTitleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Enter' && canSubmit) {
+    if (e.key === 'Enter' && canCreate) {
       e.preventDefault();
-      void submitCard();
+      void submitCard({ plan: false });
     }
   }
 
   function handleBodyKeyDown(e: ReactKeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canSubmit) {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canCreate) {
       e.preventDefault();
-      void submitCard();
+      void submitCard({ plan: false });
     }
   }
-
-  const clarifyTooltip = !resolvedAgent
-    ? t('card.clarifyNoAgentTooltip')
-    : t('createCard.createAndClarifyTooltip', { name: resolvedAgent.name });
 
   return (
     <div className="modal-overlay" onClick={() => !submitting && onClose()}>
@@ -266,7 +276,7 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
         onDrop={handleDrop}
         onSubmit={e => {
           e.preventDefault();
-          void submitCard();
+          void submitCard({ plan: false });
         }}
       >
         <div className="create-composer-body">
@@ -319,7 +329,6 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
             compact
           />
 
-          {/* Dedicated quiet inline tags bar (matches CardTagsSection, never mixes with property buttons) */}
           <div className="tags-bar create-composer-tags">
             <Tag size={13} className="tags-icon" aria-hidden="true" />
             {tags.map(tag => (
@@ -351,7 +360,6 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
             )}
           </div>
 
-          {/* Clean single-row fixed property controls */}
           <div className="create-composer-props" role="toolbar" aria-label={t('createCard.propertiesAria')}>
             <Select
               aria-label={t('createCard.initialColumn')}
@@ -407,38 +415,58 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
         </div>
 
         <div className="create-composer-foot">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={effectiveClarify}
-            className={`composer-clarify-switch has-tooltip tooltip-top tooltip-left ${effectiveClarify ? 'is-on' : ''}`}
-            data-tooltip={clarifyTooltip}
-            disabled={submitting || !resolvedAgentId}
-            onClick={() => setClarifyAfterCreate(v => !v)}
-          >
-            <span className="composer-switch-track" aria-hidden="true">
-              <span className="composer-switch-thumb" />
-            </span>
-            <ListTree size={13} aria-hidden="true" />
-            <span>{t('createCard.clarifyAfterCreate')}</span>
+          <button type="button" className="btn ghost" disabled={submitting} onClick={onClose}>
+            {t('common.cancel')}
           </button>
 
-          <div className="create-composer-actions">
-            <button type="button" className="btn ghost" disabled={submitting} onClick={onClose}>
-              {t('common.cancel')}
-            </button>
-            <button
-              type="submit"
-              className="btn primary"
-              title={t('createCard.submitShortcutTitle')}
-              disabled={submitting || !canSubmit}
-            >
-              {submitting
-                ? t('common.creating')
-                : effectiveClarify
-                  ? t('createCard.createAndClarify')
-                  : t('createCard.createCardButton')}
-            </button>
+          <div ref={splitRef} className="composer-split-wrap">
+            <div className="composer-split-btn">
+              <button
+                type="submit"
+                className="btn primary composer-split-main"
+                title={t('createCard.submitShortcutTitle')}
+                disabled={submitting || !canCreate}
+              >
+                {submitting ? t('common.creating') : t('createCard.createCardButton')}
+              </button>
+              <button
+                type="button"
+                className="btn primary composer-split-caret"
+                aria-label={t('createCard.moreActionsAria')}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                disabled={submitting || (!canCreate && !canPlan)}
+                onClick={() => setMenuOpen(v => !v)}
+              >
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            {menuOpen && (
+              <div className="composer-split-menu" role="menu" aria-label={t('createCard.moreActionsAria')}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="composer-split-item"
+                  disabled={!canCreate}
+                  onClick={() => void submitCard({ plan: false })}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>{t('createCard.createCardButton')}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="composer-split-item"
+                  disabled={!canPlan}
+                  title={!resolvedAgentId ? t('card.clarifyNoAgentTooltip') : undefined}
+                  onClick={() => void submitCard({ plan: true })}
+                >
+                  <ListTree size={14} aria-hidden="true" />
+                  <span>{t('createCard.createAndPlan')}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </form>
