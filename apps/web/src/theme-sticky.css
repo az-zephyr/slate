@@ -1381,18 +1381,58 @@ body {
 .composer-split-item:hover:not(:disabled) {
   background: var(--note-bg);
 }
-.comment-quote-popover {
-  background: var(--surface-raised);
-  border-color: var(--edge-highlight);
-  box-shadow: var(--shadow-lg);
+:root[data-theme="dark"] .comment-quote-popover {
+  background: linear-gradient(180deg, #48443e 0%, #37342f 100%);
+  border-color: rgba(255, 248, 236, 0.2);
+  box-shadow:
+    0 12px 28px -6px rgba(0, 0, 0, 0.56),
+    0 4px 10px -2px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 250, 240, 0.16);
 }
-.comment-quote-popover::after {
-  background: var(--surface-raised);
-  border-right-color: var(--edge-highlight);
-  border-bottom-color: var(--edge-highlight);
+:root[data-theme="dark"] .comment-quote-popover.is-above::after {
+  bottom: -4.5px;
+  background: #37342f;
+  border-right: 1px solid rgba(255, 248, 236, 0.2);
+  border-bottom: 1px solid rgba(255, 248, 236, 0.2);
 }
-.comment-quote-btn:hover {
+:root[data-theme="dark"] .comment-quote-popover.is-below::after {
+  top: -4.5px;
+  background: #48443e;
+  border-left: 1px solid rgba(255, 248, 236, 0.2);
+  border-top: 1px solid rgba(255, 248, 236, 0.2);
+}
+.composer-quote-card {
   background: var(--note-bg);
+  border-color: var(--edge-subtle);
+  border-left-color: var(--citrus);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+:root[data-theme="dark"] .composer-quote-card {
+  background: var(--surface-well);
+  border-color: var(--border);
+  border-left-color: var(--citrus);
+  box-shadow: none;
+}
+.comment-md blockquote {
+  margin: 4px 0 8px;
+  padding: 6px 11px;
+  border: 1px solid var(--edge-subtle);
+  border-left: 3px solid var(--citrus);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+}
+.comment-md blockquote > :first-child {
+  margin-top: 0;
+}
+.comment-md blockquote > :last-child {
+  margin-bottom: 0;
+}
+:root[data-theme="dark"] .comment-md blockquote {
+  background: var(--surface-well);
+  border-color: var(--border);
+  border-left-color: var(--citrus);
 }
 
 .create-composer-props .composer-pill-select .ui-select-trigger,

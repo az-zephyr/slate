@@ -31,6 +31,7 @@ import {
 } from '../attachments-utils';
 import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { useI18n } from '../i18n';
+import { formatQuotedCommentText } from './comment-display-utils';
 import { filterMentionCandidates, getCommentRoutingHint, isAgentEligibleForProject } from './utils';
 
 export interface CardCommentComposerHandle {
@@ -41,6 +42,7 @@ export interface CardCommentComposerHandle {
 
 interface CommentDraft {
   text: string;
+  quote: string;
   mentions: string[];
   attachments: CardAttachment[];
   uploading: { tempId: string; filename: string }[];
@@ -50,6 +52,7 @@ interface CommentDraft {
 
 export const emptyCommentDraft: CommentDraft = {
   text: '',
+  quote: '',
   mentions: [],
   attachments: [],
   uploading: [],
@@ -97,7 +100,15 @@ export function CardCommentComposer({
   // Uploads and edits belong to the original target even if the user switches replies.
   const draftId = replyTo?.id ?? 'new';
   const draft = drafts[draftId] ?? emptyCommentDraft;
-  const { text: commentText, mentions, attachments: draftAttachments, uploading, removingIds, attachError } = draft;
+  const {
+    text: commentText,
+    quote: commentQuote,
+    mentions,
+    attachments: draftAttachments,
+    uploading,
+    removingIds,
+    attachError,
+  } = draft;
   const updateDraft = useCallback(
     (change: (current: CommentDraft) => Partial<CommentDraft>) => {
       setDrafts(prev => {
@@ -345,7 +356,7 @@ export function CardCommentComposer({
   async function sendComment(e?: FormEvent) {
     e?.preventDefault();
     if (!canSubmit) return;
-    const text = commentText.trim();
+    const text = formatQuotedCommentText(commentQuote, commentText);
     const attachmentIds = draftAttachments.map(a => a.id);
     const ok = await onSubmitComment({
       text,
@@ -391,6 +402,33 @@ export function CardCommentComposer({
           <span>{t('card.comments.replyingTo', { name: replyTo.actorName })}</span>
           <button type="button" className="comment-action-btn" onClick={onClearReply} disabled={pending}>
             {t('card.comments.cancelReplyAria')}
+          </button>
+        </div>
+      )}
+      {commentQuote && (
+        <div className="composer-quote-card">
+          <svg
+            className="composer-quote-mark"
+            width="12"
+            height="12"
+            viewBox="0 0 16 16"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M6.4 3.2C3.5 4.2 1.6 6.7 1.6 9.8c0 1.8 1.2 3.1 2.8 3.1 1.5 0 2.6-1.1 2.6-2.6 0-1.4-1-2.5-2.4-2.5-.4 0-.7.1-1 .2.3-1.5 1.3-2.7 3.1-3.4L6.4 3.2zm7.4 0C10.9 4.2 9 6.7 9 9.8c0 1.8 1.2 3.1 2.8 3.1 1.5 0 2.6-1.1 2.6-2.6 0-1.4-1-2.5-2.4-2.5-.4 0-.7.1-1 .2.3-1.5 1.3-2.7 3.1-3.4l-.3-1.4z" />
+          </svg>
+          <p className="composer-quote-text" title={commentQuote}>
+            {commentQuote}
+          </p>
+          <button
+            type="button"
+            className="composer-quote-remove"
+            aria-label={t('card.comments.removeQuoteAria')}
+            title={t('card.comments.removeQuoteAria')}
+            disabled={pending}
+            onClick={() => updateDraft(() => ({ quote: '' }))}
+          >
+            <X size={13} aria-hidden="true" />
           </button>
         </div>
       )}

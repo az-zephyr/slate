@@ -71,19 +71,23 @@ export function getCommentThreads(
   return { visibleThreads, hiddenCount: threads.length - visibleThreads.length };
 }
 
-export function formatQuotedCommentText(selectedText: string, existingDraft = ''): string {
-  const normalized = selectedText
+export function normalizeQuoteSelection(selectedText: string): string {
+  return selectedText
     .replace(/\r\n?/g, '\n')
     .trim()
     .replace(/\n{3,}/g, '\n\n');
-  if (!normalized) return existingDraft;
+}
+
+export function formatQuotedCommentText(selectedText: string, bodyText = ''): string {
+  const normalized = normalizeQuoteSelection(selectedText);
+  const trimmedBody = bodyText.trim();
+  if (!normalized) return trimmedBody;
 
   const quoteBlock = normalized
     .split('\n')
     .map(line => (line.trim() ? `> ${line}` : '>'))
     .join('\n');
 
-  const trimmedExisting = existingDraft.trimEnd();
-  if (!trimmedExisting) return `${quoteBlock}\n\n`;
-  return `${trimmedExisting}\n\n${quoteBlock}\n\n`;
+  if (!trimmedBody) return quoteBlock;
+  return `${quoteBlock}\n\n${trimmedBody}`;
 }

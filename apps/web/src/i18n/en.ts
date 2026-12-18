@@ -534,6 +534,7 @@ export const en: Record<MessageKey, string> = {
   'card.comments.reply': 'Reply',
   'card.comments.quoteReply': 'Quote',
   'card.comments.quotePopoverAria': 'Quote selected comment',
+  'card.comments.removeQuoteAria': 'Remove quote',
   'card.comments.replyPrefix': 'Replying to',
   'card.comments.jumpToReplyTooltip': 'Jump to the original reply by {name}',
   'card.comments.replyPlaceholder': 'Write a reply',

@@ -6,7 +6,7 @@ import {
   type CommentCreateInput,
   driverLabels,
 } from '@slate/contracts';
-import { Check, ChevronLeft, ChevronRight, Copy, FileText, FolderOpen, Quote, Reply, X, ZoomIn } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, FileText, FolderOpen, Reply, X, ZoomIn } from 'lucide-react';
 import {
   memo,
   type Ref,
@@ -32,8 +32,8 @@ import {
 } from './CardCommentComposer';
 import {
   COMMENT_COLLAPSE_THRESHOLD_PX,
-  formatQuotedCommentText,
   getCommentThreads,
+  normalizeQuoteSelection,
   REPLY_PREVIEW_SIZE,
 } from './comment-display-utils';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
@@ -140,11 +140,11 @@ function resolveSelectionQuote(listEl: HTMLElement | null): QuotePopoverState | 
   const rect = selection.getRangeAt(0).getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return null;
 
-  const edgePadding = 56;
+  const edgePadding = 96;
   const rawLeft = rect.left + rect.width / 2;
   const left = Math.min(Math.max(rawLeft, edgePadding), Math.max(edgePadding, window.innerWidth - edgePadding));
-  const placement: 'above' | 'below' = rect.top < 56 ? 'below' : 'above';
-  const top = placement === 'above' ? rect.top - 8 : rect.bottom + 8;
+  const placement: 'above' | 'below' = rect.top < 60 ? 'below' : 'above';
+  const top = placement === 'above' ? rect.top - 10 : rect.bottom + 10;
 
   return { commentId, text, left, top, placement };
 }
@@ -192,16 +192,19 @@ export function CardCommentsSection({
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [openResponseDetailKey, setOpenResponseDetailKey] = useState<string | null>(null);
   const [quotePopover, setQuotePopover] = useState<QuotePopoverState | null>(null);
+  const [quoteCopied, setQuoteCopied] = useState(false);
 
   const composerRef = useRef<CardCommentComposerHandle>(null);
   const commentsListRef = useRef<HTMLDivElement>(null);
   const quotePopoverRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
+  const quoteCopyTimerRef = useRef<number | undefined>(undefined);
   const highlightTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(
     () => () => {
       window.clearTimeout(copyTimerRef.current);
+      window.clearTimeout(quoteCopyTimerRef.current);
       window.clearTimeout(highlightTimerRef.current);
     },
     [],
@@ -265,8 +268,10 @@ export function CardCommentsSection({
   const syncQuotePopover = useCallback(() => {
     if (pending || lightbox || filePreview) {
       setQuotePopover(null);
+      setQuoteCopied(false);
       return;
     }
+    setQuoteCopied(false);
     setQuotePopover(resolveSelectionQuote(commentsListRef.current));
   }, [pending, lightbox, filePreview]);
 
@@ -322,24 +327,43 @@ export function CardCommentsSection({
   function applyQuoteReply() {
     if (!quotePopover || pending) return;
     const { commentId, text } = quotePopover;
+    const normalizedQuote = normalizeQuoteSelection(text);
+    if (!normalizedQuote) return;
     setDrafts(prev => {
       const current = prev[commentId] ?? emptyCommentDraft;
       return {
         ...prev,
         [commentId]: {
           ...current,
-          text: formatQuotedCommentText(text, current.text),
+          quote: normalizedQuote,
         },
       };
     });
     setReplyingToId(commentId);
     setQuotePopover(null);
+    setQuoteCopied(false);
     window.getSelection()?.removeAllRanges();
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         composerRef.current?.focusEnd();
       });
     });
+  }
+
+  async function copyQuotedSelection() {
+    if (!quotePopover) return;
+    try {
+      await navigator.clipboard.writeText(quotePopover.text);
+      setQuoteCopied(true);
+      window.clearTimeout(quoteCopyTimerRef.current);
+      quoteCopyTimerRef.current = window.setTimeout(() => {
+        setQuoteCopied(false);
+        setQuotePopover(null);
+        window.getSelection()?.removeAllRanges();
+      }, 650);
+    } catch {
+      /* ignore clipboard failure */
+    }
   }
 
   useImperativeHandle(ref, () => ({
@@ -841,12 +865,40 @@ export function CardCommentsSection({
           >
             <button
               type="button"
-              className="comment-quote-btn"
+              className="comment-quote-btn is-primary"
               onMouseDown={e => e.preventDefault()}
               onClick={applyQuoteReply}
             >
-              <Quote size={12} aria-hidden="true" />
+              <svg
+                className="comment-quote-glyph"
+                width="13"
+                height="13"
+                viewBox="0 0 16 16"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M6.4 3.2C3.5 4.2 1.6 6.7 1.6 9.8c0 1.8 1.2 3.1 2.8 3.1 1.5 0 2.6-1.1 2.6-2.6 0-1.4-1-2.5-2.4-2.5-.4 0-.7.1-1 .2.3-1.5 1.3-2.7 3.1-3.4L6.4 3.2zm7.4 0C10.9 4.2 9 6.7 9 9.8c0 1.8 1.2 3.1 2.8 3.1 1.5 0 2.6-1.1 2.6-2.6 0-1.4-1-2.5-2.4-2.5-.4 0-.7.1-1 .2.3-1.5 1.3-2.7 3.1-3.4l-.3-1.4z" />
+              </svg>
               <span>{t('card.comments.quoteReply')}</span>
+            </button>
+            <span className="comment-quote-divider" aria-hidden="true" />
+            <button
+              type="button"
+              className={`comment-quote-btn is-secondary${quoteCopied ? ' is-copied' : ''}`}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => void copyQuotedSelection()}
+            >
+              {quoteCopied ? (
+                <>
+                  <Check size={12.5} aria-hidden="true" />
+                  <span>{t('common.copied')}</span>
+                </>
+              ) : (
+                <>
+                  <Copy size={12.5} aria-hidden="true" />
+                  <span>{t('common.copy')}</span>
+                </>
+              )}
             </button>
           </div>,
           document.body,
