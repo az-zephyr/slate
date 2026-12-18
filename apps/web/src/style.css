@@ -2337,131 +2337,105 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 4px;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(20, 16, 12, 0.28);
-  background: linear-gradient(180deg, #322b23 0%, #231e18 100%);
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
   box-shadow:
-    0 10px 24px -6px rgba(32, 24, 14, 0.34),
-    0 3px 8px -2px rgba(32, 24, 14, 0.2),
-    inset 0 1px 0 rgba(255, 250, 240, 0.14);
+    0 4px 14px -2px rgba(48, 38, 26, 0.14),
+    0 1px 3px rgba(48, 38, 26, 0.08);
 }
 .comment-quote-popover.is-above {
   transform: translate(-50%, -100%);
-  animation: commentQuotePopAbove 0.15s cubic-bezier(0.2, 0.9, 0.2, 1.05) both;
+  animation: commentQuotePopAbove 0.12s var(--ease-out) both;
 }
 .comment-quote-popover.is-below {
   transform: translate(-50%, 0);
-  animation: commentQuotePopBelow 0.15s cubic-bezier(0.2, 0.9, 0.2, 1.05) both;
-}
-.comment-quote-popover::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  width: 8px;
-  height: 8px;
-  border-radius: 1px;
-  pointer-events: none;
-}
-.comment-quote-popover.is-above::after {
-  bottom: -4px;
-  background: #231e18;
-  transform: translateX(-50%) rotate(45deg);
-}
-.comment-quote-popover.is-below::after {
-  top: -4px;
-  background: #322b23;
-  transform: translateX(-50%) rotate(45deg);
+  animation: commentQuotePopBelow 0.12s var(--ease-out) both;
 }
 .comment-quote-divider {
   width: 1px;
   height: 14px;
-  background: rgba(255, 250, 240, 0.16);
+  background: var(--border);
   margin: 0 1px;
   flex-shrink: 0;
 }
 .comment-quote-btn {
-  position: relative;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 11px 0 10px;
+  height: 26px;
+  padding: 0 9px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   background: transparent;
-  color: #faf6ef;
-  font-size: 12.5px;
-  font-weight: 560;
-  letter-spacing: 0.01em;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 0.14s ease,
-    color 0.14s ease,
-    transform 0.1s ease;
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 .comment-quote-btn.is-secondary {
-  color: rgba(250, 246, 239, 0.8);
-  font-weight: 500;
-  padding: 0 10px 0 9px;
+  color: var(--ink-secondary);
 }
 .comment-quote-btn.is-secondary.is-copied {
-  color: #6ee7b7;
+  color: var(--success);
 }
 .comment-quote-btn svg {
   flex-shrink: 0;
 }
 .comment-quote-glyph {
-  color: #ff8b59;
+  color: var(--ink-muted);
+  transition: color 0.12s ease;
 }
 .comment-quote-btn:hover {
-  background: rgba(255, 250, 240, 0.13);
-  color: #ffffff;
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+.comment-quote-btn:hover .comment-quote-glyph {
+  color: var(--ink);
 }
 .comment-quote-btn:active {
-  transform: scale(0.97);
-  background: rgba(255, 250, 240, 0.18);
+  background: var(--surface-well);
 }
 .comment-quote-btn:focus-visible {
-  outline: 2px solid #ff8b59;
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 @keyframes commentQuotePopAbove {
   from {
     opacity: 0;
-    transform: translate(-50%, calc(-100% + 5px)) scale(0.95);
+    transform: translate(-50%, calc(-100% + 4px));
   }
   to {
     opacity: 1;
-    transform: translate(-50%, -100%) scale(1);
+    transform: translate(-50%, -100%);
   }
 }
 @keyframes commentQuotePopBelow {
   from {
     opacity: 0;
-    transform: translate(-50%, -5px) scale(0.95);
+    transform: translate(-50%, -4px);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translate(-50%, 0);
   }
 }
 .composer-quote-card {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 7px 8px 7px 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--citrus);
+  gap: 7px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 8px;
   background: var(--surface-subtle);
   min-width: 0;
 }
 .composer-quote-mark {
-  color: var(--citrus);
-  opacity: 0.78;
+  color: var(--ink-muted);
   margin-top: 3px;
   flex-shrink: 0;
 }
@@ -2483,18 +2457,18 @@ textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin: -2px -2px 0 0;
+  width: 20px;
+  height: 20px;
+  margin: -1px -2px 0 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--ink-muted);
   cursor: pointer;
   flex-shrink: 0;
   transition:
-    background-color 0.14s ease,
-    color 0.14s ease;
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 .composer-quote-remove:hover:not(:disabled) {
   background: var(--border);

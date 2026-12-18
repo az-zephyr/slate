@@ -6,7 +6,7 @@ import {
   type CommentCreateInput,
   driverLabels,
 } from '@slate/contracts';
-import { AtSign, FileText, Loader2, Paperclip, Reply, X } from 'lucide-react';
+import { AtSign, CornerDownRight, FileText, Loader2, Paperclip, Reply, X } from 'lucide-react';
 import {
   type ClipboardEvent,
   type Dispatch,
@@ -407,16 +407,7 @@ export function CardCommentComposer({
       )}
       {commentQuote && (
         <div className="composer-quote-card">
-          <svg
-            className="composer-quote-mark"
-            width="12"
-            height="12"
-            viewBox="0 0 16 16"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path d="M6.4 3.2C3.5 4.2 1.6 6.7 1.6 9.8c0 1.8 1.2 3.1 2.8 3.1 1.5 0 2.6-1.1 2.6-2.6 0-1.4-1-2.5-2.4-2.5-.4 0-.7.1-1 .2.3-1.5 1.3-2.7 3.1-3.4L6.4 3.2zm7.4 0C10.9 4.2 9 6.7 9 9.8c0 1.8 1.2 3.1 2.8 3.1 1.5 0 2.6-1.1 2.6-2.6 0-1.4-1-2.5-2.4-2.5-.4 0-.7.1-1 .2.3-1.5 1.3-2.7 3.1-3.4l-.3-1.4z" />
-          </svg>
+          <CornerDownRight size={13} className="composer-quote-mark" aria-hidden="true" />
           <p className="composer-quote-text" title={commentQuote}>
             {commentQuote}
           </p>

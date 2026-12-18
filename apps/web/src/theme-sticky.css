@@ -1381,46 +1381,34 @@ body {
 .composer-split-item:hover:not(:disabled) {
   background: var(--note-bg);
 }
-:root[data-theme="dark"] .comment-quote-popover {
-  background: linear-gradient(180deg, #48443e 0%, #37342f 100%);
-  border-color: rgba(255, 248, 236, 0.2);
+.comment-quote-popover {
+  background: #fffdfa;
+  border-color: rgba(120, 102, 80, 0.22);
   box-shadow:
-    0 12px 28px -6px rgba(0, 0, 0, 0.56),
-    0 4px 10px -2px rgba(0, 0, 0, 0.36),
-    inset 0 1px 0 rgba(255, 250, 240, 0.16);
+    0 4px 14px -2px rgba(64, 52, 36, 0.13),
+    0 1px 3px rgba(64, 52, 36, 0.08);
 }
-:root[data-theme="dark"] .comment-quote-popover.is-above::after {
-  bottom: -4.5px;
-  background: #37342f;
-  border-right: 1px solid rgba(255, 248, 236, 0.2);
-  border-bottom: 1px solid rgba(255, 248, 236, 0.2);
-}
-:root[data-theme="dark"] .comment-quote-popover.is-below::after {
-  top: -4.5px;
-  background: #48443e;
-  border-left: 1px solid rgba(255, 248, 236, 0.2);
-  border-top: 1px solid rgba(255, 248, 236, 0.2);
+:root[data-theme="dark"] .comment-quote-popover {
+  background: #3d3a35;
+  border-color: rgba(255, 248, 236, 0.16);
+  box-shadow:
+    0 8px 20px -4px rgba(0, 0, 0, 0.48),
+    0 2px 6px rgba(0, 0, 0, 0.28);
 }
 .composer-quote-card {
-  background: var(--note-bg);
-  border-color: var(--edge-subtle);
-  border-left-color: var(--citrus);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  background: rgba(130, 115, 96, 0.09);
 }
 :root[data-theme="dark"] .composer-quote-card {
-  background: var(--surface-well);
-  border-color: var(--border);
-  border-left-color: var(--citrus);
-  box-shadow: none;
+  background: rgba(255, 248, 236, 0.06);
 }
 .comment-md blockquote {
-  margin: 4px 0 8px;
-  padding: 6px 11px;
-  border: 1px solid var(--edge-subtle);
-  border-left: 3px solid var(--citrus);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--ink-secondary);
+  margin: 2px 0 6px;
+  padding: 2px 0 2px 10px;
+  border: 0;
+  border-left: 2.5px solid var(--border-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-muted);
   font-size: 12.5px;
 }
 .comment-md blockquote > :first-child {
@@ -1428,11 +1416,6 @@ body {
 }
 .comment-md blockquote > :last-child {
   margin-bottom: 0;
-}
-:root[data-theme="dark"] .comment-md blockquote {
-  background: var(--surface-well);
-  border-color: var(--border);
-  border-left-color: var(--citrus);
 }
 
 .create-composer-props .composer-pill-select .ui-select-trigger,
