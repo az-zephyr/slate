@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CardDetail, CardEvent, CardParticipant, Project } from '@slate/contracts';
@@ -400,6 +400,40 @@ describe('Workspace & On-Demand Worktree', () => {
       expect(updatedExclude.match(/\.slate-worktrees\//g)?.length).toBe(1);
       expect(updatedExclude.match(/\.slate-actors\//g)?.length).toBe(1);
 
+      // Subsequent turns keep existing SKILL.md and AGENTS.md untouched (preserving content & mtime) and self-heal if removed
+      const autoGuidePath = path.join(autoRes.workDir, 'AGENTS.md');
+      writeFileSync(autoRes.skillPath, '# Frozen Skill Snapshot\n');
+      writeFileSync(autoGuidePath, '# Frozen Guide Snapshot\n');
+      const skillMtimeBefore = statSync(autoRes.skillPath).mtimeMs;
+      const guideMtimeBefore = statSync(autoGuidePath).mtimeMs;
+      await prepareCardWorkspace({
+        project: proj('auto', repoDir),
+        cardId,
+        agentId,
+        driver: 'codex',
+        credentialFile: credFile,
+        runId: 'auto-codex-2',
+        localDir,
+        sandboxDir,
+      });
+      expect(readFileSync(autoRes.skillPath, 'utf8')).toBe('# Frozen Skill Snapshot\n');
+      expect(readFileSync(autoGuidePath, 'utf8')).toBe('# Frozen Guide Snapshot\n');
+      expect(statSync(autoRes.skillPath).mtimeMs).toBe(skillMtimeBefore);
+      expect(statSync(autoGuidePath).mtimeMs).toBe(guideMtimeBefore);
+
+      rmSync(autoRes.skillPath);
+      await prepareCardWorkspace({
+        project: proj('auto', repoDir),
+        cardId,
+        agentId,
+        driver: 'codex',
+        credentialFile: credFile,
+        runId: 'auto-codex-3',
+        localDir,
+        sandboxDir,
+      });
+      expect(readFileSync(autoRes.skillPath, 'utf8')).toContain('slate-card');
+
       // Non-git shared directory installs skill without failing on git exclude
       const plainShared = await prepareCardWorkspace({
         project: proj('shared', plainDir),
@@ -415,10 +449,11 @@ describe('Workspace & On-Demand Worktree', () => {
       expect(existsSync(plainShared.skillPath)).toBe(true);
 
       // pi-agent writes .pi/skills/slate-card + AGENTS.md in auto mode and keeps git status clean in shared mode
+      const piAgentId = '22222222-2222-4222-8222-222222222222';
       const piAuto = await prepareCardWorkspace({
         project: proj('auto', repoDir),
         cardId,
-        agentId,
+        agentId: piAgentId,
         driver: 'pi-agent',
         credentialFile: credFile,
         runId: 'auto-pi',

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -26,6 +27,15 @@ export interface PreparedWorkspace {
 export interface PreparedCardWorkspace extends PreparedWorkspace {
   projectRoot: string | null;
   gitAvailable: boolean;
+}
+
+async function writeFileIfMissing(filePath: string, content: string, mode = 0o600): Promise<void> {
+  try {
+    await writeFile(filePath, content, { mode, flag: 'wx' });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'EEXIST') return;
+    throw err;
+  }
 }
 
 async function writeSlateLauncher(binDir: string, runtimeConfigFile: string): Promise<void> {
@@ -117,20 +127,20 @@ export async function prepareCardWorkspace(options: {
   const binDir = path.join(baseLocalDir, 'bins', `${agentId}-${cardId}`);
   await writeSlateLauncher(binDir, runtimeConfigFile);
 
-  const sourceSkill = path.join(root, 'skills/slate-card/SKILL.md');
-  const skillContent = await readFile(sourceSkill, 'utf8');
   const spec = DRIVER_SPECS[driver];
   const relSkillDir = spec.skillDir;
   const targetDir = path.join(workDir, relSkillDir);
   await mkdir(targetDir, { recursive: true, mode: 0o700 });
   const skillPath = path.join(targetDir, 'SKILL.md');
-  await writeFile(skillPath, skillContent, { mode: 0o600 });
+  if (!existsSync(skillPath)) {
+    const skillContent = await readFile(path.join(root, 'skills/slate-card/SKILL.md'), 'utf8');
+    await writeFileIfMissing(skillPath, skillContent);
+  }
 
   if (isSandboxOrIsolated) {
-    await writeFile(
+    await writeFileIfMissing(
       path.join(workDir, spec.guideFile),
       `请阅读并遵循 ${relSkillDir}/SKILL.md，使用 PATH 上的 slate CLI 读写与编辑任务卡片。\n`,
-      { mode: 0o600 },
     );
     if (projectRoot) {
       await ensureGitInfoExclude(projectRoot, ['.slate-actors/']);
