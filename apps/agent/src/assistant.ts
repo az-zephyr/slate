@@ -123,9 +123,10 @@ export class AssistantRunner {
     // Use read-only workspace when requested and valid; otherwise isolated empty dir.
     // When credentialFile is configured, expose a read-only `slate` CLI (list/read/events/agents only).
     const fallbackDir = path.join(local, 'assistant-sandbox', project.id);
+    const attachmentsRootDir = path.join(fallbackDir, 'attachments');
     const emptyBinDir = path.join(local, 'assistant-empty-bin');
     await Promise.all([
-      mkdir(fallbackDir, { recursive: true, mode: 0o700 }),
+      mkdir(attachmentsRootDir, { recursive: true, mode: 0o700 }),
       mkdir(emptyBinDir, { recursive: true, mode: 0o700 }),
     ]);
 
@@ -166,7 +167,7 @@ export class AssistantRunner {
     try {
       let effectiveAttachments = rawAttachments;
       if (rawAttachments.some(att => Boolean(att.localPath) && existsSync(att.localPath))) {
-        const targetDir = path.join(fallbackDir, 'attachments', run.id);
+        const targetDir = path.join(attachmentsRootDir, run.id);
         stagedDir = targetDir;
         await mkdir(targetDir, { recursive: true, mode: 0o700 });
         effectiveAttachments = await Promise.all(
@@ -189,7 +190,9 @@ export class AssistantRunner {
         return;
       }
 
-      const addDirs = stagedDir && workDir !== fallbackDir ? [stagedDir] : [];
+      // Always pass the stable project-level attachments root when running in the real workspace
+      // so resumed sessions keep identical --add-dir flags across turns with/without attachments.
+      const addDirs = workDir !== fallbackDir ? [attachmentsRootDir] : [];
       const recordFile = path.join(this.options.recordsDir, `assistant-${run.id}.json`);
 
       let lastPush = 0;

@@ -358,7 +358,7 @@ describe('AssistantRunner', () => {
     }
   });
 
-  it('stages attachments outside real project root, passes addDirs, and cleans up temp staging dir', async () => {
+  it('stages attachments under a stable addDirs root across turns and cleans up per-run staging subdir', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-assistant-attach-'));
     const uniqueProjectId = '44444444-4444-4444-8444-444444449999';
     const sandboxProjectDir = path.join(local, 'assistant-sandbox', uniqueProjectId);
@@ -370,12 +370,12 @@ describe('AssistantRunner', () => {
       const imagePath = path.join(uploadDir, 'bug-screen.png');
       writeFileSync(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
-      const runPayload = makePayload('66666666-6666-4666-8666-666666666610', '根据截图定位报错');
-      runPayload.run.projectId = uniqueProjectId;
-      runPayload.run.options.readWorkspace = true;
-      runPayload.project.id = uniqueProjectId;
-      runPayload.project.rootPath = repoDir;
-      runPayload.attachments = [
+      const runWithAttach = makePayload('66666666-6666-4666-8666-666666666610', '根据截图定位报错');
+      runWithAttach.run.projectId = uniqueProjectId;
+      runWithAttach.run.options.readWorkspace = true;
+      runWithAttach.project.id = uniqueProjectId;
+      runWithAttach.project.rootPath = repoDir;
+      runWithAttach.attachments = [
         {
           id: '99999999-9999-4999-8999-999999999999',
           projectId: uniqueProjectId,
@@ -392,11 +392,18 @@ describe('AssistantRunner', () => {
         },
       ];
 
-      const queue = [runPayload];
+      const runFollowUp = makePayload('66666666-6666-4666-8666-666666666619', '再补充排查下日志');
+      runFollowUp.run.projectId = uniqueProjectId;
+      runFollowUp.run.sessionId = 'sess-att';
+      runFollowUp.run.options.readWorkspace = true;
+      runFollowUp.project.id = uniqueProjectId;
+      runFollowUp.project.rootPath = repoDir;
+
+      const queue = [runWithAttach, runFollowUp];
       const drained = deferred<void>();
       let seenWorkDir = '';
       let seenStagedImgPath = '';
-      let seenAddDirs: string[] | undefined;
+      const seenAddDirs: Array<string[] | undefined> = [];
       let stagedExistedDuringRun = false;
 
       const driver: CliDriver = {
@@ -406,9 +413,11 @@ describe('AssistantRunner', () => {
         checkAuth: async () => ({ loginState: 'logged_in' }),
         run: async opts => {
           seenWorkDir = opts.workDir;
-          seenStagedImgPath = opts.prompt.match(/->\s*(\S+bug-screen\.png)/)?.[1] ?? '';
-          seenAddDirs = opts.addDirs;
-          stagedExistedDuringRun = Boolean(seenStagedImgPath && existsSync(seenStagedImgPath));
+          seenAddDirs.push(opts.addDirs);
+          if (!opts.sessionId) {
+            seenStagedImgPath = opts.prompt.match(/->\s*(\S+bug-screen\.png)/)?.[1] ?? '';
+            stagedExistedDuringRun = Boolean(seenStagedImgPath && existsSync(seenStagedImgPath));
+          }
           return {
             driver: 'claude-code',
             sessionId: 'sess-att',
@@ -428,7 +437,7 @@ describe('AssistantRunner', () => {
             if (!next) drained.resolve();
             return { claimed: next };
           },
-          reportAssistantRunProgress: async () => runPayload.run as ProjectAssistantRun,
+          reportAssistantRunProgress: async () => runWithAttach.run as ProjectAssistantRun,
         },
         driver,
         { agentId: AGENT_ID, agentName: 'Claude', recordsDir: tmp },
@@ -438,13 +447,15 @@ describe('AssistantRunner', () => {
       await drained.promise;
       await runner.stop();
 
-      const expectedStagedDir = path.join(sandboxProjectDir, 'attachments', runPayload.run.id);
+      const expectedAttachmentsRoot = path.join(sandboxProjectDir, 'attachments');
+      const expectedStagedDir = path.join(expectedAttachmentsRoot, runWithAttach.run.id);
       expect(seenWorkDir).toBe(repoDir);
-      expect(seenAddDirs).toEqual([expectedStagedDir]);
+      expect(seenAddDirs).toEqual([[expectedAttachmentsRoot], [expectedAttachmentsRoot]]);
       expect(seenStagedImgPath.startsWith(expectedStagedDir)).toBe(true);
       expect(stagedExistedDuringRun).toBe(true);
-      // Staged directory is cleaned up after run and repo stays untouched
+      // Per-run staged subdir is cleaned up while stable root stays available and repo stays untouched
       expect(existsSync(expectedStagedDir)).toBe(false);
+      expect(existsSync(expectedAttachmentsRoot)).toBe(true);
       expect(readdirSync(repoDir)).toEqual([]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
