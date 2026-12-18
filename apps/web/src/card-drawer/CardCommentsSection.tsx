@@ -6,19 +6,7 @@ import {
   type CommentCreateInput,
   driverLabels,
 } from '@slate/contracts';
-import {
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Copy,
-  FileText,
-  FolderOpen,
-  Reply,
-  X,
-  ZoomIn,
-} from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, FileText, FolderOpen, Reply, X, ZoomIn } from 'lucide-react';
 import { memo, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { previewAttachment, revealAttachment } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
@@ -26,12 +14,7 @@ import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { type TranslateFn, useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
 import { CardCommentComposer, type CardCommentComposerHandle, type CommentDrafts } from './CardCommentComposer';
-import {
-  COMMENT_COLLAPSE_THRESHOLD_PX,
-  getCommentThreads,
-  getDefaultExpandedCommentIds,
-  REPLY_PREVIEW_SIZE,
-} from './comment-display-utils';
+import { COMMENT_COLLAPSE_THRESHOLD_PX, getCommentThreads, REPLY_PREVIEW_SIZE } from './comment-display-utils';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
 import { formatEventTime, isAgentEligibleForProject } from './utils';
 
@@ -56,19 +39,23 @@ const CommentMarkdown = memo(MarkdownContent);
 interface CollapsibleCommentMarkdownProps {
   text: string;
   mentionNames?: string[];
-  defaultExpanded: boolean;
 }
 
-function CollapsibleCommentMarkdown({ text, mentionNames, defaultExpanded }: CollapsibleCommentMarkdownProps) {
+function CollapsibleCommentMarkdown({ text, mentionNames }: CollapsibleCommentMarkdownProps) {
   const { t } = useI18n();
   const contentRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [expanded, setExpanded] = useState(false);
 
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
-    setOverflows(el.scrollHeight > COMMENT_COLLAPSE_THRESHOLD_PX);
+    const measure = () => setOverflows(el.scrollHeight > COMMENT_COLLAPSE_THRESHOLD_PX);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el.firstElementChild ?? el);
+    return () => observer.disconnect();
   }, []);
 
   const isCollapsed = overflows && !expanded;
@@ -85,17 +72,7 @@ function CollapsibleCommentMarkdown({ text, mentionNames, defaultExpanded }: Col
           aria-expanded={!isCollapsed}
           onClick={() => setExpanded(prev => !prev)}
         >
-          {isCollapsed ? (
-            <>
-              <span>{t('card.comments.expandFull')}</span>
-              <ChevronDown size={13} aria-hidden="true" />
-            </>
-          ) : (
-            <>
-              <span>{t('card.comments.collapse')}</span>
-              <ChevronUp size={13} aria-hidden="true" />
-            </>
-          )}
+          {isCollapsed ? t('card.comments.expandFull') : t('card.comments.collapse')}
         </button>
       )}
     </div>
@@ -182,7 +159,6 @@ export function CardCommentsSection({
     return map;
   }, [agents]);
 
-  const defaultExpandedIds = useMemo(() => getDefaultExpandedCommentIds(comments), [comments]);
   const { visibleThreads, hiddenCount } = useMemo(
     () => getCommentThreads(comments, showAllComments, expandedThreads, replyingToId),
     [comments, showAllComments, expandedThreads, replyingToId],
@@ -284,7 +260,7 @@ export function CardCommentsSection({
     }
   }
 
-  function renderComposer(replyTo: CardEvent | null, rootId?: string) {
+  function renderComposer(replyTo: CardEvent | null) {
     return (
       <CardCommentComposer
         ref={composerRef}
@@ -301,7 +277,6 @@ export function CardCommentsSection({
           const id = await onSubmitComment(payload);
           if (!id) return false;
           setReplyingToId(null);
-          if (rootId) setThreadExpanded(rootId, true);
           window.requestAnimationFrame(() => scrollAndHighlightComment(id));
           return true;
         }}
@@ -441,13 +416,7 @@ export function CardCommentsSection({
               <span>{activeDetailResponse.summary}</span>
             </div>
           )}
-          {text && (
-            <CollapsibleCommentMarkdown
-              text={text}
-              mentionNames={mentionNames}
-              defaultExpanded={defaultExpandedIds.has(ev.id)}
-            />
-          )}
+          {text && <CollapsibleCommentMarkdown text={text} mentionNames={mentionNames} />}
           {evImages.length > 0 && (
             <div className={`comment-image-grid${evImages.length === 1 ? ' is-single' : ''}`}>
               {evImages.map((img, idx) => (
@@ -529,7 +498,7 @@ export function CardCommentsSection({
             </div>
           )}
         </div>
-        {editing && renderComposer(ev, rootId)}
+        {editing && renderComposer(ev)}
       </article>
     );
   }
@@ -562,41 +531,36 @@ export function CardCommentsSection({
               {renderComment(root, root.id)}
               {replyCount > 0 && (
                 <div className="comment-replies">
-                  {!expanded && replyCount > REPLY_PREVIEW_SIZE && (
-                    <div className="thread-fold-row">
-                      <button
-                        type="button"
-                        className="thread-toggle"
-                        aria-expanded={false}
-                        onClick={() => setThreadExpanded(root.id, true)}
-                      >
-                        <ChevronDown size={13} aria-hidden="true" />
-                        <span>
-                          {t('card.comments.expandReplies', {
-                            hidden: replyCount - REPLY_PREVIEW_SIZE,
-                            count: replyCount,
-                          })}
-                        </span>
-                      </button>
-                      <span className="thread-fold-line" aria-hidden="true" />
-                    </div>
-                  )}
                   {replies.map(({ event, target }) => renderComment(event, root.id, target))}
-                  {expanded && replyCount > REPLY_PREVIEW_SIZE && (
-                    <div className="thread-fold-row is-expanded">
-                      <button
-                        type="button"
-                        className="thread-toggle"
-                        aria-expanded={true}
-                        onClick={() => {
-                          if (editingEarlierReply) setReplyingToId(null);
-                          setThreadExpanded(root.id, false);
-                        }}
-                      >
-                        <ChevronUp size={13} aria-hidden="true" />
-                        <span>{t('card.comments.collapseReplies')}</span>
-                      </button>
-                      <span className="thread-fold-line" aria-hidden="true" />
+                  {replyCount > REPLY_PREVIEW_SIZE && (
+                    <div className="thread-fold-row">
+                      {!expanded ? (
+                        <>
+                          <span className="thread-fold-summary">
+                            {t('card.comments.repliesSummary', { count: replyCount })}
+                          </span>
+                          <button
+                            type="button"
+                            className="thread-toggle"
+                            aria-expanded={false}
+                            onClick={() => setThreadExpanded(root.id, true)}
+                          >
+                            {t('card.comments.viewMoreReplies')}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="thread-toggle is-collapse"
+                          aria-expanded={true}
+                          onClick={() => {
+                            if (editingEarlierReply) setReplyingToId(null);
+                            setThreadExpanded(root.id, false);
+                          }}
+                        >
+                          {t('card.comments.collapseReplies')}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

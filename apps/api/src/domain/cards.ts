@@ -48,7 +48,7 @@ export {
 export { createCardDecision, dismissCardDecision, resolveCardDecision } from './cards/decisions.js';
 export { addCardOutput, deleteCardOutput, getOutputLocalPath, previewOutputFile } from './cards/outputs.js';
 export { getCardDetail, listCards } from './cards/queries.js';
-export { appendCardRunSteps, listCardRuns } from './cards/runs.js';
+export { appendCardRunSteps, listCardRuns, reconcileStaleRuns } from './cards/runs.js';
 
 export async function createCard(
   pool: Pool,
@@ -133,7 +133,7 @@ export async function createCard(
         }
       }
     } else {
-      await touchParticipant(client, cardId, actor.id, 'idle', `创建了任务卡片「${input.title}」`);
+      await touchParticipant(client, cardId, actor.id, `创建了任务卡片「${input.title}」`);
     }
 
     await appendEvent(
@@ -336,13 +336,13 @@ export async function updateCard(
     if (input.expectedVersion !== undefined && current.version !== input.expectedVersion) {
       throw new HttpError(
         409,
-        `Card version conflict: expected v${input.expectedVersion}, but latest is v${current.version}. Run slate read to fetch the latest content and retry.`,
+        `Card version conflict: expected v${input.expectedVersion}, but latest is v${current.version}.`,
         {
           expectedVersion: input.expectedVersion,
           currentVersion: current.version,
           currentStatus: current.status,
           checklist: beforeSnapshot.checklist,
-          hint: 'Concurrent edit detected. Run slate read to inspect the latest body and checklist, then retry slate update with the latest version (checklistOps is recommended for concurrent checklist edits).',
+          hint: 'Card was modified concurrently (latest checklist is included in the error payload). Run slate read if you need the latest body or full card details.',
         },
       );
     }
@@ -445,7 +445,7 @@ export async function updateCard(
           JSON.stringify(afterSnapshot),
         ],
       );
-      if (actor.kind === 'agent') await touchParticipant(client, cardId, actor.id, undefined, summary);
+      if (actor.kind === 'agent') await touchParticipant(client, cardId, actor.id, summary);
       await appendEvent(
         client,
         current.project_id,
@@ -556,8 +556,7 @@ export async function changeCardStatus(
     );
 
     if (actor.kind === 'agent' && statusChanged) {
-      const state = input.status === 'doing' ? 'running' : 'idle';
-      await touchParticipant(client, cardId, actor.id, state, input.note?.trim() || `将状态改为 ${input.status}`);
+      await touchParticipant(client, cardId, actor.id, input.note?.trim() || `将状态改为 ${input.status}`);
     }
 
     if (statusChanged) {
@@ -598,15 +597,18 @@ export async function changeCardStatus(
              FROM card_participants cp
              JOIN agents a ON a.id = cp.agent_id
              WHERE cp.card_id = $1
-               AND (cp.state = 'running' OR (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+               AND cp.processing_until IS NOT NULL
+               AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
             [cardId],
           )
         ).rows;
         for (const running of runningAgents) {
           await client.query(
             `UPDATE card_participants
-             SET state = 'paused',
-                 activity_text = '卡片已移回待办，已自动停止',
+             SET activity_text = '',
+                 last_outcome = 'stopped',
+                 last_outcome_event_id = COALESCE(processing_event_id, last_outcome_event_id),
+                 last_outcome_summary = '卡片已移回待办，已自动停止',
                  processing_event_id = NULL,
                  processing_until = NULL,
                  updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
@@ -686,7 +688,8 @@ export async function archiveCard(
           `SELECT agent_id
            FROM card_participants
            WHERE card_id = $1
-             AND (state = 'running' OR (processing_until IS NOT NULL AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+             AND processing_until IS NOT NULL
+             AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
           [cardId],
         )
       ).rows;
@@ -737,7 +740,8 @@ export async function deleteCard(
         `SELECT agent_id
          FROM card_participants
          WHERE card_id = $1
-           AND (state = 'running' OR (processing_until IS NOT NULL AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+           AND processing_until IS NOT NULL
+           AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
         [cardId],
       )
     ).rows;

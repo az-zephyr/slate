@@ -35,6 +35,19 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
         text: '@Antigravity 写页面',
         targetActorIds: [TEST_AGENT_ID],
       });
+      const evDecisionResolved: CardEvent = {
+        ...evForMe,
+        id: '55555555-5555-4555-8555-555555555553',
+        serverSeq: '3',
+        type: 'decision_resolved',
+        data: {
+          decisionId: 'd-1',
+          question: '采用哪种方案？',
+          selectedOptionId: 'a',
+          selectedOptionLabel: '方案 A',
+          targetActorIds: [TEST_AGENT_ID],
+        },
+      };
 
       expect(isTargetedToAgent(evForOther, TEST_AGENT_ID)).toBe(false);
       expect(isTargetedToAgent(evForMe, TEST_AGENT_ID)).toBe(true);
@@ -63,8 +76,9 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
           events: async () => {
             eventsCall++;
             if (eventsCall === 1) return { events: [], nextCursor: '0', hasMore: false };
-            if (eventsCall === 2) return { events: [evForOther, evForMe], nextCursor: '2', hasMore: false };
-            return { events: [], nextCursor: '2', hasMore: false };
+            if (eventsCall === 2)
+              return { events: [evForOther, evForMe, evDecisionResolved], nextCursor: '3', hasMore: false };
+            return { events: [], nextCursor: '3', hasMore: false };
           },
           card: async () => card,
           project: async () => project,
@@ -87,6 +101,8 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       expect(runs).toHaveLength(1);
       expect(runs[0]?.prompt).toContain('Antigravity');
       expect(runs[0]?.prompt).toContain('写页面');
+      expect(runs[0]?.prompt).toContain('用户已拍板决策「采用哪种方案？」：');
+      expect(runs[0]?.prompt).toContain('- 选择方案：方案 A');
       expect(runs[0]?.skipPermissions).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -262,7 +278,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       await loop.stop();
 
       expect(prompts).toHaveLength(1);
-      expect(prompts[0]).toContain('用户已将此任务移入「进行中」并指派给你开始执行');
+      expect(prompts[0]).toContain('用户将卡片状态从 todo 调整为 doing');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

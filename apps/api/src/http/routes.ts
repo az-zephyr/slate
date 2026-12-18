@@ -320,7 +320,8 @@ export function registerRoutes(
            FROM card_participants cp
            JOIN cards c ON c.id = cp.card_id
            WHERE c.project_id = $1
-             AND (cp.state = 'running' OR (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+             AND cp.processing_until IS NOT NULL
+             AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
           [id],
         )
       ).rows;
@@ -402,7 +403,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/attachments/:id/reveal', async request => {
-    requireHuman(request, 'reveal files in Finder');
+    requireHuman(request, 'reveal files in the local file manager');
     const localPath = await getAttachmentLocalPath(pool, request.actor, idParam(request), options.uploadsRoot);
     await revealFile(localPath);
     return { ok: true as const, localPath };
@@ -521,7 +522,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/cards/:id/outputs/:outputId/reveal', async request => {
-    requireHuman(request, 'reveal output files in Finder');
+    requireHuman(request, 'reveal output files in the local file manager');
     const localPath = await getOutputLocalPath(
       pool,
       request.actor,

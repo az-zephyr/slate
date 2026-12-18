@@ -1,5 +1,5 @@
 import type { CardColor, CardEvent, CardRevision, CardStatus, ChecklistItem, Priority } from '@slate/contracts';
-import { ArrowRight, Check, CircleHelp, Copy, FileDiff, ListTree, X } from 'lucide-react';
+import { ArrowRight, Check, CircleCheck, CircleHelp, Copy, FileDiff, ListTree, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCardColorLabel, getCardStatusLabel, getPriorityLabel, type TranslateFn, useI18n } from '../i18n';
 import { formatEventTime } from './utils';
@@ -115,6 +115,9 @@ function AuditIcon({ type }: { type: CardEvent['type'] }) {
   }
   if (type === 'decision_created') {
     return <CircleHelp size={14} className="audit-glyph" aria-hidden="true" />;
+  }
+  if (type === 'decision_resolved') {
+    return <CircleCheck size={14} className="audit-glyph" aria-hidden="true" />;
   }
   return (
     <svg className="audit-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -278,6 +281,18 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
                             {typeof ev.data.question === 'string' && ev.data.question && (
                               <span className="audit-note"> · {ev.data.question}</span>
                             )}
+                          </span>
+                        )}
+                        {ev.type === 'decision_resolved' && (
+                          <span className="audit-desc">
+                            {t('card.audit.decisionResolved')}
+                            {typeof ev.data.selectedOptionLabel === 'string' && ev.data.selectedOptionLabel && (
+                              <>
+                                {' '}
+                                <strong>{ev.data.selectedOptionLabel}</strong>
+                              </>
+                            )}
+                            {note && <span className="audit-note"> · {note}</span>}
                           </span>
                         )}
                         {rev && changedFields.length > 0 && (

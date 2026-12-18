@@ -319,5 +319,43 @@ describe('Agents API', () => {
       agentId: reg.agent.id,
       runId: assistantRun.id,
     });
+    expect(published).toContainEqual({
+      type: 'command',
+      command: 'agent-deleted',
+      agentId: reg.agent.id,
+    });
+  });
+
+  it('prefers logged-in online agents over logged-out agents for project default fallback', async () => {
+    const codex = await registerAgent({ name: 'Codex', driver: 'codex' });
+    const claude = await registerAgent({ name: 'Claude Code', driver: 'claude-code' });
+
+    await app.inject({
+      method: 'POST',
+      url: '/v1/agents/presence',
+      headers: { authorization: `Bearer ${codex.token}` },
+      payload: {
+        adapterInstanceId: 'codex-1',
+        hostLabel: 'MacBook',
+        sseConnected: true,
+        lastEventCursor: '0',
+        loginState: 'logged_out',
+      },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/v1/agents/presence',
+      headers: { authorization: `Bearer ${claude.token}` },
+      payload: {
+        adapterInstanceId: 'claude-1',
+        hostLabel: 'MacBook',
+        sseConnected: true,
+        lastEventCursor: '0',
+        loginState: 'logged_in',
+      },
+    });
+
+    const project = await createProject({ name: '登录优先项目', rootPath: sandboxDir });
+    expect(await getProjectDefaultAgentId(project.id)).toBe(claude.agent.id);
   });
 });

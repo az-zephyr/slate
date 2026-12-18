@@ -1,4 +1,4 @@
-import type { StreamFrame } from './api.js';
+import { isCredentialInvalidError, type StreamFrame } from './api.js';
 
 export interface WatchableLoop {
   tick(): Promise<boolean>;
@@ -36,6 +36,7 @@ export async function watchEvents(
   log: (msg: string) => void = () => {},
   presence?: WatchPresence,
   assistant?: WatchAssistant,
+  onCredentialInvalid?: () => void,
 ) {
   let dirty = false;
   let draining = false;
@@ -51,7 +52,11 @@ export async function watchEvents(
           more = await loop.tick();
         }
       }
-    } catch {
+    } catch (err) {
+      if (isCredentialInvalidError(err)) {
+        onCredentialInvalid?.();
+        return;
+      }
       if (!signal.aborted) log('拉取事件暂失败，稍后重试');
     } finally {
       draining = false;
@@ -96,6 +101,7 @@ export async function watchEvents(
                 if (payload.command === 'stop-agent' && payload.cardId) loop.abortCard(payload.cardId);
                 else if (payload.command === 'assistant-run') assistant?.trigger();
                 else if (payload.command === 'stop-assistant-run' && payload.runId) assistant?.abortRun(payload.runId);
+                else if (payload.command === 'agent-deleted') onCredentialInvalid?.();
                 else presence?.command();
               } else {
                 presence?.command();
@@ -105,7 +111,11 @@ export async function watchEvents(
             }
           }
         });
-      } catch {
+      } catch (err) {
+        if (isCredentialInvalidError(err)) {
+          onCredentialInvalid?.();
+          break;
+        }
         // Reconnect below.
       } finally {
         clearTimeout(staleTimer);

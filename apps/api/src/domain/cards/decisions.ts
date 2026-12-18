@@ -53,7 +53,7 @@ export async function createCardDecision(
       ],
     );
 
-    await touchParticipant(client, cardId, actor.id, 'paused', '等待你确认决策');
+    await touchParticipant(client, cardId, actor.id, '发起了待确认决策');
 
     await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
       cardId,
@@ -79,7 +79,7 @@ export async function createCardDecision(
   const row = (await pool.query<DecisionRow>(`${DECISION_SELECT} WHERE d.id = $1`, [decisionId])).rows[0]!;
   return {
     ...mapDecision(row),
-    hint: '已创建待确认决策并记录到审计日志，你的参与态已置为暂停；无需再调用 slate comment 重复提问，请结束本轮等待人确认。',
+    hint: '待确认决策已展示在卡片决策区并记入审计日志（不会自动发评论，也不中断当前进程）；用户拍板后系统会唤醒你。',
   };
 }
 
@@ -119,10 +119,9 @@ export async function resolveCardDecision(
       [decisionId, input.optionId ?? null, selectedOptionLabel, note],
     );
 
-    const commentParts: string[] = [];
-    if (selectedOptionLabel) commentParts.push(`【已拍板：${selectedOptionLabel}】`);
-    else commentParts.push('【已回复确认】');
-    if (note) commentParts.push(note);
+    await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
+      cardId,
+    ]);
 
     let canWakeAgent = false;
     if (input.wakeAgent) {
@@ -143,14 +142,15 @@ export async function resolveCardDecision(
       current.project_id,
       cardId,
       actor,
-      'comment',
+      'decision_resolved',
       {
-        text: commentParts.join(' '),
         decisionId,
+        question: row.question,
+        agentId: row.agent_id,
+        agentName: row.agent_name,
         selectedOptionId: input.optionId ?? null,
         selectedOptionLabel,
-        mentions: targetActorIds,
-        mentionNames: targetActorIds.length ? [row.agent_name] : [],
+        ...(note ? { note } : {}),
         targetActorIds,
         routingReason: targetActorIds.length ? 'reply' : 'none',
       },

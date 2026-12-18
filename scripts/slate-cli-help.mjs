@@ -68,7 +68,7 @@ const COMMAND_HELP = {
     "用法：slate output [cardId] <<'JSON' ... JSON",
     '      slate output [cardId] --file <filePath> [--filename <名称>] [--summary <简短说明>] [--mime <mime>] [--branch <branch>] [--url <url>]',
     '      slate output [cardId] --delete <outputId>',
-    '说明：仅用于挂载或移除独立交付产出物（普通代码改动/分支无需调用 output，直接提交到 worktree 分支并在 slate comment 汇报即可）。summary 可省略，或仅写一句话说明，勿塞长篇总结。支持：',
+    '说明：挂载或移除卡片产出物（支持托管文档、文件/图片、仓库路径、Git 分支或外部链接）。支持：',
     '  1) 托管文档报告：JSON 传入 filename + content（长篇调研/方案 Markdown，上限 200K 字符，可选 mimeType），文件名直接作为展示名、自动托管落盘不修改原目录；',
     '  2) 托管文件/图片：直接传 --file <本地文件>（上限 20MB，可用 --filename 指定可读展示文件名，自动上传并挂载到产出区），或先 slate upload 后传 attachmentId；',
     '  3) 外部链接或显式文件引用：JSON 传入 url / path / branch（可选 label/summary）；',
@@ -82,7 +82,7 @@ const COMMAND_HELP = {
   ].join('\n'),
   ask: [
     "用法：slate ask [cardId] <<'JSON' ... JSON",
-    '说明：遇到需要人工拍板的取舍/阻塞时发起结构化待确认决策。调用后会自动写入评论并暂停当前轮次，无需再调用 slate comment。',
+    '说明：在卡片决策区发起结构化待确认决策，并写入 decision_created 审计事件（不会自动发表评论，也不会中断当前进程）；用户拍板后会写入 decision_resolved 事件并唤醒提问 Agent。',
     '字段：question(必填), context?, options?(可省略作开放式提问；提供时须为 2~6 项且 id 唯一，支持对象或字符串简写)',
     "示例：slate ask <<'JSON'",
     '{"question":"是否保留旧接口兼容？","options":[{"id":"keep","label":"保留兼容","recommended":true},{"id":"drop","label":"直接移除"}]}',
@@ -96,7 +96,7 @@ const COMMAND_HELP = {
   ].join('\n'),
   worktree: [
     '用法：slate worktree [cardId]',
-    '说明：在项目绑定含提交历史的 Git 仓库时，按需为当前 Agent 创建或复用独立 Git worktree 与隔离分支（slate/<cardShort>/<driver>-<actorShort>），并自动上报给看板协作者状态；仅需调研/方案/评审/文档时无需调用。',
+    '说明：当项目绑定了含提交历史的 Git 仓库且隔离模式非 shared 时，为当前 Agent 创建或复用独立 Git worktree 与专属分支（slate/<cardShort>/<driver>-<actorShort>），并自动上报给协作者状态。',
     '示例：slate worktree',
   ].join('\n'),
 };
@@ -127,10 +127,10 @@ export function formatUsage(readOnly = false) {
     '  update   编辑卡片内容或通过 checklistOps 增量更新清单（支持 expectedVersion 乐观锁）',
     '  status   切换状态（todo|doing|review）',
     '  comment  发表完成总结、进展汇报、审查意见或附图说明（用户主阅读区）',
-    '  output   仅挂载独立交付产出物（托管 Markdown 报告 content、--file 上传文件/截图、或外链；普通代码改动无需调用）',
-    '  ask      发起结构化人工决策并挂起等待确认',
+    '  output   挂载或移除卡片产出物（托管报告 content、--file 上传文件、仓库路径/分支或外链）',
+    '  ask      在卡片决策区发起结构化人工决策（不自动发评论，不中断当前进程）',
     '  upload   托管本机图片或普通文件（供卡片附件或评论附件引用；任务交付物请用 output）',
-    '  worktree 按需为改代码任务申请或复用独立 Git worktree 与隔离分支',
+    '  worktree 为当前 Agent 创建或复用独立 Git worktree 与隔离分支',
     '运行 slate <子命令> --help 查看具体参数与 JSON 示例。',
   ].join('\n');
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import type { AgentLoginProgress, AgentPresenceAck } from '@slate/contracts';
-import type { BoardApi } from './api.js';
+import { type BoardApi, isCredentialInvalidError } from './api.js';
 import type { CliDriver } from './drivers/index.js';
 
 type PendingLogin = NonNullable<AgentPresenceAck['pendingLoginRequest']>;
@@ -41,6 +41,7 @@ export class AgentPresenceReporter {
       onIdle?: () => void;
     },
     private readonly log: (msg: string) => void = () => {},
+    private readonly onCredentialInvalid?: () => void,
   ) {}
 
   async start() {
@@ -84,7 +85,11 @@ export class AgentPresenceReporter {
             ...(auth.loginMessage ? { loginMessage: auth.loginMessage } : {}),
           });
           if (!this.stopping.signal.aborted) this.acceptLogin(ack.pendingLoginRequest);
-        } catch {
+        } catch (err) {
+          if (isCredentialInvalidError(err)) {
+            this.onCredentialInvalid?.();
+            break;
+          }
           if (!this.stopping.signal.aborted) this.log('心跳上报暂不可用，下一周期重试');
         }
       }

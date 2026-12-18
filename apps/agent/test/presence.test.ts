@@ -1,6 +1,7 @@
 import type { AgentLoginProgress, AgentPresenceAck, AgentPresenceReport } from '@slate/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentLoginProgressResponse } from '../src/api.js';
+import { BoardApiError } from '../src/api.js';
 import type { CliDriver } from '../src/drivers/index.js';
 import { AgentPresenceReporter } from '../src/presence.js';
 
@@ -141,6 +142,32 @@ describe('AgentPresenceReporter', () => {
     // Post-stop reports are ignored
     await reporter.report();
     expect(payloads).toHaveLength(3);
+  });
+
+  it('invokes onCredentialInvalid without retry noise on 401 presence response', async () => {
+    const logs: string[] = [];
+    let invalidated = 0;
+    const api = {
+      presence: vi.fn(async () => {
+        throw new BoardApiError(401, '看板 API 401: Agent credential is invalid or has been deleted');
+      }),
+      loginProgress: vi.fn(async (id: string, body: AgentLoginProgress) => makeLoginProgressResponse(id, body)),
+    };
+    const driver = makeDriver();
+    const loop = { state: { cursor: 'cur-1' }, busy: false, loginBlocked: false };
+    const reporter = new AgentPresenceReporter(
+      api,
+      driver,
+      loop,
+      msg => logs.push(msg),
+      () => {
+        invalidated += 1;
+      },
+    );
+
+    await reporter.report();
+    expect(invalidated).toBe(1);
+    expect(logs).toEqual([]);
   });
 
   it('waits for busy loop, streams device login progress, deduplicates request ids, and succeeds', async () => {

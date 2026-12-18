@@ -121,7 +121,7 @@ export async function addComment(
         }
       }
     } else {
-      await touchParticipant(client, cardId, actor.id, undefined, bodyPreview(input.text || '添加了附件评论'));
+      await touchParticipant(client, cardId, actor.id, bodyPreview(input.text || '添加了附件评论'));
     }
 
     await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
@@ -236,10 +236,18 @@ export async function stopCardAgent(
     }
 
     await client.query(
-      `INSERT INTO card_participants(card_id, agent_id, state, activity_text, processing_event_id, processing_until, updated_at)
-       VALUES($1, $2, 'paused', '已请求停止', NULL, NULL, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
+      `INSERT INTO card_participants(
+         card_id, agent_id, activity_text, processing_event_id, processing_until,
+         last_outcome, last_outcome_event_id, last_outcome_summary, updated_at
+       )
+       VALUES($1, $2, '', NULL, NULL, 'stopped', NULL, '已请求停止', strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
        ON CONFLICT(card_id, agent_id) DO UPDATE SET
-         state = 'paused', activity_text = '已请求停止', processing_event_id = NULL, processing_until = NULL,
+         activity_text = '',
+         processing_event_id = NULL,
+         processing_until = NULL,
+         last_outcome = 'stopped',
+         last_outcome_event_id = COALESCE(card_participants.processing_event_id, card_participants.last_outcome_event_id),
+         last_outcome_summary = '已请求停止',
          updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
       [cardId, agentId],
     );
@@ -270,10 +278,9 @@ export async function reportProcessing(
     const current = await readCardRow(client, cardId);
     assertAgentProjectAccess(actor, current.project_id);
     await client.query(
-      `INSERT INTO card_participants(card_id, agent_id, state, activity_text, work_dir, branch, processing_event_id, processing_until, updated_at)
-       VALUES($1, $2, 'running', $3, $4, $5, $6, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+120 seconds'), strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
+      `INSERT INTO card_participants(card_id, agent_id, activity_text, work_dir, branch, processing_event_id, processing_until, updated_at)
+       VALUES($1, $2, $3, $4, $5, $6, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+120 seconds'), strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
        ON CONFLICT(card_id, agent_id) DO UPDATE SET
-         state = 'running',
          activity_text = CASE WHEN $3 <> '' THEN $3 ELSE card_participants.activity_text END,
          work_dir = COALESCE($4, card_participants.work_dir),
          branch = COALESCE($5, card_participants.branch),
@@ -320,12 +327,8 @@ export async function clearProcessing(
 
     const existing = (
       await client.query<{
-        state: 'idle' | 'running' | 'paused';
         processing_event_id: string | null;
-      }>(`SELECT state, processing_event_id FROM card_participants WHERE card_id = $1 AND agent_id = $2`, [
-        cardId,
-        actor.id,
-      ])
+      }>(`SELECT processing_event_id FROM card_participants WHERE card_id = $1 AND agent_id = $2`, [cardId, actor.id])
     ).rows[0];
 
     const resolvedEventId = input?.eventId ?? existing?.processing_event_id ?? null;
@@ -365,8 +368,7 @@ export async function clearProcessing(
     if (resolvedOutcome !== null) {
       await client.query(
         `UPDATE card_participants
-         SET state = CASE WHEN state = 'paused' THEN 'paused' ELSE 'idle' END,
-             activity_text = CASE WHEN state = 'paused' THEN activity_text ELSE '' END,
+         SET activity_text = '',
              processing_event_id = NULL,
              processing_until = NULL,
              last_outcome = $3,
@@ -379,8 +381,7 @@ export async function clearProcessing(
     } else {
       await client.query(
         `UPDATE card_participants
-         SET state = CASE WHEN state = 'paused' THEN 'paused' ELSE 'idle' END,
-             activity_text = CASE WHEN state = 'paused' THEN activity_text ELSE '' END,
+         SET activity_text = '',
              processing_event_id = NULL,
              processing_until = NULL,
              updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')

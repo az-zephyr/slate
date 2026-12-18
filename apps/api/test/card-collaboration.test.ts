@@ -417,7 +417,9 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
 
     const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
     expect(detail.status).toBe('todo');
-    expect(detail.participants[0].state).toBe('paused');
+    expect('state' in detail.participants[0]).toBe(false);
+    expect(detail.participants[0].lastOutcome).toBe('stopped');
+    expect(detail.participants[0].lastOutcomeSummary).toBe('卡片已移回待办，已自动停止');
     expect(detail.participants[0].processing).toBe(false);
 
     const stopEv = detail.events.find((e: { type: string }) => e.type === 'agent_stop_requested');

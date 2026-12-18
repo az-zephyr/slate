@@ -192,6 +192,8 @@ export async function pickFallbackProjectDefaultAgent(client: Client, projectId:
        FROM agents
        WHERE enabled = 1 AND (project_id IS NULL OR project_id = $1)
        ORDER BY
+         (last_heartbeat_at IS NOT NULL AND last_heartbeat_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 seconds') AND login_state = 'logged_in') DESC,
+         (login_state = 'logged_in') DESC,
          (last_heartbeat_at IS NOT NULL AND last_heartbeat_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 seconds')) DESC,
          (project_id IS NOT NULL) DESC,
          created_at ASC,
@@ -311,7 +313,8 @@ export async function deleteAgent(pool: Pool, agentId: string, publish?: Publish
         `SELECT card_id
          FROM card_participants
          WHERE agent_id = $1
-           AND (state = 'running' OR (processing_until IS NOT NULL AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')))`,
+           AND processing_until IS NOT NULL
+           AND processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
         [agentId],
       )
     ).rows;
@@ -351,6 +354,11 @@ export async function deleteAgent(pool: Pool, agentId: string, publish?: Publish
         runId: run.id,
       });
     }
+    notifyAfterCommit(client, publish, {
+      type: 'command',
+      command: 'agent-deleted',
+      agentId,
+    });
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_deleted' });
   });
   return { ok: true as const };

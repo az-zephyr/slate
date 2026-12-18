@@ -14,7 +14,6 @@ function makeParticipant(overrides = {}) {
     agentId: overrides.agentId ?? 'agent-1',
     agentName: overrides.agentName ?? 'Codex',
     driver: overrides.driver ?? 'codex',
-    state: overrides.state ?? 'idle',
     processing: overrides.processing ?? false,
     activityText: overrides.activityText ?? '',
     workDir: overrides.workDir ?? null,
@@ -155,14 +154,19 @@ test('getCollaboratorStatusInfo formats running, failed, no_write, stopped, and 
   assert.equal(noWrite.activityLabel, '上轮未写入卡片');
   assert.match(noWrite.activityTooltip ?? '', /未写入更新/);
 
-  const paused = getCollaboratorStatusInfo(
-    makeParticipant({ state: 'paused', lastOutcome: 'stopped', lastOutcomeSummary: '卡片已移回待办，已自动停止' }),
-  );
-  assert.equal(paused.tone, 'stopped');
-  assert.equal(paused.dotClass, 'dot warning');
-  assert.equal(paused.activityLabel, '卡片已移回待办，已自动停止');
+  const waiting = getCollaboratorStatusInfo(makeParticipant({}), 'zh-CN', { hasPendingDecision: true });
+  assert.equal(waiting.tone, 'waiting');
+  assert.equal(waiting.dotClass, 'dot warning');
+  assert.equal(waiting.activityLabel, '等待你确认决策');
 
-  const idle = getCollaboratorStatusInfo(makeParticipant({ state: 'idle' }));
+  const stopped = getCollaboratorStatusInfo(
+    makeParticipant({ lastOutcome: 'stopped', lastOutcomeSummary: '卡片已移回待办，已自动停止' }),
+  );
+  assert.equal(stopped.tone, 'stopped');
+  assert.equal(stopped.dotClass, 'dot warning');
+  assert.equal(stopped.activityLabel, '卡片已移回待办，已自动停止');
+
+  const idle = getCollaboratorStatusInfo(makeParticipant({}));
   assert.equal(idle.tone, 'idle');
   assert.equal(idle.dotClass, 'dot muted');
   assert.equal(idle.activityLabel, '空闲');

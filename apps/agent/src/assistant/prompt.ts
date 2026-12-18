@@ -13,7 +13,7 @@ const STATUS_DISPLAY_ORDER: Record<CardStatus, number> = {
 function formatAssistantAttachments(attachments: CardAttachment[] | undefined): string[] {
   if (!attachments || attachments.length === 0) return [];
   return [
-    `用户随本次请求附带了 ${attachments.length} 个本机附件（请优先查看这些图片或读取文件内容，再据此生成标题、任务文档与清单）：\n${attachments
+    `用户随本次请求附带了 ${attachments.length} 个本机附件：\n${attachments
       .map(
         (a, idx) =>
           `${idx + 1}. [${a.kind === 'image' ? '图片' : '文件'}] ${a.filename}（${a.mimeType}，${a.sizeBytes} bytes）-> ${a.localPath}`,
@@ -119,9 +119,10 @@ export function buildAssistantPrompt(
   const isResume = Boolean(options?.isResume);
   const compactAgents = agents.map(a => ({ id: a.id, name: a.name, driver: a.driver, online: a.online }));
 
+  const targetField = run.kind === 'card_draft' ? '`drafts`' : '`proposals`';
   const readOnlyCliRule = hasReadOnlyCli
-    ? '1. 仅起草卡片或提案，不要直接动手实现任务：绝对不要修改任何本地文件，不要运行 git 写操作，也不要执行任何写入看板的命令。你可以按需使用 PATH 上的只读 `slate` CLI（仅限 `slate list` / `slate read <cardId>` / `slate events [cursor] [limit] [cardId]` / `slate agents`）深入查看卡片完整正文、评论与待确认项；所有看板变更必须通过最终 `proposals` 交给人确认。'
-    : '1. 仅起草卡片或提案，不要直接动手实现任务：绝对不要修改任何本地文件，不要运行 git 写操作，也不要调用 `slate` CLI 写入看板。';
+    ? `1. 本轮为只读模式：禁止修改任何本地文件、执行 git 写操作或写入看板。PATH 上提供只读 \`slate\` CLI（仅开放 \`slate list\` / \`slate read <cardId>\` / \`slate events [cursor] [limit] [cardId]\` / \`slate agents\`），可按需查阅卡片详情与历史；所有看板草稿或变更建议须通过末尾 \`slate-json\` 中的 ${targetField} 交由用户确认。`
+    : '1. 本轮为只读模式：禁止修改任何本地文件、执行 git 写操作或调用 `slate` CLI 写入看板。';
 
   const cardsContextLine = formatCardsContext(cards, {
     includeExistingCards: run.options.includeExistingCards,
@@ -131,12 +132,8 @@ export function buildAssistantPrompt(
 
   const workspaceGuidance =
     run.options.readWorkspace && project.rootPath?.trim()
-      ? [
-          `已开启只读工作区（${resolveUserPath(project.rootPath)}），请按需只读抽查（严禁写入或修改任何文件）：`,
-          '- 拆卡规划、定位代码问题、核对技术方案或排查风险时，主动只读查阅相关目录和文件（先定位目录与关键文件再精读），让标题、文档与清单贴合真实代码；',
-          '- 纯看板汇总、进度梳理或去重清理等卡片级整理以看板卡片信息为主，仅在需要核对真实实现时按需抽查，避免无意义全仓盲扫拖慢响应。',
-        ].join('\n')
-      : '本轮不需要扫描代码仓库，直接基于项目与卡片信息完成整理。';
+      ? `工作区状态：已挂载项目目录（${resolveUserPath(project.rootPath)}），仅供只读查阅（严禁写入或修改任何文件）。`
+      : '工作区状态：未开启代码目录访问，当前为空沙箱目录，仅基于项目与看板信息作答。';
 
   const common = [
     `你是 Slate 看板的项目级助手「${agentName}」（驱动：${driver}）。`,
@@ -151,19 +148,15 @@ export function buildAssistantPrompt(
   ];
 
   const fieldSplitRule = [
-    '【字段分工原则（严禁 body 与 checklist 重复）】',
-    '- `body`（任务活文档）：沉淀目标背景、边界约束与关键取舍（起草阶段写 1~3 句简洁背景目标与边界约束即可，执行期再按需补充设计取舍与验证结论）；若无额外约束无需凑字数，**严禁在 body 中罗列具体步骤或复述 checklist**。',
-    '- `checklist`（任务清单）：只放可执行、可勾选的具体动作条目（做完一条勾一条），不要写空泛背景或重复目标。',
+    '【卡片字段职责（避免重复）】',
+    '- `body`：记录任务背景、目标、范围边界与关键约束/验收标准，不复述 `checklist`。',
+    '- `checklist`：记录可执行、可勾选的具体动作条目。',
   ].join('\n');
 
   if (run.kind === 'card_draft') {
     const multiRule = run.options.allowMultipleCards
-      ? '用户明确要求拆分多张卡片：请按独立交付目标输出 2~6 张结构清晰、粒度适中的卡片草稿到 `drafts` 数组，每张卡严格遵循上述 body 与 checklist 分工。'
-      : [
-          '【单卡优先原则】Slate 的单张卡片已自带「任务文档 + 多条任务清单（checklist）+ 单卡多 Agent 真并行」。',
-          '因此请默认只输出 **1 张**结构化卡片到 `drafts`（把同目标下的多步骤拆成 `checklist` 数组，不要把一件事强行拆成多张卡）。',
-          '如果用户输入里明显包含多件彼此完全无关、需要独立验收的事项，依然先在 `drafts` 里给 1 张主卡，同时在 `splitSuggestion` 字段用一句话提示（如："检测到 3 件独立事项，可按需切换为拆成 3 张卡"）。',
-        ].join('\n');
+      ? '当前为多卡拆分模式（allowMultipleCards=true）：按独立交付目标输出卡片草稿到 `drafts` 数组（最多 20 张）。'
+      : '当前为单卡起草模式（allowMultipleCards=false）：前端按单卡草稿视图展示（单卡原生支持正文 + 多条清单 + 多 Agent 并行）。请输出 1 张主卡到 `drafts`；若识别到彼此完全独立、需分别验收的多件事项，可填写 `splitSuggestion` 提示用户切换为多卡拆分。';
 
     return [
       ...common,
@@ -171,7 +164,7 @@ export function buildAssistantPrompt(
       fieldSplitRule,
       '若发现与现有某张卡片高度相似，在该草稿填写 `duplicateOfCardId`（必须是上面列表中的真实卡片 id）和简短 `duplicateReason`。',
       '若用户意图极其模糊、强行补全草稿只会臆测需求（例如只有"优化一下"），允许返回 `drafts: []` 并在 `clarifyQuestion` 提出最多 1 个精准追问；若可合理推断主干，则直接给出草稿（也可附带可选 `clarifyQuestion`）。',
-      '请先用 1~2 句简洁中文说明你的整理思路（该段文字会实时展示给用户），然后在末尾严格附带如下 ```slate-json 代码块：',
+      '回复中结构化块之前的中文正文会实时流式展示给用户，末尾须附带如下 ```slate-json 代码块供系统解析：',
       '```slate-json',
       JSON.stringify(
         {
@@ -180,7 +173,7 @@ export function buildAssistantPrompt(
           drafts: [
             {
               title: '清晰具体的任务标题',
-              body: '1~3 句背景目标与边界约束（不列步骤、不重复 checklist）',
+              body: '背景目标与边界约束（不重复 checklist）',
               status: 'todo',
               priority: 'medium',
               tags: ['前端'],
@@ -202,8 +195,8 @@ export function buildAssistantPrompt(
   return [
     ...common,
     '请基于当前项目卡片回答用户问题：',
-    '- 先直接用精炼、直白的中文写出分析结论（不要废话，该段文字会实时流式展示给用户）。',
-    '- 然后在回复末尾附一个 ```slate-json 代码块，包含 `cardRefs`（重点提到的真实卡片 ID）与 `proposals`（需要改卡/建卡/归档时的待确认提案，纯只读问答时返回 `[]`）。',
+    '- 结构化块之前的中文正文会实时流式展示给用户（直接输出正文，不加额外标题前缀）。',
+    '- 回复末尾附一个 ```slate-json 代码块，包含 `cardRefs`（重点提到的真实卡片 ID）与 `proposals`（需要改卡/建卡/归档时的待确认提案，纯只读问答时返回 `[]`）。',
     fieldSplitRule,
     '末尾结构化块示例：',
     '```slate-json',
@@ -232,7 +225,7 @@ export function buildAssistantPrompt(
             summary: '新建子卡《xxx》',
             draft: {
               title: '子卡标题',
-              body: '1~2 句目标与边界约束（不重复 checklist）',
+              body: '目标与边界约束（不重复 checklist）',
               status: 'todo',
               priority: 'medium',
               tags: ['前端'],

@@ -117,10 +117,11 @@ describe('Assistant Prompt & Output Sanitization', () => {
         ],
       });
 
-      const prompt = buildAssistantPrompt(payload, 'Codex', 'codex');
-      expect(prompt).toContain('单卡优先原则');
-      expect(prompt).toContain('严禁 body 与 checklist 重复');
-      expect(prompt).toContain('绝对不要修改任何本地文件');
+      const prompt = buildAssistantPrompt(payload, 'Codex', 'codex', undefined, { hasReadOnlyCli: true });
+      expect(prompt).toContain('当前为单卡起草模式');
+      expect(prompt).toContain('【卡片字段职责（避免重复）】');
+      expect(prompt).toContain('禁止修改任何本地文件');
+      expect(prompt).not.toContain('proposals');
       expect(prompt).toContain('```slate-json');
 
       // Verify stream visibility extraction hides fences & raw JSON cleanly
@@ -309,9 +310,7 @@ describe('Assistant Prompt & Output Sanitization', () => {
     };
 
     const withWorkspace = buildAssistantPrompt(basePayload, 'Claude', 'claude-code');
-    expect(withWorkspace).toContain('已开启只读工作区（/tmp/slate-repo）');
-    expect(withWorkspace).toContain('按需只读抽查');
-    expect(withWorkspace).toContain('避免无意义全仓盲扫拖慢响应');
+    expect(withWorkspace).toContain('工作区状态：已挂载项目目录（/tmp/slate-repo），仅供只读查阅');
 
     const withoutWorkspace = buildAssistantPrompt(
       {
@@ -321,7 +320,7 @@ describe('Assistant Prompt & Output Sanitization', () => {
       'Claude',
       'claude-code',
     );
-    expect(withoutWorkspace).toContain('本轮不需要扫描代码仓库');
+    expect(withoutWorkspace).toContain('工作区状态：未开启代码目录访问');
   });
 
   it('handles broken fenced JSON fallbacks without fabricating empty card_draft results', () => {
@@ -464,11 +463,11 @@ describe('Assistant Prompt & Output Sanitization', () => {
     expect(resumePrompt).not.toContain('优先卡片索引');
     expect(resumePrompt).not.toContain(`卡片-${ASSISTANT_INLINE_CARD_LIMIT + 4}`);
 
-    // All drivers (including Antigravity) share read-only slate CLI guidance and concise non-execution rule
+    // All drivers (including Antigravity) share read-only slate CLI guidance and read-only workspace rule
     const agyLargePrompt = buildAssistantPrompt(payload, 'Antigravity', 'antigravity', undefined, {
       hasReadOnlyCli: true,
     });
     expect(agyLargePrompt).toContain('slate list --status/--search/--tag/--limit/--offset');
-    expect(agyLargePrompt).toContain('仅起草卡片或提案，不要直接动手实现任务');
+    expect(agyLargePrompt).toContain('禁止修改任何本地文件');
   });
 });

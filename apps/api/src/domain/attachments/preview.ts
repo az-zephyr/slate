@@ -177,7 +177,10 @@ export async function previewAttachmentText(
   assertAgentProjectAccess(actor, row.project_id);
 
   if (!isTextPreviewable(row.mime_type, row.filename)) {
-    throw new HttpError(400, 'Text preview is not supported for this attachment; open it in Finder or view the image');
+    throw new HttpError(
+      400,
+      'Text preview is not supported for this attachment; open it in the local file manager or view the image',
+    );
   }
 
   const { filePath } = await statAttachmentFile(uploadsRoot, row.storage_path);

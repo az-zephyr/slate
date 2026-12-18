@@ -26,12 +26,27 @@ describe('SQLite migrations', () => {
         }
       });
 
-      const [projectId, cardId, eventId, attId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()] as const;
+      const [projectId, cardId, eventId, attId, agentId] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ] as const;
       await pool.query(`INSERT INTO projects(id, name) VALUES($1, '迁移验证')`, [projectId]);
+      await pool.query(
+        `INSERT INTO agents(id, name, driver, auth_mode, token_hash) VALUES($1, 'Codex', 'codex', 'device_flow', 'hash-1')`,
+        [agentId],
+      );
       await pool.query(
         `INSERT INTO cards(id, project_id, title, created_by_kind, created_by_id, created_by_name)
          VALUES($1, $2, '带附件评论卡', 'human', 'human', '我')`,
         [cardId, projectId],
+      );
+      await pool.query(
+        `INSERT INTO card_participants(card_id, agent_id, state, work_dir, branch, last_outcome, last_outcome_summary)
+         VALUES($1, $2, 'paused', '/tmp/wt', 'slate/123/codex', 'stopped', '已请求停止')`,
+        [cardId, agentId],
       );
       await pool.query(
         `INSERT INTO card_events(server_seq, id, project_id, card_id, type, actor_kind, actor_id, actor_name, data)
@@ -44,7 +59,7 @@ describe('SQLite migrations', () => {
         [attId, projectId, cardId, eventId],
       );
 
-      // Run full migrate() -> executes 011_card_clarify_event
+      // Run full migrate() -> executes 011..015
       await migrate(pool);
 
       const attRows = await pool.query<{ id: string; event_id: string }>(
@@ -52,6 +67,29 @@ describe('SQLite migrations', () => {
         [attId],
       );
       expect(attRows.rows).toEqual([{ id: attId, event_id: eventId }]);
+
+      // Verify 014 dropped card_participants.state while preserving participant data and active index
+      const participantCols = (await pool.query<{ name: string }>('PRAGMA table_info(card_participants)')).rows.map(
+        r => r.name,
+      );
+      expect(participantCols).not.toContain('state');
+      const participantIndexes = (await pool.query<{ name: string }>('PRAGMA index_list(card_participants)')).rows.map(
+        r => r.name,
+      );
+      expect(participantIndexes).toContain('card_participants_active');
+      const participantRows = (
+        await pool.query<{
+          work_dir: string | null;
+          branch: string | null;
+          last_outcome: string | null;
+          last_outcome_summary: string | null;
+        }>('SELECT work_dir, branch, last_outcome, last_outcome_summary FROM card_participants WHERE card_id = $1', [
+          cardId,
+        ])
+      ).rows;
+      expect(participantRows).toEqual([
+        { work_dir: '/tmp/wt', branch: 'slate/123/codex', last_outcome: 'stopped', last_outcome_summary: '已请求停止' },
+      ]);
 
       // Verify card_clarify_requested is now accepted and foreign keys remain ON
       const fk = await pool.query<{ foreign_keys: number }>('PRAGMA foreign_keys');
@@ -67,24 +105,29 @@ describe('SQLite migrations', () => {
          VALUES(3, $1, $2, $3, 'decision_created', 'agent', 'agent-1', 'Codex', '{"question":"Q"}')`,
         [randomUUID(), projectId, cardId],
       );
+      await pool.query(
+        `INSERT INTO card_events(server_seq, id, project_id, card_id, type, actor_kind, actor_id, actor_name, data)
+         VALUES(4, $1, $2, $3, 'decision_resolved', 'human', 'human', '我', '{"question":"Q","selectedOptionLabel":"A"}')`,
+        [randomUUID(), projectId, cardId],
+      );
     } finally {
       await pool.end();
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('relaxes driver CHECK in 013 while preserving all agent foreign-key tables and enforcing slug safety', async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'slate-mig-013-'));
+  it('relaxes driver CHECK in 015 while preserving all agent foreign-key tables and enforcing slug safety', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'slate-mig-015-'));
     const file = path.join(dir, 'test.sqlite');
     const pool = createPool(file);
     try {
-      // Apply 001..012 first to simulate a pre-013 database
+      // Apply 001..014 first to simulate a pre-015 database
       await transaction(pool, async client => {
         client.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
           name TEXT PRIMARY KEY,
           applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
         ) STRICT`);
-        for (const name of migrationNames.slice(0, migrationNames.indexOf('013_relax_driver_check'))) {
+        for (const name of migrationNames.slice(0, migrationNames.indexOf('015_relax_driver_check'))) {
           const sql = await readFile(new URL(`../src/db/${name}.sql`, import.meta.url), 'utf8');
           client.exec(sql);
           await client.query('INSERT INTO schema_migrations(name) VALUES($1)', [name]);
@@ -100,7 +143,7 @@ describe('SQLite migrations', () => {
         randomUUID(),
         randomUUID(),
       ] as const;
-      await pool.query(`INSERT INTO projects(id, name) VALUES($1, '013迁移验证')`, [projectId]);
+      await pool.query(`INSERT INTO projects(id, name) VALUES($1, '015迁移验证')`, [projectId]);
       await pool.query(
         `INSERT INTO agents(id, project_id, name, driver, token_hash) VALUES($1, $2, 'Codex', 'codex', 'hash-codex')`,
         [agentId, projectId],
@@ -115,10 +158,7 @@ describe('SQLite migrations', () => {
          VALUES($1, $2, 'expired', '2026-01-01T00:00:00.000Z')`,
         [loginReqId, agentId],
       );
-      await pool.query(`INSERT INTO card_participants(card_id, agent_id, state) VALUES($1, $2, 'idle')`, [
-        cardId,
-        agentId,
-      ]);
+      await pool.query(`INSERT INTO card_participants(card_id, agent_id) VALUES($1, $2)`, [cardId, agentId]);
       await pool.query(
         `INSERT INTO card_agent_runs(id, project_id, card_id, agent_id, agent_name, driver, status)
          VALUES($1, $2, $3, $4, 'Codex', 'codex', 'completed')`,
@@ -135,7 +175,7 @@ describe('SQLite migrations', () => {
         [asstRunId, projectId, randomUUID(), agentId],
       );
 
-      // Before 013, pi-agent is rejected by strict enum CHECK
+      // Before 015, pi-agent is rejected by strict enum CHECK
       await expect(
         pool.query(
           `INSERT INTO agents(id, project_id, name, driver, token_hash) VALUES($1, $2, 'Pi Agent', 'pi-agent', 'hash-pre')`,

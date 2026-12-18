@@ -202,10 +202,7 @@ export class AgentLoop {
       const nextJob = this.findNextRunnableJob();
       if (!nextJob) break;
       const cardId = nextJob.event.cardId;
-      const batch =
-        nextJob.phase === 'queued'
-          ? this.state.jobs.filter(j => j.phase === 'queued' && j.event.cardId === cardId)
-          : [nextJob];
+      const batch = this.state.jobs.filter(j => j.phase === nextJob.phase && j.event.cardId === cardId);
       const run: ActiveCardRun = {
         cardId,
         jobs: batch,
@@ -260,7 +257,11 @@ export class AgentLoop {
         this.abortCard(ev.cardId, ev.serverSeq);
         continue;
       }
-      if (!['card_created', 'comment', 'status_changed', 'card_clarify_requested'].includes(ev.type)) continue;
+      if (
+        !['card_created', 'comment', 'status_changed', 'card_clarify_requested', 'decision_resolved'].includes(ev.type)
+      ) {
+        continue;
+      }
       if (this.state.jobs.some(j => j.event.id === ev.id)) continue;
       this.state.jobs.push({ event: ev, phase: 'queued' });
     }
@@ -279,12 +280,23 @@ export class AgentLoop {
       eventLimit: CARD_FETCH_EVENT_LIMIT,
     });
     if (firstJob.phase === 'recover') {
+      const latestRecoverJob = jobs.at(-1)!;
+      const summary = '上次执行意外中断，未自动重跑';
       await this.api.comment(
         card.id,
         `检测到上次执行意外中断，已保留工作目录文件，未自动重跑。如需继续请直接 @${this.options.agentName}。`,
-        firstJob.event.id,
+        latestRecoverJob.event.id,
       );
-      firstJob.phase = 'done';
+      await this.api
+        .processingClear(card.id, {
+          eventId: latestRecoverJob.event.id,
+          outcome: 'stopped',
+          summary,
+        })
+        .catch(err => {
+          this.log(`清理中断恢复状态失败：${err instanceof Error ? err.message : String(err)}`);
+        });
+      for (const j of jobs) j.phase = 'done';
       await this.save();
       return 'completed';
     }

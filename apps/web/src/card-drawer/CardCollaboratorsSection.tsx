@@ -1,5 +1,6 @@
 import {
   type CardAgentRun,
+  type CardDecision,
   type CardParticipant,
   type CardRunStatus,
   type CardRunStepKind,
@@ -197,6 +198,7 @@ function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, nowMs, onT
 interface CardCollaboratorsSectionProps {
   cardId: string;
   participants: CardParticipant[];
+  decisions?: CardDecision[];
   pending: boolean;
   subscribeRunSteps: (listener: (event: CardRunStepStreamEvent) => void) => () => void;
   onStopAgent: (agentId: string) => Promise<void>;
@@ -205,6 +207,7 @@ interface CardCollaboratorsSectionProps {
 export function CardCollaboratorsSection({
   cardId,
   participants,
+  decisions = [],
   pending,
   subscribeRunSteps,
   onStopAgent,
@@ -223,6 +226,10 @@ export function CardCollaboratorsSection({
   const activeAbortRef = useRef<AbortController | null>(null);
 
   const hasRunningRun = useMemo(() => runs.some(r => r.status === 'running'), [runs]);
+  const pendingDecisionAgentIds = useMemo(
+    () => new Set(decisions.filter(d => d.status === 'pending').map(d => d.agentId)),
+    [decisions],
+  );
 
   useEffect(() => {
     if (!hasRunningRun) return;
@@ -343,7 +350,9 @@ export function CardCollaboratorsSection({
       {(byParticipant.length > 0 || orphanRuns.length > 0) && (
         <div className="participant-list">
           {byParticipant.map(({ participant: p, runs: agentRuns, runningRun, primaryRun }) => {
-            const status = getCollaboratorStatusInfo(p, locale);
+            const status = getCollaboratorStatusInfo(p, locale, {
+              hasPendingDecision: pendingDecisionAgentIds.has(p.agentId),
+            });
             const branch = p.branch ?? primaryRun?.branch ?? null;
             const workDir = p.workDir ?? primaryRun?.workDir ?? null;
             const toggleLabel = formatAgentRunsToggleLabel({

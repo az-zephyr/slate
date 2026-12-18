@@ -14,7 +14,7 @@ const noAgents = process.argv.includes('--no-agents');
 const children = [];
 
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { stdio: 'inherit', cwd: root, ...options });
+  const result = spawnSync(command, args, { stdio: 'inherit', cwd: root, windowsHide: true, ...options });
   if ((result.status ?? 1) !== 0) {
     process.exit(result.status ?? 1);
   }
@@ -64,7 +64,7 @@ function printBanner() {
 }
 
 function start(label, command, args, { critical = true } = {}) {
-  const child = spawn(command, args, { stdio: 'inherit', cwd: root, env: process.env });
+  const child = spawn(command, args, { stdio: 'inherit', cwd: root, env: process.env, windowsHide: true });
   children.push(child);
   child.on('exit', (code, signal) => {
     if (!critical) return;

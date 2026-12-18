@@ -204,7 +204,6 @@ test('slate read and events return compact projections and format single-line JS
       {
         agentName: 'Codex',
         driver: 'codex',
-        state: 'running',
         processing: true,
         workDir: '/tmp/w',
         branch: null,
@@ -267,6 +266,8 @@ test('slate read and events return compact projections and format single-line JS
   assert.equal('targetActorIds' in readRes.events[0].data, false);
   assert.equal('cardId' in readRes.events[0], false);
   assert.equal('url' in readRes.attachments[0], false);
+  assert.equal('state' in readRes.participants[0], false);
+  assert.equal(readRes.participants[0].processing, true);
 
   const readWithRev = await cmd('read', ['--with-revisions']);
   assert.deepEqual(readWithRev.revisions, [{ id: 'rev-1', version: 1 }]);

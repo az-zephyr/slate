@@ -136,7 +136,7 @@ export async function addCardOutput(
         [cardId, JSON.stringify(outputs)],
       );
       if (actor.kind === 'agent') {
-        await touchParticipant(client, cardId, actor.id, undefined, `添加了产出：${storedOutput.label}`);
+        await touchParticipant(client, cardId, actor.id, `添加了产出：${storedOutput.label}`);
       }
       await appendEvent(client, current.project_id, cardId, actor, 'output_added', { output: storedOutput }, publish);
     });
@@ -195,7 +195,7 @@ export async function deleteCardOutput(
     );
 
     if (actor.kind === 'agent') {
-      await touchParticipant(client, cardId, actor.id, undefined, `移除了产出：${removedOutput.label}`);
+      await touchParticipant(client, cardId, actor.id, `移除了产出：${removedOutput.label}`);
     }
 
     await appendEvent(
@@ -353,7 +353,7 @@ export async function previewOutputFile(
 ): Promise<OutputPreview> {
   const target = await resolveOutputTarget(pool, actor, cardId, outputId, sandboxRoot, uploadsRoot);
   if (target.managed && !isTextPreviewable(target.mimeType, target.filename)) {
-    throw new HttpError(400, 'This output is a binary file; open it in Finder to view');
+    throw new HttpError(400, 'This output is a binary file; open it in the local file manager to view');
   }
   const maxBytes = target.managed ? MAX_TEXT_PREVIEW_BYTES : MAX_PREVIEW_BYTES;
   const { content, truncated } = await readBoundedUtf8File(target.filePath, maxBytes);

@@ -2,37 +2,13 @@ import type { CardEvent } from '@slate/contracts';
 
 const COMMENTS_PAGE_SIZE = 20;
 export const REPLY_PREVIEW_SIZE = 2;
-export const COMMENT_COLLAPSE_THRESHOLD_PX = 280;
+export const COMMENT_COLLAPSE_THRESHOLD_PX = 180;
 
 function getCommentReplyToId(ev: CardEvent): string | null {
   const raw = ev.data.replyTo;
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : null;
-}
-
-/**
- * Default-expanded comment IDs:
- * - Always expand the latest comment.
- * - If the latest comment is from a human, also expand the immediately preceding
- *   agent comment so the most recent Q&A round remains readable.
- */
-export function getDefaultExpandedCommentIds(comments: readonly CardEvent[]): Set<string> {
-  const expanded = new Set<string>();
-  const last = comments[comments.length - 1];
-  if (!last) return expanded;
-  expanded.add(last.id);
-
-  if (last.actorKind === 'human') {
-    for (let i = comments.length - 2; i >= 0; i -= 1) {
-      const prev = comments[i];
-      if (prev?.actorKind === 'agent') {
-        expanded.add(prev.id);
-        break;
-      }
-    }
-  }
-  return expanded;
 }
 
 interface CommentThread {
@@ -42,7 +18,8 @@ interface CommentThread {
 }
 
 // Events arrive in server order. Order top-level threads newest-first by latest
-// activity while keeping replies inside each thread chronological.
+// activity and order replies inside each thread newest-first so collapsed
+// previews show the latest two replies and expanding reveals older ones below.
 export function getCommentThreads(
   comments: readonly CardEvent[],
   showAll: boolean,
@@ -79,13 +56,14 @@ export function getCommentThreads(
     .filter(thread => visible.has(thread))
     .sort((a, b) => b.lastActivityIndex - a.lastActivityIndex)
     .map(({ root, replies }) => {
-      const preview = replies.slice(-REPLY_PREVIEW_SIZE);
-      const editingEarlierReply = replies.slice(0, -REPLY_PREVIEW_SIZE).some(row => row.event.id === replyingToId);
+      const orderedReplies = [...replies].reverse();
+      const preview = orderedReplies.slice(0, REPLY_PREVIEW_SIZE);
+      const editingEarlierReply = orderedReplies.slice(REPLY_PREVIEW_SIZE).some(row => row.event.id === replyingToId);
       const expanded = expandedIds.has(root.id) || editingEarlierReply;
       return {
         root,
-        replies: expanded ? replies : preview,
-        replyCount: replies.length,
+        replies: expanded ? orderedReplies : preview,
+        replyCount: orderedReplies.length,
         expanded,
         editingEarlierReply,
       };

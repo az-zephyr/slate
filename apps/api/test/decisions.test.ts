@@ -64,6 +64,9 @@ describe('Card Decisions & Mention Guards API', () => {
     const decision = askRes.json();
     expect(decision.status).toBe('pending');
     expect(decision.options).toHaveLength(2);
+    expect(decision.hint).toContain('待确认决策已展示在卡片决策区并记入审计日志');
+    expect(decision.hint).not.toContain('paused');
+    expect(decision.hint).not.toContain('结束本轮');
 
     // Card summary & detail surface pendingDecisionCount = 1 and pinned decision,
     // without polluting comments, and clearProcessing treats ask as a real write (completed, not no_write)
@@ -86,7 +89,7 @@ describe('Card Decisions & Mention Guards API', () => {
     const detailAfterClear = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
     expect(detailAfterClear.participants[0].lastOutcome).toBe('completed');
 
-    // 2. Human resolves decision with one click -> wakes Claude Code via comment event
+    // 2. Human resolves decision with one click -> wakes Claude Code via dedicated decision_resolved event (no comment)
     const resolveRes = await app.inject({
       method: 'POST',
       url: `/v1/cards/${card.id}/decisions/${decision.id}/resolve`,
@@ -96,12 +99,20 @@ describe('Card Decisions & Mention Guards API', () => {
     const resolved = resolveRes.json();
     expect(resolved.decision.status).toBe('resolved');
     expect(resolved.decision.selectedOptionLabel).toBe('页内弹窗重登');
+    expect(resolved.event.type).toBe('decision_resolved');
+    expect(resolved.event.data.question).toBe('登录失效后采用哪种重登交互？');
+    expect(resolved.event.data.selectedOptionLabel).toBe('页内弹窗重登');
+    expect(resolved.event.data.note).toBe('按推荐方案直接改');
     expect(resolved.event.data.targetActorIds).toEqual([regClaude.agent.id]);
-    expect(resolved.event.data.text).toContain('页内弹窗重登');
+    expect(resolved.event.data.routingReason).toBe('reply');
 
-    // Pending decision count drops back to 0
+    // Pending decision count drops back to 0 and commentCount remains 0
     const cardsAfter = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json();
     expect(cardsAfter[0].pendingDecisionCount).toBe(0);
+    expect(cardsAfter[0].commentCount).toBe(0);
+    const detailAfterResolve = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detailAfterResolve.events.some((ev: { type: string }) => ev.type === 'decision_resolved')).toBe(true);
+    expect(detailAfterResolve.events.some((ev: { type: string }) => ev.type === 'comment')).toBe(false);
 
     // 3. Agent asks another question and human dismisses it
     const ask2 = (
@@ -254,9 +265,8 @@ describe('Card Decisions & Mention Guards API', () => {
     expect(resolveDisabledRes.statusCode).toBe(200);
     const resolvedDisabled = resolveDisabledRes.json();
     expect(resolvedDisabled.decision.status).toBe('resolved');
+    expect(resolvedDisabled.event.type).toBe('decision_resolved');
     expect(resolvedDisabled.event.data.targetActorIds).toEqual([]);
-    expect(resolvedDisabled.event.data.mentions).toEqual([]);
-    expect(resolvedDisabled.event.data.mentionNames).toEqual([]);
     expect(resolvedDisabled.event.data.routingReason).toBe('none');
 
     // 3. Resolving a decision whose asking agent moved to another project also skips waking it
@@ -268,9 +278,8 @@ describe('Card Decisions & Mention Guards API', () => {
     expect(resolveMovingRes.statusCode).toBe(200);
     const resolvedMoving = resolveMovingRes.json();
     expect(resolvedMoving.decision.status).toBe('resolved');
+    expect(resolvedMoving.event.type).toBe('decision_resolved');
     expect(resolvedMoving.event.data.targetActorIds).toEqual([]);
-    expect(resolvedMoving.event.data.mentions).toEqual([]);
-    expect(resolvedMoving.event.data.mentionNames).toEqual([]);
     expect(resolvedMoving.event.data.routingReason).toBe('none');
 
     // Card detail has no stuck pending responses on either decision resolution comment

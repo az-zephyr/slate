@@ -49,6 +49,8 @@ export interface CardRow {
 export interface CardCounts {
   attachmentCount: number;
   commentCount: number;
+  agentCommentCount: number;
+  latestAgentCommentSeq: string | null;
   pendingDecisionCount: number;
 }
 
@@ -74,7 +76,6 @@ export interface ParticipantRow {
   agent_id: string;
   agent_name: string;
   driver: DriverType;
-  state: 'idle' | 'running' | 'paused';
   activity_text: string;
   work_dir: string | null;
   branch: string | null;
@@ -291,7 +292,7 @@ export async function fetchParticipantsByCards(
   for (const chunk of chunkUniqueIds(cardIds)) {
     const placeholders = chunk.map((_, i) => `$${i + 1}`).join(', ');
     const { rows } = await db.query<ParticipantRow>(
-      `SELECT cp.card_id, cp.agent_id, a.name AS agent_name, a.driver, cp.state, cp.activity_text,
+      `SELECT cp.card_id, cp.agent_id, a.name AS agent_name, a.driver, cp.activity_text,
          cp.work_dir, cp.branch, cp.processing_event_id,
          cp.last_outcome, cp.last_outcome_event_id, cp.last_outcome_summary, cp.updated_at,
          (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')) AS processing
@@ -307,7 +308,6 @@ export async function fetchParticipantsByCards(
         agentId: r.agent_id,
         agentName: r.agent_name,
         driver: r.driver,
-        state: r.state,
         processing: !!r.processing,
         activityText: r.activity_text,
         workDir: r.work_dir,
@@ -335,8 +335,17 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
          GROUP BY card_id`,
         chunk,
       ),
-      db.query<{ card_id: string; count: number }>(
-        `SELECT card_id, COUNT(*) AS count
+      db.query<{
+        card_id: string;
+        count: number;
+        agent_comment_count: number | null;
+        latest_agent_comment_seq: number | string | null;
+      }>(
+        `SELECT
+           card_id,
+           COUNT(*) AS count,
+           SUM(CASE WHEN actor_kind = 'agent' THEN 1 ELSE 0 END) AS agent_comment_count,
+           MAX(CASE WHEN actor_kind = 'agent' THEN server_seq ELSE NULL END) AS latest_agent_comment_seq
          FROM card_events
          WHERE card_id IN (${placeholders}) AND type = 'comment'
          GROUP BY card_id`,
@@ -355,19 +364,49 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
       const existing = map.get(r.card_id);
       const attachmentCount = Number(r.count ?? 0);
       if (existing) existing.attachmentCount = attachmentCount;
-      else map.set(r.card_id, { attachmentCount, commentCount: 0, pendingDecisionCount: 0 });
+      else
+        map.set(r.card_id, {
+          attachmentCount,
+          commentCount: 0,
+          agentCommentCount: 0,
+          latestAgentCommentSeq: null,
+          pendingDecisionCount: 0,
+        });
     }
     for (const r of commentRows.rows) {
       const existing = map.get(r.card_id);
       const commentCount = Number(r.count ?? 0);
-      if (existing) existing.commentCount = commentCount;
-      else map.set(r.card_id, { attachmentCount: 0, commentCount, pendingDecisionCount: 0 });
+      const agentCommentCount = Number(r.agent_comment_count ?? 0);
+      const latestAgentCommentSeq =
+        r.latest_agent_comment_seq === null || r.latest_agent_comment_seq === undefined
+          ? null
+          : String(r.latest_agent_comment_seq);
+      if (existing) {
+        existing.commentCount = commentCount;
+        existing.agentCommentCount = agentCommentCount;
+        existing.latestAgentCommentSeq = latestAgentCommentSeq;
+      } else {
+        map.set(r.card_id, {
+          attachmentCount: 0,
+          commentCount,
+          agentCommentCount,
+          latestAgentCommentSeq,
+          pendingDecisionCount: 0,
+        });
+      }
     }
     for (const r of decisionRows.rows) {
       const existing = map.get(r.card_id);
       const pendingDecisionCount = Number(r.count ?? 0);
       if (existing) existing.pendingDecisionCount = pendingDecisionCount;
-      else map.set(r.card_id, { attachmentCount: 0, commentCount: 0, pendingDecisionCount });
+      else
+        map.set(r.card_id, {
+          attachmentCount: 0,
+          commentCount: 0,
+          agentCommentCount: 0,
+          latestAgentCommentSeq: null,
+          pendingDecisionCount,
+        });
     }
   }
   return map;
@@ -394,6 +433,8 @@ export function toSummary(row: CardRow, participants: CardParticipant[], counts?
     outputCount: outputs.length,
     attachmentCount: counts?.attachmentCount ?? 0,
     commentCount: counts?.commentCount ?? 0,
+    agentCommentCount: counts?.agentCommentCount ?? 0,
+    latestAgentCommentSeq: counts?.latestAgentCommentSeq ?? null,
     pendingDecisionCount: counts?.pendingDecisionCount ?? 0,
     position: row.position,
     version: row.version,
@@ -445,20 +486,13 @@ export async function readCardRow(db: Queryable, cardId: string): Promise<CardRo
   return row;
 }
 
-export async function touchParticipant(
-  client: Client,
-  cardId: string,
-  agentId: string,
-  state?: 'idle' | 'running' | 'paused',
-  activityText?: string,
-) {
+export async function touchParticipant(client: Client, cardId: string, agentId: string, activityText?: string) {
   await client.query(
-    `INSERT INTO card_participants(card_id, agent_id, state, activity_text, updated_at)
-     VALUES($1, $2, $3, $4, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
+    `INSERT INTO card_participants(card_id, agent_id, activity_text, updated_at)
+     VALUES($1, $2, $3, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
      ON CONFLICT(card_id, agent_id) DO UPDATE SET
-       state = COALESCE($5, card_participants.state),
-       activity_text = CASE WHEN $6 <> '' THEN $6 ELSE card_participants.activity_text END,
+       activity_text = CASE WHEN $4 <> '' THEN $4 ELSE card_participants.activity_text END,
        updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
-    [cardId, agentId, state ?? 'idle', activityText ?? '', state ?? null, activityText ?? ''],
+    [cardId, agentId, activityText ?? '', activityText ?? ''],
   );
 }

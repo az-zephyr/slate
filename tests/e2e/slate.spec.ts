@@ -198,12 +198,17 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   await decisionSection.getByPlaceholder('补充说明（可选）…').fill('先用 Token，方便 CLI 联调');
   await decisionSection.getByRole('button', { name: '确认并唤醒 @Claude' }).click();
 
-  // Pending decision UI and badges clear; resolution comment wakes Claude
+  // Pending decision UI and badges clear; resolved decision stays folded in decisions section without polluting comments
   await expect(decisionSection).not.toBeVisible();
   await expect(statusDecisionPill).not.toBeVisible();
   await expect(doingCard.locator('.decision-pill')).toHaveCount(0);
-  await expect(drawer.getByText('【已拍板：静态 Token】 先用 Token，方便 CLI 联调')).toBeVisible();
-  await expect(drawer.getByText('Claude · 等待响应')).toBeVisible();
+  await expect(drawer.getByText('【已拍板：静态 Token】')).toHaveCount(0);
+
+  const resolvedToggle = drawer.getByRole('button', { name: '已拍板决策 (1)' });
+  await expect(resolvedToggle).toBeVisible();
+  await resolvedToggle.click();
+  await expect(drawer.locator('.resolved-decision-choice')).toHaveText('静态 Token');
+  await expect(drawer.locator('.resolved-decision-note')).toHaveText('先用 Token，方便 CLI 联调');
 
   const eventsAfterResolve = await (
     await request.get(`${API}/events?cardId=${card.id}`, {
@@ -212,9 +217,10 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   ).json();
   const resolveEvent = eventsAfterResolve.events.find(
     (ev: { type: string; data: { selectedOptionId?: string } }) =>
-      ev.type === 'comment' && ev.data.selectedOptionId === 'token',
+      ev.type === 'decision_resolved' && ev.data.selectedOptionId === 'token',
   );
   expect(resolveEvent?.data.selectedOptionLabel).toBe('静态 Token');
+  expect(resolveEvent?.data.note).toBe('先用 Token，方便 CLI 联调');
   expect(resolveEvent?.data.targetActorIds).toEqual([claudeReg.agent.id]);
   expect(resolveEvent?.data.routingReason).toBe('reply');
 
@@ -259,6 +265,6 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   const claudeParticipant = cardAfterMoveTodo.participants.find(
     (p: { agentId: string }) => p.agentId === claudeReg.agent.id,
   );
-  expect(claudeParticipant?.state).toBe('paused');
+  expect(claudeParticipant?.lastOutcome).toBe('stopped');
   expect(claudeParticipant?.processing).toBe(false);
 });

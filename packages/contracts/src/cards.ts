@@ -164,6 +164,8 @@ export interface CardSummary {
   outputCount: number;
   attachmentCount: number;
   commentCount: number;
+  agentCommentCount?: number;
+  latestAgentCommentSeq?: string | null;
   pendingDecisionCount: number;
   position: number;
   version: number;
@@ -250,7 +252,8 @@ export type CardEventType =
   | 'revision_reverted'
   | 'agent_stop_requested'
   | 'card_clarify_requested'
-  | 'decision_created';
+  | 'decision_created'
+  | 'decision_resolved';
 
 export type ActorResponseStatus = 'pending' | 'processing' | 'responded' | 'no_write' | 'failed' | 'stopped';
 

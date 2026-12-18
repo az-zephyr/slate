@@ -245,6 +245,16 @@ export async function finalizeCardRun(
         [options.cardId, options.actor.id, options.eventId ?? null],
       )
     ).rows[0];
+    if (!row && options.eventId) {
+      row = (
+        await client.query<CardAgentRunRow>(
+          `SELECT * FROM card_agent_runs
+           WHERE card_id = $1 AND agent_id = $2 AND status = 'running'
+           ORDER BY started_at DESC LIMIT 1`,
+          [options.cardId, options.actor.id],
+        )
+      ).rows[0];
+    }
   }
 
   if (!row) return;
@@ -348,6 +358,66 @@ export async function appendCardRunSteps(
   });
 }
 
+const STALE_RUN_SUMMARY = '上次执行心跳超时，已自动结束';
+
+export async function reconcileStaleRuns(
+  pool: Pool,
+  cardId?: string,
+): Promise<{ closedRuns: number; resetParticipants: number }> {
+  return transaction(pool, async client => {
+    const params = cardId ? [STALE_RUN_SUMMARY, cardId] : [STALE_RUN_SUMMARY];
+    const cardRunFilter = cardId ? 'AND r.card_id = $2' : '';
+    const participantFilter = cardId ? 'AND card_id = $2' : '';
+
+    const closedRunsRes = await client.query(
+      `UPDATE card_agent_runs
+       SET status = 'stopped',
+           summary = COALESCE(summary, $1),
+           finished_at = COALESCE(
+             finished_at,
+             CASE
+               WHEN updated_at >= started_at THEN updated_at
+               ELSE strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+             END
+           ),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id IN (
+         SELECT r.id
+         FROM card_agent_runs r
+         LEFT JOIN card_participants cp
+           ON cp.card_id = r.card_id AND cp.agent_id = r.agent_id
+         WHERE r.status = 'running'
+           ${cardRunFilter}
+           AND (
+             (cp.processing_until IS NOT NULL AND cp.processing_until <= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
+             OR (cp.processing_until IS NULL AND r.updated_at <= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-120 seconds'))
+           )
+       )`,
+      params,
+    );
+
+    const resetParticipantsRes = await client.query(
+      `UPDATE card_participants
+       SET activity_text = '',
+           processing_event_id = NULL,
+           processing_until = NULL,
+           last_outcome = 'stopped',
+           last_outcome_event_id = COALESCE(processing_event_id, last_outcome_event_id),
+           last_outcome_summary = $1,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE processing_until IS NOT NULL
+         AND processing_until <= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+         ${participantFilter}`,
+      params,
+    );
+
+    return {
+      closedRuns: closedRunsRes.rowCount ?? 0,
+      resetParticipants: resetParticipantsRes.rowCount ?? 0,
+    };
+  });
+}
+
 export async function listCardRuns(
   pool: Pool,
   actor: RequestActor,
@@ -358,15 +428,24 @@ export async function listCardRuns(
   assertAgentProjectAccess(actor, current.project_id);
 
   const boundedLimit = Math.min(50, Math.max(1, limit));
-  const rows = (
-    await pool.query<CardAgentRunRow>(
-      `SELECT * FROM card_agent_runs
-       WHERE card_id = $1
-       ORDER BY started_at DESC
-       LIMIT $2`,
-      [cardId, boundedLimit],
-    )
-  ).rows;
+  const queryRuns = async () =>
+    (
+      await pool.query<CardAgentRunRow>(
+        `SELECT * FROM card_agent_runs
+         WHERE card_id = $1
+         ORDER BY started_at DESC
+         LIMIT $2`,
+        [cardId, boundedLimit],
+      )
+    ).rows;
+
+  let rows = await queryRuns();
+  if (rows.some(r => r.status === 'running')) {
+    const reconciled = await reconcileStaleRuns(pool, cardId);
+    if (reconciled.closedRuns > 0) {
+      rows = await queryRuns();
+    }
+  }
 
   return { runs: rows.map(mapRunRow) };
 }

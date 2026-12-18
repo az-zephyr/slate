@@ -504,7 +504,7 @@ export function createSlateCommand(request, defaults) {
           ok: false,
           reason: 'no_root_path',
           workDir: currentWorkDir,
-          hint: '当前项目未绑定本机目录，请直接在专属目录中工作并通过 slate output 交付',
+          hint: '当前项目未绑定本机目录，无法创建 Git worktree；当前工作目录为独立沙箱目录。',
         };
       }
 
@@ -515,7 +515,7 @@ export function createSlateCommand(request, defaults) {
           reason: 'shared_mode',
           workDir: projectRoot,
           projectRoot,
-          hint: '当前工作空间隔离模式为「直接改原目录」(shared)，请直接在当前项目目录中工作',
+          hint: '当前项目隔离模式为 shared（直接作用于项目原目录），无需创建独立 worktree。',
         };
       }
 
@@ -525,7 +525,7 @@ export function createSlateCommand(request, defaults) {
           reason: 'not_git_repo',
           workDir: currentWorkDir,
           projectRoot,
-          hint: '当前项目未绑定 Git 仓库，请直接在专属目录中工作并通过 slate output 交付',
+          hint: '项目目录不是含提交历史的 Git 仓库，无法创建 worktree；当前工作目录为卡片专属隔离目录，项目原目录可只读查阅。',
         };
       }
 

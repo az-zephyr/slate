@@ -104,7 +104,6 @@ export interface CardParticipant {
   agentId: string;
   agentName: string;
   driver: DriverType;
-  state: 'idle' | 'running' | 'paused';
   processing: boolean;
   activityText: string;
   workDir: string | null;

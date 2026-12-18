@@ -30,6 +30,7 @@ export interface QuickCardCreatedInfo {
 
 export interface KanbanBoardProps {
   cardsByColumn: Record<CardStatus, CardSummary[]>;
+  unreadAgentCommentCounts?: Record<string, number>;
   initialLoading: boolean;
   hasActiveFilter: boolean;
   selectedCardId: string | null;
@@ -43,6 +44,7 @@ export interface KanbanBoardProps {
 
 interface KanbanCardProps {
   card: CardSummary;
+  unreadAgentComments: number;
   selected: boolean;
   dragging: boolean;
   cardDefaultAgent: AgentInfo | null;
@@ -62,6 +64,7 @@ function preventImeEnterSubmit(e: ReactKeyboardEvent<HTMLInputElement>) {
 
 const KanbanCard = memo(function KanbanCard({
   card,
+  unreadAgentComments,
   selected,
   dragging,
   cardDefaultAgent,
@@ -75,6 +78,7 @@ const KanbanCard = memo(function KanbanCard({
   const { t } = useI18n();
   const hasRunning = card.participants.some(p => p.processing);
   const needsDecision = card.pendingDecisionCount > 0;
+  const hasUnreadComments = unreadAgentComments > 0;
   const showCardDefaultPill = Boolean(
     cardDefaultAgent &&
       cardDefaultAgent.id !== workspaceDefaultAgentId &&
@@ -109,7 +113,7 @@ const KanbanCard = memo(function KanbanCard({
       draggable
       onDragStart={e => onDragStart(e, card.id, card.status)}
       onDragEnd={onDragEnd}
-      className={`kanban-card tilt-${tiltVariant} ${card.color ? `has-color color-${card.color}` : ''} ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
+      className={`kanban-card tilt-${tiltVariant} ${card.color ? `has-color color-${card.color}` : ''} ${hasRunning ? 'is-running' : ''} ${needsDecision ? 'needs-decision' : ''} ${hasUnreadComments ? 'has-unread-comments' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
       onClick={() => onOpen(card.id)}
       onKeyDown={e => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -122,6 +126,14 @@ const KanbanCard = memo(function KanbanCard({
       {needsDecision && <Bookmark className="note-bookmark" size={19} aria-hidden="true" />}
       {!needsDecision && card.status === 'done' && (
         <CircleCheckBig className="note-stamp" size={18} aria-hidden="true" />
+      )}
+      {hasUnreadComments && (
+        <span
+          className="card-unread-badge"
+          title={t('board.unreadAgentCommentsTooltip', { count: unreadAgentComments })}
+        >
+          {unreadAgentComments > 99 ? '99+' : unreadAgentComments}
+        </span>
       )}
       <div className="card-content">
         <div className="card-head-row">
@@ -190,7 +202,14 @@ const KanbanCard = memo(function KanbanCard({
               </span>
             )}
             {card.commentCount > 0 && (
-              <span title={t('board.commentsMetric', { count: card.commentCount })}>
+              <span
+                className={hasUnreadComments ? 'card-metric-unread' : undefined}
+                title={
+                  hasUnreadComments
+                    ? t('board.commentsUnreadMetric', { count: card.commentCount, unread: unreadAgentComments })
+                    : t('board.commentsMetric', { count: card.commentCount })
+                }
+              >
                 <MessageSquare size={12} /> {card.commentCount}
               </span>
             )}
@@ -251,6 +270,7 @@ const KanbanCard = memo(function KanbanCard({
 
 export const KanbanBoard = memo(function KanbanBoard({
   cardsByColumn,
+  unreadAgentCommentCounts,
   initialLoading,
   hasActiveFilter,
   selectedCardId,
@@ -424,6 +444,7 @@ export const KanbanBoard = memo(function KanbanBoard({
                     <KanbanCard
                       key={card.id}
                       card={card}
+                      unreadAgentComments={unreadAgentCommentCounts?.[card.id] ?? 0}
                       selected={selectedCardId === card.id}
                       dragging={draggingId === card.id}
                       cardDefaultAgent={cardDefaultAgent}

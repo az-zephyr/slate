@@ -781,6 +781,41 @@ body {
   animation: stampIn 280ms ease-out;
   stroke-width: 2.5;
 }
+.kanban-card.has-unread-comments .note-bookmark,
+.kanban-card.has-unread-comments .note-stamp {
+  right: 26px;
+}
+.card-unread-badge {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  z-index: 4;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #edf3fd;
+  color: var(--accent);
+  border: 1px solid rgba(41, 85, 191, 0.34);
+  box-shadow:
+    0 1px 3px rgba(41, 85, 191, 0.14),
+    0 0 0 2px var(--note-bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  animation: stampIn 220ms ease-out;
+}
+:root[data-theme="dark"] .card-unread-badge {
+  background: #2b3a54;
+  border-color: rgba(163, 196, 255, 0.36);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.42),
+    0 0 0 2px var(--note-bg);
+}
 
 .kanban-card:hover,
 .kanban-card:focus-visible {
@@ -836,6 +871,9 @@ body {
   .kanban-card:is(:hover, :focus-visible, .selected, .dragging),
   .kanban-card:active:not(.dragging) {
     transform: rotate(var(--tilt));
+  }
+  .card-unread-badge {
+    animation: none;
   }
 }
 
@@ -1696,16 +1734,11 @@ body {
 }
 
 .ai-running-hero {
-  background: linear-gradient(135deg, var(--surface-raised) 0%, var(--surface) 100%);
-  border: 1px solid var(--edge-highlight);
-  box-shadow: var(--neu-out-sm);
-}
-
-.ai-running-prompt {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: none;
-  color: var(--ink-secondary);
+  background: var(--note-bg);
+  border-color: var(--citrus-border);
+  box-shadow:
+    0 0 0 2px var(--citrus-soft),
+    0 6px 16px -6px var(--primary-glow);
 }
 
 .doc-section,
@@ -1717,7 +1750,6 @@ body {
 .event-bubble.agent,
 .composer-box,
 .empty-state,
-.ai-draft-skeleton,
 .ai-stream-preview {
   background: var(--surface);
   border-color: var(--border);
@@ -1759,8 +1791,7 @@ body {
 .picker-chip,
 .resp-pill,
 .timeline-fold-btn,
-.audit-diff-toggle,
-.ai-running-avatar {
+.audit-diff-toggle {
   background: var(--surface-raised);
   border-color: var(--border-strong);
   color: var(--ink);
