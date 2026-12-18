@@ -1251,6 +1251,10 @@ textarea {
   color: var(--success);
   font-weight: 600;
 }
+.card-metric-unread {
+  color: var(--danger);
+  font-weight: 700;
+}
 .card-default-agent-pill {
   display: inline-flex;
   align-items: center;

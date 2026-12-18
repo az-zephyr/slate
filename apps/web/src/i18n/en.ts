@@ -113,6 +113,8 @@ export const en: Record<MessageKey, string> = {
   'board.attachmentsMetric': '{count} attachments',
   'board.outputsMetric': '{count} outputs',
   'board.commentsMetric': '{count} comments',
+  'board.commentsUnreadMetric': '{count} comments ({unread} new from agent)',
+  'board.unreadAgentCommentsTooltip': '{count} new agent comments',
   'board.moreParticipantsTooltip': '{count} participating agents: {names}',
   'board.startCardWakeTooltip': 'Move to In Progress and wake {name}',
   'board.startCardTooltip': 'Move to In Progress to start',

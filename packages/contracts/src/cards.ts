@@ -164,6 +164,8 @@ export interface CardSummary {
   outputCount: number;
   attachmentCount: number;
   commentCount: number;
+  agentCommentCount?: number;
+  latestAgentCommentSeq?: string | null;
   pendingDecisionCount: number;
   position: number;
   version: number;

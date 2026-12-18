@@ -781,6 +781,35 @@ body {
   animation: stampIn 280ms ease-out;
   stroke-width: 2.5;
 }
+.kanban-card.has-unread-comments .note-bookmark,
+.kanban-card.has-unread-comments .note-stamp {
+  right: 26px;
+}
+.card-unread-badge {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  z-index: 4;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  border: 2px solid var(--note-bg);
+  box-shadow: 0 2px 6px rgba(136, 19, 55, 0.28);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  animation: stampIn 220ms ease-out;
+}
+:root[data-theme="dark"] .card-unread-badge {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.48);
+}
 
 .kanban-card:hover,
 .kanban-card:focus-visible {
@@ -836,6 +865,9 @@ body {
   .kanban-card:is(:hover, :focus-visible, .selected, .dragging),
   .kanban-card:active:not(.dragging) {
     transform: rotate(var(--tilt));
+  }
+  .card-unread-badge {
+    animation: none;
   }
 }
 

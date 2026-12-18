@@ -5,7 +5,15 @@ import { AgentDrawer } from './AgentDrawer';
 import { api } from './api';
 import { BoardStatusBar } from './BoardStatusBar';
 import { BoardTopbar } from './BoardTopbar';
-import { buildCardUrl, SEARCH_DEBOUNCE_MS } from './board-state';
+import {
+  buildCardUrl,
+  getUnreadAgentCommentCount,
+  parseSeenAgentComments,
+  SEARCH_DEBOUNCE_MS,
+  SEEN_AGENT_COMMENTS_STORAGE_KEY,
+  type SeenAgentCommentsState,
+  syncSeenAgentComments,
+} from './board-state';
 import { CardDrawer } from './CardDrawer';
 import { CreateCardModal } from './CreateCardModal';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
@@ -34,6 +42,13 @@ export function App() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [toast, setToast] = useState<FloatingToastState | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
+  const [seenAgentComments, setSeenAgentComments] = useState<SeenAgentCommentsState | null>(() => {
+    try {
+      return parseSeenAgentComments(window.localStorage.getItem(SEEN_AGENT_COMMENTS_STORAGE_KEY));
+    } catch {
+      return null;
+    }
+  });
 
   // Full modals & background AI draft run
   const [createCardOpen, setCreateCardOpen] = useState(false);
@@ -289,6 +304,30 @@ export function App() {
     [cards, currentProject, agents, setCards, setError, loadAll, showToast, t],
   );
 
+  useEffect(() => {
+    if (initialLoading || error) return;
+    setSeenAgentComments(prev => {
+      const next = syncSeenAgentComments(prev, cards, selectedCardId);
+      if (next === prev) return prev;
+      try {
+        window.localStorage.setItem(SEEN_AGENT_COMMENTS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
+      return next;
+    });
+  }, [cards, error, initialLoading, selectedCardId]);
+
+  const unreadAgentCommentCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const c of cards) {
+      if (c.id === selectedCardId) continue;
+      const unread = getUnreadAgentCommentCount(c, seenAgentComments);
+      if (unread > 0) counts[c.id] = unread;
+    }
+    return counts;
+  }, [cards, seenAgentComments, selectedCardId]);
+
   const cardsByColumn = useMemo(() => {
     const grouped: Record<CardStatus, CardSummary[]> = { todo: [], doing: [], review: [], done: [] };
     for (const c of cards) grouped[c.status].push(c);
@@ -388,6 +427,7 @@ export function App() {
         <div className="workspace-split">
           <KanbanBoard
             cardsByColumn={cardsByColumn}
+            unreadAgentCommentCounts={unreadAgentCommentCounts}
             initialLoading={initialLoading}
             hasActiveFilter={hasActiveFilter}
             selectedCardId={selectedCardId}

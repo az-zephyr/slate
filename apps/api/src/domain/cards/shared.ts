@@ -49,6 +49,8 @@ export interface CardRow {
 export interface CardCounts {
   attachmentCount: number;
   commentCount: number;
+  agentCommentCount: number;
+  latestAgentCommentSeq: string | null;
   pendingDecisionCount: number;
 }
 
@@ -333,8 +335,17 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
          GROUP BY card_id`,
         chunk,
       ),
-      db.query<{ card_id: string; count: number }>(
-        `SELECT card_id, COUNT(*) AS count
+      db.query<{
+        card_id: string;
+        count: number;
+        agent_comment_count: number | null;
+        latest_agent_comment_seq: number | string | null;
+      }>(
+        `SELECT
+           card_id,
+           COUNT(*) AS count,
+           SUM(CASE WHEN actor_kind = 'agent' THEN 1 ELSE 0 END) AS agent_comment_count,
+           MAX(CASE WHEN actor_kind = 'agent' THEN server_seq ELSE NULL END) AS latest_agent_comment_seq
          FROM card_events
          WHERE card_id IN (${placeholders}) AND type = 'comment'
          GROUP BY card_id`,
@@ -353,19 +364,49 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
       const existing = map.get(r.card_id);
       const attachmentCount = Number(r.count ?? 0);
       if (existing) existing.attachmentCount = attachmentCount;
-      else map.set(r.card_id, { attachmentCount, commentCount: 0, pendingDecisionCount: 0 });
+      else
+        map.set(r.card_id, {
+          attachmentCount,
+          commentCount: 0,
+          agentCommentCount: 0,
+          latestAgentCommentSeq: null,
+          pendingDecisionCount: 0,
+        });
     }
     for (const r of commentRows.rows) {
       const existing = map.get(r.card_id);
       const commentCount = Number(r.count ?? 0);
-      if (existing) existing.commentCount = commentCount;
-      else map.set(r.card_id, { attachmentCount: 0, commentCount, pendingDecisionCount: 0 });
+      const agentCommentCount = Number(r.agent_comment_count ?? 0);
+      const latestAgentCommentSeq =
+        r.latest_agent_comment_seq === null || r.latest_agent_comment_seq === undefined
+          ? null
+          : String(r.latest_agent_comment_seq);
+      if (existing) {
+        existing.commentCount = commentCount;
+        existing.agentCommentCount = agentCommentCount;
+        existing.latestAgentCommentSeq = latestAgentCommentSeq;
+      } else {
+        map.set(r.card_id, {
+          attachmentCount: 0,
+          commentCount,
+          agentCommentCount,
+          latestAgentCommentSeq,
+          pendingDecisionCount: 0,
+        });
+      }
     }
     for (const r of decisionRows.rows) {
       const existing = map.get(r.card_id);
       const pendingDecisionCount = Number(r.count ?? 0);
       if (existing) existing.pendingDecisionCount = pendingDecisionCount;
-      else map.set(r.card_id, { attachmentCount: 0, commentCount: 0, pendingDecisionCount });
+      else
+        map.set(r.card_id, {
+          attachmentCount: 0,
+          commentCount: 0,
+          agentCommentCount: 0,
+          latestAgentCommentSeq: null,
+          pendingDecisionCount,
+        });
     }
   }
   return map;
@@ -392,6 +433,8 @@ export function toSummary(row: CardRow, participants: CardParticipant[], counts?
     outputCount: outputs.length,
     attachmentCount: counts?.attachmentCount ?? 0,
     commentCount: counts?.commentCount ?? 0,
+    agentCommentCount: counts?.agentCommentCount ?? 0,
+    latestAgentCommentSeq: counts?.latestAgentCommentSeq ?? null,
     pendingDecisionCount: counts?.pendingDecisionCount ?? 0,
     position: row.position,
     version: row.version,

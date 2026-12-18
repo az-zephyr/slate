@@ -491,12 +491,29 @@ describe('Cards CRUD, Validation & Queries API', () => {
     const list = (await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })).json() as Array<{
       id: string;
       commentCount: number;
+      agentCommentCount: number;
+      latestAgentCommentSeq: string | null;
       pendingDecisionCount: number;
     }>;
     const byId = new Map(list.map(c => [c.id, c]));
-    expect(byId.get(parentCard.id)).toMatchObject({ commentCount: 1, pendingDecisionCount: 1 });
-    expect(byId.get(childCard.id)).toMatchObject({ commentCount: 0, pendingDecisionCount: 1 });
-    expect(byId.get(emptyCard.id)).toMatchObject({ commentCount: 0, pendingDecisionCount: 0 });
+    expect(byId.get(parentCard.id)).toMatchObject({
+      commentCount: 1,
+      agentCommentCount: 0,
+      latestAgentCommentSeq: null,
+      pendingDecisionCount: 1,
+    });
+    expect(byId.get(childCard.id)).toMatchObject({
+      commentCount: 0,
+      agentCommentCount: 0,
+      latestAgentCommentSeq: null,
+      pendingDecisionCount: 1,
+    });
+    expect(byId.get(emptyCard.id)).toMatchObject({
+      commentCount: 0,
+      agentCommentCount: 0,
+      latestAgentCommentSeq: null,
+      pendingDecisionCount: 0,
+    });
 
     const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${parentCard.id}` })).json();
     expect(detail.commentCount).toBe(1);
@@ -540,9 +557,44 @@ describe('Cards CRUD, Validation & Queries API', () => {
       emptyCard.id,
     ];
     const chunkedCounts = await fetchCardCountsByCards(db.pool, paddedIds);
-    expect(chunkedCounts.get(parentCard.id)).toEqual({ attachmentCount: 0, commentCount: 1, pendingDecisionCount: 1 });
-    expect(chunkedCounts.get(childCard.id)).toEqual({ attachmentCount: 0, commentCount: 0, pendingDecisionCount: 1 });
+    expect(chunkedCounts.get(parentCard.id)).toEqual({
+      attachmentCount: 0,
+      commentCount: 1,
+      agentCommentCount: 0,
+      latestAgentCommentSeq: null,
+      pendingDecisionCount: 1,
+    });
+    expect(chunkedCounts.get(childCard.id)).toEqual({
+      attachmentCount: 0,
+      commentCount: 0,
+      agentCommentCount: 0,
+      latestAgentCommentSeq: null,
+      pendingDecisionCount: 1,
+    });
     expect(chunkedCounts.has(emptyCard.id)).toBe(false);
+
+    // Agent comments populate agentCommentCount and latestAgentCommentSeq without conflating human comments.
+    const agentCommentRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${parentCard.id}/comments`,
+      headers: agentHeader,
+      payload: { text: 'Agent 已完成分析' },
+    });
+    expect(agentCommentRes.statusCode).toBe(201);
+    const agentComment = agentCommentRes.json() as { serverSeq: string };
+    const afterAgentComment = (
+      await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}` })
+    ).json() as Array<{
+      id: string;
+      commentCount: number;
+      agentCommentCount: number;
+      latestAgentCommentSeq: string | null;
+    }>;
+    expect(afterAgentComment.find(c => c.id === parentCard.id)).toMatchObject({
+      commentCount: 2,
+      agentCommentCount: 1,
+      latestAgentCommentSeq: agentComment.serverSeq,
+    });
   });
 
   it('supports slim card detail queries (includeRevisions/eventLimit), optimistic locking, checklistOps, and ask hint', async () => {
