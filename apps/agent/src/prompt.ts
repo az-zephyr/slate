@@ -19,6 +19,23 @@ const MAX_INITIAL_HISTORY_EVENTS = 30;
 const MAX_INLINE_CHILDREN = 20;
 export const MAX_TIMELINE_COMMENT_CHARS = 600;
 export const MAX_REPLY_QUOTE_CHARS = 240;
+export const MAX_OUTPUT_SUMMARY_CHARS = 240;
+
+function isInitialSnapshotRedundantEvent(ev: CardEvent): boolean {
+  if (
+    ev.type === 'card_created' ||
+    ev.type === 'card_updated' ||
+    ev.type === 'output_added' ||
+    ev.type === 'decision_created'
+  ) {
+    return true;
+  }
+  if (ev.type === 'status_changed') {
+    const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
+    return !note;
+  }
+  return false;
+}
 
 function previousEventCursor(serverSeq: string): string {
   const seq = BigInt(serverSeq);
@@ -312,7 +329,12 @@ function formatOutputBullet(o: CardOutput): string {
   if (o.branch) extras.push(`branch=${o.branch}`);
   if (o.actorName) extras.push(`by ${formatActorLabel(o.actorKind, o.actorName)}`);
   const meta = extras.length > 0 ? `（${extras.join('，')}）` : '';
-  const summary = o.summary ? ` — ${o.summary}` : '';
+  const compactSummary = (o.summary?.trim() ?? '').replace(/\s+/g, ' ');
+  const summaryText =
+    compactSummary.length > MAX_OUTPUT_SUMMARY_CHARS
+      ? `${compactSummary.slice(0, MAX_OUTPUT_SUMMARY_CHARS).trimEnd()}…`
+      : compactSummary;
+  const summary = summaryText ? ` — ${summaryText}` : '';
   return `- ${o.label}${meta}${summary}${target ? ` -> ${target}` : ''}`;
 }
 
@@ -412,8 +434,11 @@ export function buildPrompt(options: {
     `- 状态：${card.status} | 优先级：${card.priority} | 版本：v${card.version} | ID：${card.id}`,
   ];
   if (card.tags.length > 0) cardMetaLines.push(`- 标签：${card.tags.map(t => `#${t}`).join(' ')}`);
-  if (card.parentId) cardMetaLines.push(`- 父卡片：${card.parentId}`);
-  if (card.defaultAgentId) cardMetaLines.push(`- 默认负责 Agent：${card.defaultAgentId}`);
+  if (card.parent) {
+    cardMetaLines.push(`- 父卡片：[${card.parent.status}] ${card.parent.title}（id=${card.parent.id}）`);
+  } else if (card.parentId) {
+    cardMetaLines.push(`- 父卡片：${card.parentId}`);
+  }
   if (singleTriggerCommentSeq) cardMetaLines.push(`- 触发评论：#${singleTriggerCommentSeq}`);
 
   const sections: string[] = [triggerBlock, `---\n## 卡片信息\n${cardMetaLines.join('\n')}`];
@@ -449,7 +474,7 @@ export function buildPrompt(options: {
     sections.push(`${childrenHeading}\n${visibleChildren.map(formatChildBullet).join('\n')}`);
   }
 
-  const historyEvents = card.events.filter(e => !triggerEventIds.has(e.id));
+  const historyEvents = card.events.filter(e => !triggerEventIds.has(e.id) && !isInitialSnapshotRedundantEvent(e));
   let visibleHistory = historyEvents;
   let eventsTruncated = Boolean(card.eventsTruncated);
   if (historyEvents.length > MAX_INITIAL_HISTORY_EVENTS) {
@@ -467,7 +492,7 @@ export function buildPrompt(options: {
 
   const envLines = [
     `- 协作者：${agentName}（${driver}）`,
-    `- 协作规范：${workspace.skillPath}（通过 PATH 上的 \`slate\` CLI 读写卡片；审计历史 revisions 默认省略）`,
+    `- 协作规范：${workspace.skillPath}（审计历史 revisions 默认省略）`,
   ];
   if (project) {
     const desc = project.description.trim();
@@ -479,7 +504,7 @@ export function buildPrompt(options: {
       envLines.push(`- 项目原目录（只读参考）：${projectRoot}`);
     }
   } else if (projectRoot && path.resolve(workspace.workDir) === path.resolve(projectRoot)) {
-    envLines.push(`- 工作目录：${workspace.workDir}（共享项目原目录，parallelMode=shared；文件修改直接作用于原目录）`);
+    envLines.push(`- 工作目录：${workspace.workDir}（共享项目原目录，parallelMode=shared）`);
   } else if (projectRoot) {
     envLines.push(`- 工作目录：${workspace.workDir}（当前卡片专属隔离目录，非 Git 工作区）`);
     envLines.push(
@@ -488,17 +513,13 @@ export function buildPrompt(options: {
     if (existingWorktree) {
       envLines.push(`- 本卡已有独立 Git worktree：${existingWorktree.workDir}（分支：${existingWorktree.branch}）`);
     } else if (gitAvailable && project?.parallelMode !== 'shared') {
-      envLines.push(
-        `- 隔离策略：parallelMode=${project?.parallelMode ?? 'auto'}；如需修改仓库源码或使用独立 Git 分支，可运行 \`slate worktree\` 创建/复用独立 worktree`,
-      );
+      envLines.push(`- 隔离策略：parallelMode=${project?.parallelMode ?? 'auto'}（支持 \`slate worktree\`）`);
     }
   } else {
     envLines.push(`- 工作目录：${workspace.workDir}（独立沙箱目录；当前项目未绑定本地代码目录）`);
   }
   if (siblings.length > 0) {
-    envLines.push(
-      `- 同卡协作者（对方目录与分支仅作只读参考，勿修改对方工作区）：\n${siblings.map(s => `  ${formatSiblingBullet(s)}`).join('\n')}`,
-    );
+    envLines.push(`- 同卡协作者：\n${siblings.map(s => `  ${formatSiblingBullet(s)}`).join('\n')}`);
   }
   sections.push(`## 协作环境\n${envLines.join('\n')}`);
 

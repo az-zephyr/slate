@@ -1,6 +1,11 @@
 import type { CardAttachment, CardEvent } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
-import { buildPrompt, MAX_REPLY_QUOTE_CHARS, MAX_TIMELINE_COMMENT_CHARS } from '../src/prompt.js';
+import {
+  buildPrompt,
+  MAX_OUTPUT_SUMMARY_CHARS,
+  MAX_REPLY_QUOTE_CHARS,
+  MAX_TIMELINE_COMMENT_CHARS,
+} from '../src/prompt.js';
 import type { SessionBinding } from '../src/sessions.js';
 import {
   makeCommentEvent,
@@ -251,5 +256,89 @@ describe('buildPrompt context optimizations', () => {
     expect(resume).toContain('## 期间动态');
     expect(resume).not.toContain('TAIL_SHOULD_CLIP');
     expect(resume).toContain('slate events 30 1');
+  });
+
+  it('deduplicates snapshot-covered events in fresh history, formats readable parent info, and clips output summary', () => {
+    const mkEv = (
+      seq: number,
+      type: CardEvent['type'],
+      data: Record<string, unknown>,
+      actor: 'human' | 'other' = 'human',
+    ): CardEvent => ({
+      id: `55555555-5555-4555-8555-555555555${seq}`,
+      serverSeq: String(seq),
+      projectId: TEST_PROJECT_ID,
+      cardId: TEST_CARD_ID,
+      type,
+      actorKind: actor === 'human' ? 'human' : 'agent',
+      actorId: actor === 'human' ? 'local-user' : TEST_OTHER_AGENT_ID,
+      actorName: actor === 'human' ? '我' : 'Codex',
+      data,
+      createdAt: '2026-12-18T00:00:00.000Z',
+    });
+
+    const triggerEv = makeCommentEvent({
+      id: '55555555-5555-4555-8555-555555555310',
+      serverSeq: '40',
+      text: '开始检查',
+    });
+    const events: CardEvent[] = [
+      mkEv(31, 'card_created', {}),
+      mkEv(32, 'card_updated', { summary: '更新了任务正文', changedFields: ['body'], version: 2 }),
+      mkEv(33, 'output_added', { output: { label: '分析报告.md', path: '/tmp/report.md' } }, 'other'),
+      mkEv(34, 'decision_created', { question: '待确认问题' }, 'other'),
+      mkEv(35, 'status_changed', { fromStatus: 'todo', toStatus: 'doing' }),
+      mkEv(36, 'status_changed', { fromStatus: 'review', toStatus: 'doing', note: '按钮间距还需微调' }),
+      mkEv(37, 'decision_resolved', { question: '方案选择', selectedOptionLabel: '方案A' }),
+      triggerEv,
+    ];
+    const parentId = '66666666-6666-4666-8666-666666666666';
+    const card = makeTestCard({
+      parentId,
+      parent: { id: parentId, title: '主线重构', status: 'doing' },
+      defaultAgentId: TEST_AGENT_ID,
+      outputs: [
+        {
+          id: 'out-1',
+          label: '分析报告.md',
+          summary: `${'S'.repeat(MAX_OUTPUT_SUMMARY_CHARS)}OUTPUT_SUMMARY_CLIP`,
+          path: '/tmp/report.md',
+          actorKind: 'agent',
+          actorId: TEST_OTHER_AGENT_ID,
+          actorName: 'Codex',
+          createdAt: '2026-12-18T00:00:00.000Z',
+        },
+      ],
+      events,
+    });
+
+    const fresh = buildPrompt({
+      agentName: 'Antigravity',
+      driver: 'antigravity',
+      agentId: TEST_AGENT_ID,
+      card,
+      event: triggerEv,
+      workspace: baseWorkspace,
+    });
+    expect(fresh).toContain(`- 父卡片：[doing] 主线重构（id=${parentId}）`);
+    expect(fresh).not.toContain('默认负责 Agent');
+    expect(fresh).not.toContain('OUTPUT_SUMMARY_CLIP');
+    expect(fresh).not.toMatch(/创建了卡片|更新了任务正文|添加了产出|发起了待确认决策|将状态从 todo 改为 doing/);
+    expect(fresh).toContain('将状态从 review 改为 doing：按钮间距还需微调');
+    expect(fresh).toContain('拍板了决策「方案选择」：方案A');
+
+    // Resume delta still surfaces card_updated / output_added / note-less status_changed
+    const resume = buildPrompt({
+      agentName: 'Antigravity',
+      driver: 'antigravity',
+      agentId: TEST_AGENT_ID,
+      card,
+      event: triggerEv,
+      workspace: baseWorkspace,
+      binding: { ...baseBinding, lastEventSeq: '30' },
+    });
+    expect(resume).toContain('更新了任务正文');
+    expect(resume).toContain('添加了产出「分析报告.md」');
+    expect(resume).toContain('将状态从 todo 改为 doing');
   });
 });

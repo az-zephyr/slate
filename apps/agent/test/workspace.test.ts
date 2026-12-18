@@ -129,8 +129,7 @@ describe('Workspace & On-Demand Worktree', () => {
     try {
       const autoPrompt = promptFor('auto');
       expect(autoPrompt).toContain(`项目原目录（只读参考，含 Git 仓库）：${repoDir}`);
-      expect(autoPrompt).toContain('可运行 `slate worktree` 创建/复用独立 worktree');
-      expect(autoPrompt).toContain('parallelMode=auto');
+      expect(autoPrompt).toContain('隔离策略：parallelMode=auto（支持 `slate worktree`）');
 
       const sharedPrompt = promptFor('shared', [], repoDir);
       expect(sharedPrompt).toContain('共享项目原目录，parallelMode=shared');
@@ -139,11 +138,11 @@ describe('Workspace & On-Demand Worktree', () => {
 
       const p = mkActor(wtDir);
       expect(promptFor('auto', [p])).toContain(`本卡已有独立 Git worktree：${wtDir}（分支：${branch}）`);
-      expect(promptFor('auto', [p])).not.toContain('可运行 `slate worktree`');
+      expect(promptFor('auto', [p])).not.toContain('支持 `slate worktree`');
 
       rmSync(wtDir, { recursive: true, force: true });
       expect(promptFor('auto', [p])).not.toContain('本卡已有独立 Git worktree');
-      expect(promptFor('auto', [p])).toContain('可运行 `slate worktree` 创建/复用独立 worktree');
+      expect(promptFor('auto', [p])).toContain('隔离策略：parallelMode=auto（支持 `slate worktree`）');
 
       const nonGitPrompt = buildPrompt({
         agentName: 'Codex',
