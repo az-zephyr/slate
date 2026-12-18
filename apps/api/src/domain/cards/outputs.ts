@@ -353,7 +353,7 @@ export async function previewOutputFile(
 ): Promise<OutputPreview> {
   const target = await resolveOutputTarget(pool, actor, cardId, outputId, sandboxRoot, uploadsRoot);
   if (target.managed && !isTextPreviewable(target.mimeType, target.filename)) {
-    throw new HttpError(400, 'This output is a binary file; open it in Finder to view');
+    throw new HttpError(400, 'This output is a binary file; open it in the local file manager to view');
   }
   const maxBytes = target.managed ? MAX_TEXT_PREVIEW_BYTES : MAX_PREVIEW_BYTES;
   const { content, truncated } = await readBoundedUtf8File(target.filePath, maxBytes);

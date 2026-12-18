@@ -403,7 +403,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/attachments/:id/reveal', async request => {
-    requireHuman(request, 'reveal files in Finder');
+    requireHuman(request, 'reveal files in the local file manager');
     const localPath = await getAttachmentLocalPath(pool, request.actor, idParam(request), options.uploadsRoot);
     await revealFile(localPath);
     return { ok: true as const, localPath };
@@ -522,7 +522,7 @@ export function registerRoutes(
   });
 
   app.post('/v1/cards/:id/outputs/:outputId/reveal', async request => {
-    requireHuman(request, 'reveal output files in Finder');
+    requireHuman(request, 'reveal output files in the local file manager');
     const localPath = await getOutputLocalPath(
       pool,
       request.actor,
