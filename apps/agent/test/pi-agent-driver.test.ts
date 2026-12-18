@@ -31,19 +31,30 @@ describe('Pi Agent Driver & Explicit Registry', () => {
     delete process.env.PI_THINKING;
     try {
       expect(piArgs()).toEqual(['--mode', 'json', '-p']);
-      expect(piArgs('sess-pi-1')).toEqual(['--mode', 'json', '-p', '--session', 'sess-pi-1']);
-
-      process.env.PI_PROVIDER = 'openai';
-      process.env.PI_MODEL = 'gpt-4.1';
-      process.env.PI_THINKING = 'medium';
-      expect(piArgs('sess-pi-2')).toEqual([
+      expect(piArgs('sess-pi-1', { skipPermissions: true })).toEqual([
         '--mode',
         'json',
         '-p',
+        '--approve',
+        '--session',
+        'sess-pi-1',
+      ]);
+
+      process.env.PI_PROVIDER = 'openai-codex';
+      // --provider requires --model in pi v1.10+
+      expect(piArgs()).toEqual(['--mode', 'json', '-p']);
+
+      process.env.PI_MODEL = 'gpt-5.6-luna';
+      process.env.PI_THINKING = 'medium';
+      expect(piArgs('sess-pi-2', { skipPermissions: true })).toEqual([
+        '--mode',
+        'json',
+        '-p',
+        '--approve',
         '--provider',
-        'openai',
+        'openai-codex',
         '--model',
-        'gpt-4.1',
+        'gpt-5.6-luna',
         '--thinking',
         'medium',
         '--session',

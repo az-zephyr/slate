@@ -66,10 +66,13 @@ const PI_PASSTHROUGH_ENV_KEYS = [
   'AWS_REGION',
 ];
 
-export function piArgs(sessionId?: string): string[] {
+export function piArgs(sessionId?: string, opts?: { skipPermissions?: boolean }): string[] {
   const args = ['--mode', 'json', '-p'];
-  if (process.env.PI_PROVIDER) args.push('--provider', process.env.PI_PROVIDER);
-  if (process.env.PI_MODEL) args.push('--model', process.env.PI_MODEL);
+  if (opts?.skipPermissions) args.push('--approve');
+  if (process.env.PI_MODEL) {
+    if (process.env.PI_PROVIDER) args.push('--provider', process.env.PI_PROVIDER);
+    args.push('--model', process.env.PI_MODEL);
+  }
   if (process.env.PI_THINKING) args.push('--thinking', process.env.PI_THINKING);
   if (sessionId !== undefined) args.push('--session', sessionIdSchema.parse(sessionId));
   return args;
@@ -407,7 +410,7 @@ export function createPiAgentDriver(): CliDriver {
         return result;
       }
 
-      const args = piArgs(options.sessionId);
+      const args = piArgs(options.sessionId, { skipPermissions: options.skipPermissions });
       const env = baseEnv(options.binDir, PI_PASSTHROUGH_ENV_KEYS);
       const startedAt = new Date().toISOString();
       let sessionSave: Promise<void> | undefined;
