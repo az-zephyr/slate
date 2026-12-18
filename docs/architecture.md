@@ -53,6 +53,8 @@
 
 ## Agent 驱动抽象边界与扩展机制
 
+> 面向贡献者的完整接入规范、行为契约与测试清单见 [`docs/agent-driver-guide.md`](agent-driver-guide.md)。
+
 ### 1. 接口定位与模式取舍
 
 - **保持现有 `CliDriver` 极简接口与独立工厂实现**：`apps/agent/src/drivers/types.ts` 仅约定 6 个核心成员（`type`、`authMode`、`binaryPath`、`checkAuth`、可选 `startDeviceLogin / parseDeviceOutput`、`run`）以及无业务分支的底层纯函数工具（`findExecutable`、`baseEnv`、`spawnCli`、`killProcessTree`、`stripAnsi`、`detectAuthFailure`、`classifyCommandStep`、`classifyToolStep`）。

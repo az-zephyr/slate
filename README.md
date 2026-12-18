@@ -2,7 +2,7 @@
 
 # ![Slate](docs/assets/logo.svg) Slate
 
-**用任务卡片调度你的 Codex、Claude Code 与 Antigravity**
+**用任务卡片调度你的 Codex、Claude Code、Antigravity 与 Pi Agent**
 
 把目标写在卡上，Agent 边做边推进、遇阻发起拍板、交付文档与代码分支——哪些任务在跑、哪些等你决定、哪些可以验收，扫一眼看板就清楚，不用再翻聊天记录。
 
@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/4423ec20-85f3-45d8-ab14-a04bb6cf123b
 
 ## 为什么用 Slate
 
-- **复用已登录官方 CLI，零 API Key**：直接把本机已登录的 **Codex、Claude Code、Antigravity** 接到同一块看板；各 CLI 使用自身官方登录态，Slate 不读取或转发任何凭据。
+- **复用已登录官方 CLI，零 API Key**：直接把本机已登录的 **Codex、Claude Code、Antigravity、Pi Agent** 接到同一块看板；各 CLI 使用自身官方登录态，Slate 不读取或转发任何凭据。
 - **一屏掌控多卡并行与人工拍板**：告别在多个终端窗口间来回切换；Agent 遇阻时在卡片顶部推送结构化选项卡，看板底部汇总待确认数，拍板后自动续跑。
 - **同卡多 Agent 接力，上下文不丢失**：在评论里 `@` 或点击「指派 Agent」随时交接或多人分工，此前的所有决策、讨论和产出都留在原卡上。
 - **不只是写代码，支持多形态产出验收**：Agent 可更新 Markdown 文档与 Mermaid 图表、勾选清单、拆分子卡；支持页内直接预览 HTML 方案页、高清图片与文档，初稿与修订版并排保留对照验收。
@@ -80,6 +80,10 @@ slate
 | **Codex** | `codex` | `codex login` 或在看板 Agent 面板设备登录 | `slate --drivers codex` |
 | **Claude Code** | `claude` | `claude auth login`（或在 `claude` 内执行 `/login`） | `slate --drivers claude-code` |
 | **Antigravity** | `agy` | 复用本机已登录的 Antigravity CLI 会话 | `slate --drivers antigravity` |
+| **Pi Agent** | `pi`（`@earendil-works/pi-coding-agent`） | 在 `pi` 内执行 `/login` 或配置对应厂商 API Key | `slate --drivers pi-agent` |
+
+> **欢迎接入更多本地 CLI Agent！**
+> 你常用的 Agent（如 Gemini CLI、OpenCode、Cursor CLI、Amp 等）还不在列表里？Slate 的驱动层采用显式注册表与独立驱动文件设计，**无需修改数据库迁移**，通常只需改动 4–5 个文件即可完整接入并自动获得并发调度、按需 Worktree 隔离与步骤轨迹回放。欢迎阅读 **[Agent 驱动接入规范](docs/agent-driver-guide.md)** 提交 PR，也欢迎先开 Issue 讨论！
 
 ```sh
 slate --port 3200            # 更改看板端口
@@ -107,7 +111,7 @@ pnpm check        # 检查代码规范、类型并运行测试
 pnpm build        # 构建全部工作区包
 ```
 
-[架构与协作规则](docs/architecture.md) · [Agent 卡片操作与 CLI 命令](skills/slate-card/SKILL.md) · [仓库开发规范](AGENTS.md)
+[架构与协作规则](docs/architecture.md) · [Agent 驱动接入规范](docs/agent-driver-guide.md) · [Agent 卡片操作与 CLI 命令](skills/slate-card/SKILL.md) · [仓库开发规范](AGENTS.md)
 
 ## License
 
