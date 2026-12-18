@@ -70,3 +70,20 @@ export function getCommentThreads(
     });
   return { visibleThreads, hiddenCount: threads.length - visibleThreads.length };
 }
+
+export function formatQuotedCommentText(selectedText: string, existingDraft = ''): string {
+  const normalized = selectedText
+    .replace(/\r\n?/g, '\n')
+    .trim()
+    .replace(/\n{3,}/g, '\n\n');
+  if (!normalized) return existingDraft;
+
+  const quoteBlock = normalized
+    .split('\n')
+    .map(line => (line.trim() ? `> ${line}` : '>'))
+    .join('\n');
+
+  const trimmedExisting = existingDraft.trimEnd();
+  if (!trimmedExisting) return `${quoteBlock}\n\n`;
+  return `${trimmedExisting}\n\n${quoteBlock}\n\n`;
+}

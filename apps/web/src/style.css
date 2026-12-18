@@ -2331,6 +2331,80 @@ textarea {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+.comment-quote-popover {
+  position: fixed;
+  z-index: 120;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  animation: commentQuotePop 0.12s var(--ease-out) both;
+}
+.comment-quote-popover.is-above {
+  transform: translate(-50%, -100%);
+}
+.comment-quote-popover.is-below {
+  transform: translate(-50%, 0);
+}
+.comment-quote-popover::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  background: var(--surface);
+  border-right: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+}
+.comment-quote-popover.is-above::after {
+  bottom: -5px;
+  transform: translateX(-50%) rotate(45deg);
+}
+.comment-quote-popover.is-below::after {
+  top: -5px;
+  transform: translateX(-50%) rotate(225deg);
+}
+.comment-quote-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+.comment-quote-btn svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.comment-quote-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--accent);
+}
+.comment-quote-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@keyframes commentQuotePop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 .comment-response-detail {
   margin-bottom: 6px;
   font-size: 12px;

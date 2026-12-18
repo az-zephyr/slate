@@ -6,15 +6,36 @@ import {
   type CommentCreateInput,
   driverLabels,
 } from '@slate/contracts';
-import { Check, ChevronLeft, ChevronRight, Copy, FileText, FolderOpen, Reply, X, ZoomIn } from 'lucide-react';
-import { memo, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Copy, FileText, FolderOpen, Quote, Reply, X, ZoomIn } from 'lucide-react';
+import {
+  memo,
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { previewAttachment, revealAttachment } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
 import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { type TranslateFn, useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
-import { CardCommentComposer, type CardCommentComposerHandle, type CommentDrafts } from './CardCommentComposer';
-import { COMMENT_COLLAPSE_THRESHOLD_PX, getCommentThreads, REPLY_PREVIEW_SIZE } from './comment-display-utils';
+import {
+  CardCommentComposer,
+  type CardCommentComposerHandle,
+  type CommentDrafts,
+  emptyCommentDraft,
+} from './CardCommentComposer';
+import {
+  COMMENT_COLLAPSE_THRESHOLD_PX,
+  formatQuotedCommentText,
+  getCommentThreads,
+  REPLY_PREVIEW_SIZE,
+} from './comment-display-utils';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
 import { formatEventTime, isAgentEligibleForProject } from './utils';
 
@@ -79,6 +100,55 @@ function CollapsibleCommentMarkdown({ text, mentionNames }: CollapsibleCommentMa
   );
 }
 
+interface QuotePopoverState {
+  commentId: string;
+  text: string;
+  left: number;
+  top: number;
+  placement: 'above' | 'below';
+}
+
+function nodeToElement(node: Node | null): Element | null {
+  if (!node) return null;
+  return node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+}
+
+function resolveSelectionQuote(listEl: HTMLElement | null): QuotePopoverState | null {
+  if (!listEl) return null;
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+
+  const text = selection.toString().trim();
+  if (!text) return null;
+
+  const anchorEl = nodeToElement(selection.anchorNode);
+  const focusEl = nodeToElement(selection.focusNode);
+  if (!anchorEl || !focusEl) return null;
+  if (!listEl.contains(anchorEl) || !listEl.contains(focusEl)) return null;
+  if (anchorEl.closest('.issue-composer, input, textarea') || focusEl.closest('.issue-composer, input, textarea')) {
+    return null;
+  }
+
+  const anchorMd = anchorEl.closest('.comment-md-block');
+  const focusMd = focusEl.closest('.comment-md-block');
+  if (!anchorMd || anchorMd !== focusMd) return null;
+
+  const article = anchorMd.closest<HTMLElement>('article[data-comment-id]');
+  const commentId = article?.dataset.commentId;
+  if (!commentId) return null;
+
+  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return null;
+
+  const edgePadding = 56;
+  const rawLeft = rect.left + rect.width / 2;
+  const left = Math.min(Math.max(rawLeft, edgePadding), Math.max(edgePadding, window.innerWidth - edgePadding));
+  const placement: 'above' | 'below' = rect.top < 56 ? 'below' : 'above';
+  const top = placement === 'above' ? rect.top - 8 : rect.bottom + 8;
+
+  return { commentId, text, left, top, placement };
+}
+
 export interface CardCommentsHandle {
   jumpToComposer: () => void;
   dismissMentionPopover: () => boolean;
@@ -121,8 +191,11 @@ export function CardCommentsSection({
   const [showAllComments, setShowAllComments] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [openResponseDetailKey, setOpenResponseDetailKey] = useState<string | null>(null);
+  const [quotePopover, setQuotePopover] = useState<QuotePopoverState | null>(null);
 
   const composerRef = useRef<CardCommentComposerHandle>(null);
+  const commentsListRef = useRef<HTMLDivElement>(null);
+  const quotePopoverRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
   const highlightTimerRef = useRef<number | undefined>(undefined);
 
@@ -187,6 +260,86 @@ export function CardCommentsSection({
   function jumpToReply(rootId: string, targetId: string) {
     if (!document.getElementById(`comment-${targetId}`)) setThreadExpanded(rootId, true);
     window.requestAnimationFrame(() => scrollAndHighlightComment(targetId));
+  }
+
+  const syncQuotePopover = useCallback(() => {
+    if (pending || lightbox || filePreview) {
+      setQuotePopover(null);
+      return;
+    }
+    setQuotePopover(resolveSelectionQuote(commentsListRef.current));
+  }, [pending, lightbox, filePreview]);
+
+  useEffect(() => {
+    const onPointerUp = () => window.requestAnimationFrame(syncQuotePopover);
+    const onKeyUp = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Shift' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') {
+        window.requestAnimationFrame(syncQuotePopover);
+      }
+    };
+    const onSelectionChange = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+        setQuotePopover(null);
+      }
+    };
+    document.addEventListener('mouseup', onPointerUp);
+    document.addEventListener('keyup', onKeyUp);
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      document.removeEventListener('mouseup', onPointerUp);
+      document.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('selectionchange', onSelectionChange);
+    };
+  }, [syncQuotePopover]);
+
+  useEffect(() => {
+    if (!quotePopover) return;
+    const clear = () => setQuotePopover(null);
+    const onMouseDown = (e: MouseEvent) => {
+      if (quotePopoverRef.current?.contains(e.target as Node)) return;
+      setQuotePopover(null);
+    };
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      window.getSelection()?.removeAllRanges();
+      setQuotePopover(null);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('scroll', clear, true);
+    window.addEventListener('resize', clear);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('scroll', clear, true);
+      window.removeEventListener('resize', clear);
+    };
+  }, [quotePopover]);
+
+  function applyQuoteReply() {
+    if (!quotePopover || pending) return;
+    const { commentId, text } = quotePopover;
+    setDrafts(prev => {
+      const current = prev[commentId] ?? emptyCommentDraft;
+      return {
+        ...prev,
+        [commentId]: {
+          ...current,
+          text: formatQuotedCommentText(text, current.text),
+        },
+      };
+    });
+    setReplyingToId(commentId);
+    setQuotePopover(null);
+    window.getSelection()?.removeAllRanges();
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        composerRef.current?.focusEnd();
+      });
+    });
   }
 
   useImperativeHandle(ref, () => ({
@@ -311,6 +464,7 @@ export function CardCommentsSection({
       <article
         key={ev.id}
         id={`comment-${ev.id}`}
+        data-comment-id={ev.id}
         className={`issue-comment-card ${ev.actorKind}${highlightedId === ev.id ? ' is-highlighted' : ''}`}
       >
         <div className="comment-avatar" aria-hidden="true">
@@ -525,7 +679,7 @@ export function CardCommentsSection({
       {comments.length === 0 && <p className="comments-empty-hint">{t('card.comments.emptyHint')}</p>}
 
       {comments.length > 0 && (
-        <div className="pure-comments-list">
+        <div ref={commentsListRef} className="pure-comments-list">
           {visibleThreads.map(({ root, replies, replyCount, expanded, editingEarlierReply }) => (
             <div className="comment-thread" key={root.id}>
               {renderComment(root, root.id)}
@@ -675,6 +829,28 @@ export function CardCommentsSection({
           </div>
         </div>
       )}
+
+      {quotePopover &&
+        createPortal(
+          <div
+            ref={quotePopoverRef}
+            className={`comment-quote-popover is-${quotePopover.placement}`}
+            role="toolbar"
+            aria-label={t('card.comments.quotePopoverAria')}
+            style={{ left: `${quotePopover.left}px`, top: `${quotePopover.top}px` }}
+          >
+            <button
+              type="button"
+              className="comment-quote-btn"
+              onMouseDown={e => e.preventDefault()}
+              onClick={applyQuoteReply}
+            >
+              <Quote size={12} aria-hidden="true" />
+              <span>{t('card.comments.quoteReply')}</span>
+            </button>
+          </div>,
+          document.body,
+        )}
 
       {filePreview && (
         <OutputPreviewModal

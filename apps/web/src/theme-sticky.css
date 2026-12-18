@@ -1381,6 +1381,19 @@ body {
 .composer-split-item:hover:not(:disabled) {
   background: var(--note-bg);
 }
+.comment-quote-popover {
+  background: var(--surface-raised);
+  border-color: var(--edge-highlight);
+  box-shadow: var(--shadow-lg);
+}
+.comment-quote-popover::after {
+  background: var(--surface-raised);
+  border-right-color: var(--edge-highlight);
+  border-bottom-color: var(--edge-highlight);
+}
+.comment-quote-btn:hover {
+  background: var(--note-bg);
+}
 
 .create-composer-props .composer-pill-select .ui-select-trigger,
 .create-composer-props .composer-prop-pill,

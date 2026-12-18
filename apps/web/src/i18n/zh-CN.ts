@@ -525,6 +525,8 @@ export const zhCN = {
   'card.comments.replyPausedTooltip': '回复 {name}（已暂停，仅记录评论）',
   'card.comments.replyTooltip': '回复这条评论',
   'card.comments.reply': '回复',
+  'card.comments.quoteReply': '引用回复',
+  'card.comments.quotePopoverAria': '引用选中评论',
   'card.comments.replyPrefix': '回复',
   'card.comments.jumpToReplyTooltip': '定位到 {name} 的原回复',
   'card.comments.replyPlaceholder': '写下回复',

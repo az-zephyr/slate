@@ -35,6 +35,7 @@ import { filterMentionCandidates, getCommentRoutingHint, isAgentEligibleForProje
 
 export interface CardCommentComposerHandle {
   jumpToComposer: () => void;
+  focusEnd: () => void;
   dismissMentionPopover: () => boolean;
 }
 
@@ -47,7 +48,7 @@ interface CommentDraft {
   attachError: string;
 }
 
-const emptyDraft: CommentDraft = {
+export const emptyCommentDraft: CommentDraft = {
   text: '',
   mentions: [],
   attachments: [],
@@ -95,12 +96,12 @@ export function CardCommentComposer({
   const { locale, t } = useI18n();
   // Uploads and edits belong to the original target even if the user switches replies.
   const draftId = replyTo?.id ?? 'new';
-  const draft = drafts[draftId] ?? emptyDraft;
+  const draft = drafts[draftId] ?? emptyCommentDraft;
   const { text: commentText, mentions, attachments: draftAttachments, uploading, removingIds, attachError } = draft;
   const updateDraft = useCallback(
     (change: (current: CommentDraft) => Partial<CommentDraft>) => {
       setDrafts(prev => {
-        const current = prev[draftId] ?? emptyDraft;
+        const current = prev[draftId] ?? emptyCommentDraft;
         return { ...prev, [draftId]: { ...current, ...change(current) } };
       });
     },
@@ -163,6 +164,15 @@ export function CardCommentComposer({
 
   useImperativeHandle(ref, () => ({
     jumpToComposer: jumpToCommentBox,
+    focusEnd: () => {
+      commentBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+      el.scrollTop = el.scrollHeight;
+    },
     dismissMentionPopover: () => {
       if (mentionQuery === null) return false;
       setMentionQuery(null);

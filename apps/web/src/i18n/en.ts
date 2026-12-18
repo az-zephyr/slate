@@ -532,6 +532,8 @@ export const en: Record<MessageKey, string> = {
   'card.comments.replyPausedTooltip': 'Reply to {name} (paused; comment only)',
   'card.comments.replyTooltip': 'Reply to this comment',
   'card.comments.reply': 'Reply',
+  'card.comments.quoteReply': 'Quote',
+  'card.comments.quotePopoverAria': 'Quote selected comment',
   'card.comments.replyPrefix': 'Replying to',
   'card.comments.jumpToReplyTooltip': 'Jump to the original reply by {name}',
   'card.comments.replyPlaceholder': 'Write a reply',

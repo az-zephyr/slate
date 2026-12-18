@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getCommentThreads } from '../src/card-drawer/comment-display-utils.ts';
+import { formatQuotedCommentText, getCommentThreads } from '../src/card-drawer/comment-display-utils.ts';
 
 function makeComment(overrides = {}) {
   return {
@@ -92,4 +92,11 @@ test('unavailable or invalid parents start a new thread and can still receive re
     ['d', 'c', 'a'],
   );
   assert.equal(visibleThreads[2].replies[0].event.id, 'b');
+});
+
+test('formatQuotedCommentText formats single/multi-line quotes and appends cleanly to existing draft', () => {
+  assert.equal(formatQuotedCommentText('  选中这一句  '), '> 选中这一句\n\n');
+  assert.equal(formatQuotedCommentText('第一行\r\n\r\n\r\n第二行'), '> 第一行\n>\n> 第二行\n\n');
+  assert.equal(formatQuotedCommentText('再补充一句', '已有的草稿'), '已有的草稿\n\n> 再补充一句\n\n');
+  assert.equal(formatQuotedCommentText('   \n  ', '原草稿'), '原草稿');
 });
