@@ -267,6 +267,78 @@ export async function stopCardAgent(
   });
 }
 
+export async function retryCardAgent(
+  pool: Pool,
+  actor: RequestActor,
+  cardId: string,
+  agentId: string,
+  publish?: PublishNotification,
+): Promise<CardEvent> {
+  return transaction(pool, async client => {
+    const current = await readCardRow(client, cardId);
+    if (current.archived_at) {
+      throw new HttpError(400, 'Archived cards cannot retry agents');
+    }
+    if (current.status === 'done') {
+      throw new HttpError(400, 'Completed cards cannot retry agents');
+    }
+
+    const agent = (
+      await client.query<{ id: string; name: string; project_id: string | null; enabled: number }>(
+        'SELECT id, name, project_id, enabled FROM agents WHERE id = $1',
+        [agentId],
+      )
+    ).rows[0];
+    if (!agent) throw new HttpError(404, 'Agent not found');
+    if (agent.project_id && agent.project_id !== current.project_id) {
+      throw new HttpError(403, `Agent "${agent.name}" does not belong to this project`);
+    }
+    if (!agent.enabled) {
+      throw new HttpError(400, `Agent "${agent.name}" is disabled`);
+    }
+
+    const participant = (
+      await client.query<{
+        processing_until: string | null;
+        last_outcome: string | null;
+        last_outcome_summary: string | null;
+      }>(
+        'SELECT processing_until, last_outcome, last_outcome_summary FROM card_participants WHERE card_id = $1 AND agent_id = $2',
+        [cardId, agentId],
+      )
+    ).rows[0];
+
+    const processingUntilMs = participant?.processing_until ? Date.parse(participant.processing_until) : Number.NaN;
+    if (Number.isFinite(processingUntilMs) && processingUntilMs > Date.now()) {
+      throw new HttpError(409, `Agent "${agent.name}" is already processing this card`);
+    }
+
+    const previousOutcome = participant?.last_outcome || null;
+    const previousSummary = participant?.last_outcome_summary || null;
+
+    await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
+      cardId,
+    ]);
+
+    return appendEvent(
+      client,
+      current.project_id,
+      cardId,
+      actor,
+      'agent_retry_requested',
+      {
+        agentId: agent.id,
+        agentName: agent.name,
+        ...(previousOutcome ? { previousOutcome } : {}),
+        ...(previousSummary ? { previousSummary } : {}),
+        targetActorIds: [agent.id],
+        routingReason: 'retry',
+      },
+      publish,
+    );
+  });
+}
+
 export async function reportProcessing(
   pool: Pool,
   actor: Extract<RequestActor, { kind: 'agent' }>,

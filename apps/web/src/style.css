@@ -2639,6 +2639,9 @@ textarea {
 .audit-node.agent_stop_requested {
   color: var(--danger);
 }
+.audit-node.agent_retry_requested {
+  color: var(--accent);
+}
 .audit-node.card_clarify_requested {
   color: var(--accent);
 }

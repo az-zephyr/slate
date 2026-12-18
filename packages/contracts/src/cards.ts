@@ -241,7 +241,7 @@ export interface CardRevision {
   createdAt: string;
 }
 
-export type RoutingReason = 'mention' | 'reply' | 'sole_participant' | 'default_agent' | 'stop' | 'none';
+export type RoutingReason = 'mention' | 'reply' | 'sole_participant' | 'default_agent' | 'stop' | 'retry' | 'none';
 
 export type CardEventType =
   | 'card_created'
@@ -251,6 +251,7 @@ export type CardEventType =
   | 'output_added'
   | 'revision_reverted'
   | 'agent_stop_requested'
+  | 'agent_retry_requested'
   | 'card_clarify_requested'
   | 'decision_created'
   | 'decision_resolved';

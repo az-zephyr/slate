@@ -341,4 +341,35 @@ describe('buildPrompt context optimizations', () => {
     expect(resume).toContain('添加了产出「分析报告.md」');
     expect(resume).toContain('将状态从 todo 改为 doing');
   });
+
+  it('formats agent_retry_requested trigger objectively with previous outcome context', () => {
+    const retryEv: CardEvent = {
+      id: 'ev-retry-1',
+      serverSeq: '40',
+      projectId: 'p1',
+      cardId: 'card-1',
+      type: 'agent_retry_requested',
+      actorKind: 'human',
+      actorId: 'human',
+      actorName: '我',
+      data: {
+        agentId: TEST_AGENT_ID,
+        agentName: 'Antigravity',
+        previousOutcome: 'failed',
+        previousSummary: 'exit code 1',
+        targetActorIds: [TEST_AGENT_ID],
+        routingReason: 'retry',
+      },
+      createdAt: '2026-12-03T10:15:00.000Z',
+    };
+    const prompt = buildPrompt({
+      agentName: 'Antigravity',
+      driver: 'antigravity',
+      agentId: TEST_AGENT_ID,
+      card: makeTestCard({ events: [retryEv] }),
+      event: retryEv,
+      workspace: baseWorkspace,
+    });
+    expect(prompt).toContain('用户请求重试上一轮执行（上轮状态：执行失败；摘要：exit code 1）。');
+  });
 });

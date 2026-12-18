@@ -258,7 +258,14 @@ export class AgentLoop {
         continue;
       }
       if (
-        !['card_created', 'comment', 'status_changed', 'card_clarify_requested', 'decision_resolved'].includes(ev.type)
+        ![
+          'card_created',
+          'comment',
+          'status_changed',
+          'agent_retry_requested',
+          'card_clarify_requested',
+          'decision_resolved',
+        ].includes(ev.type)
       ) {
         continue;
       }

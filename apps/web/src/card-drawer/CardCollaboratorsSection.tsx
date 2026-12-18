@@ -1,4 +1,5 @@
 import {
+  type AgentInfo,
   type CardAgentRun,
   type CardDecision,
   type CardParticipant,
@@ -25,6 +26,7 @@ import { listCardRuns } from '../api';
 import { ActorMark, shouldShowDriverBadge } from '../BrandMarks';
 import { useI18n } from '../i18n';
 import {
+  canRetryCollaborator,
   formatAgentRunsToggleLabel,
   formatRunDuration,
   formatStepClock,
@@ -197,20 +199,26 @@ function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, nowMs, onT
 
 interface CardCollaboratorsSectionProps {
   cardId: string;
+  agents: AgentInfo[];
   participants: CardParticipant[];
   decisions?: CardDecision[];
+  canRetry: boolean;
   pending: boolean;
   subscribeRunSteps: (listener: (event: CardRunStepStreamEvent) => void) => () => void;
   onStopAgent: (agentId: string) => Promise<void>;
+  onRetryAgent: (agentId: string) => Promise<void>;
 }
 
 export function CardCollaboratorsSection({
   cardId,
+  agents,
   participants,
   decisions = [],
+  canRetry,
   pending,
   subscribeRunSteps,
   onStopAgent,
+  onRetryAgent,
 }: CardCollaboratorsSectionProps) {
   const { locale, t } = useI18n();
   const [runs, setRuns] = useState<CardAgentRun[]>([]);
@@ -230,6 +238,7 @@ export function CardCollaboratorsSection({
     () => new Set(decisions.filter(d => d.status === 'pending').map(d => d.agentId)),
     [decisions],
   );
+  const agentById = useMemo(() => new Map(agents.map(a => [a.id, a])), [agents]);
 
   useEffect(() => {
     if (!hasRunningRun) return;
@@ -399,6 +408,28 @@ export function CardCollaboratorsSection({
                         <StopCircle size={12} /> {t('assistant.stop')}
                       </button>
                     )}
+                    {canRetryCollaborator(p, { cardRetryable: canRetry }) &&
+                      (() => {
+                        const agent = agentById.get(p.agentId);
+                        const isDisabled = !agent?.enabled;
+                        const isOffline = Boolean(agent?.enabled && !agent.online);
+                        const tooltip = isDisabled
+                          ? t('card.runs.retryDisabledTooltip')
+                          : isOffline
+                            ? t('card.runs.retryOfflineTooltip')
+                            : t('card.runs.retryTooltip');
+                        return (
+                          <button
+                            type="button"
+                            className="btn ghost xs has-tooltip tooltip-right"
+                            data-tooltip={tooltip}
+                            disabled={pending || isDisabled || isOffline}
+                            onClick={() => void onRetryAgent(p.agentId)}
+                          >
+                            <RotateCw size={12} aria-hidden="true" /> {t('common.retry')}
+                          </button>
+                        );
+                      })()}
                     {toggleLabel && (
                       <button
                         type="button"

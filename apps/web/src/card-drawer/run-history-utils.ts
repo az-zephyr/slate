@@ -61,6 +61,14 @@ export function groupRunsByParticipants(
   return { byParticipant, orphanRuns };
 }
 
+export function canRetryCollaborator(
+  p: Pick<CardParticipant, 'processing' | 'lastOutcome'>,
+  options: { cardRetryable: boolean },
+): boolean {
+  if (!options.cardRetryable || p.processing) return false;
+  return p.lastOutcome === 'failed' || p.lastOutcome === 'no_write' || p.lastOutcome === 'stopped';
+}
+
 export function getCollaboratorStatusInfo(
   p: CardParticipant,
   locale: 'zh-CN' | 'en' = 'zh-CN',

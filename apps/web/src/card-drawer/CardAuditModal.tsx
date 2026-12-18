@@ -1,5 +1,5 @@
 import type { CardColor, CardEvent, CardRevision, CardStatus, ChecklistItem, Priority } from '@slate/contracts';
-import { ArrowRight, Check, CircleCheck, CircleHelp, Copy, FileDiff, ListTree, X } from 'lucide-react';
+import { ArrowRight, Check, CircleCheck, CircleHelp, Copy, FileDiff, ListTree, RotateCw, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCardColorLabel, getCardStatusLabel, getPriorityLabel, type TranslateFn, useI18n } from '../i18n';
 import { formatEventTime } from './utils';
@@ -109,6 +109,9 @@ function AuditIcon({ type }: { type: CardEvent['type'] }) {
         />
       </svg>
     );
+  }
+  if (type === 'agent_retry_requested') {
+    return <RotateCw size={14} className="audit-glyph" aria-hidden="true" />;
   }
   if (type === 'card_clarify_requested') {
     return <ListTree size={14} className="audit-glyph" aria-hidden="true" />;
@@ -267,6 +270,11 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
                         {ev.type === 'agent_stop_requested' && (
                           <span className="audit-desc">
                             {t('card.audit.stopRequested', { name: String(ev.data.agentName ?? 'Agent') })}
+                          </span>
+                        )}
+                        {ev.type === 'agent_retry_requested' && (
+                          <span className="audit-desc">
+                            {t('card.audit.retryRequested', { name: String(ev.data.agentName ?? 'Agent') })}
                           </span>
                         )}
                         {ev.type === 'card_clarify_requested' && (

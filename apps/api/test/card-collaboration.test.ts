@@ -760,4 +760,92 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
     });
     expect(noAgentRes.statusCode).toBe(400);
   });
+
+  it('retries an agent on a card via dedicated event and enforces guards', async () => {
+    const reg = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'Pi Agent', driver: 'pi-agent' },
+      })
+    ).json();
+    const project = (await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '重试测试' } })).json();
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '执行失败重试', status: 'doing' },
+      })
+    ).json();
+
+    // Simulate failed run
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: { activityText: '执行中…' },
+    });
+
+    // While processing, retry returns 409
+    const busyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/agents/${reg.agent.id}/retry`,
+      payload: {},
+    });
+    expect(busyRes.statusCode).toBe(409);
+
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing/clear`,
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: { outcome: 'failed', summary: 'model not supported' },
+    });
+
+    // Human retries -> emits agent_retry_requested with previous outcome context, no comment added
+    const retryRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/agents/${reg.agent.id}/retry`,
+      payload: {},
+    });
+    expect(retryRes.statusCode).toBe(201);
+    const ev = retryRes.json();
+    expect(ev.type).toBe('agent_retry_requested');
+    expect(ev.data.agentId).toBe(reg.agent.id);
+    expect(ev.data.agentName).toBe('Pi Agent');
+    expect(ev.data.previousOutcome).toBe('failed');
+    expect(ev.data.previousSummary).toBe('model not supported');
+    expect(ev.data.targetActorIds).toEqual([reg.agent.id]);
+    expect(ev.data.routingReason).toBe('retry');
+
+    const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detail.commentCount).toBe(0);
+
+    // Agent cannot invoke retry endpoint
+    const agentRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/agents/${reg.agent.id}/retry`,
+      headers: { authorization: `Bearer ${reg.token}` },
+      payload: {},
+    });
+    expect(agentRes.statusCode).toBe(403);
+
+    // Disabled agent returns 400
+    await app.inject({ method: 'PATCH', url: `/v1/agents/${reg.agent.id}`, payload: { enabled: false } });
+    const disabledRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/agents/${reg.agent.id}/retry`,
+      payload: {},
+    });
+    expect(disabledRes.statusCode).toBe(400);
+    await app.inject({ method: 'PATCH', url: `/v1/agents/${reg.agent.id}`, payload: { enabled: true } });
+
+    // Done card returns 400
+    await app.inject({ method: 'POST', url: `/v1/cards/${card.id}/status`, payload: { status: 'done' } });
+    const doneRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/agents/${reg.agent.id}/retry`,
+      payload: {},
+    });
+    expect(doneRes.statusCode).toBe(400);
+  });
 });

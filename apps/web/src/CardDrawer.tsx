@@ -369,6 +369,14 @@ export function CardDrawer({
     );
   }
 
+  async function retryAgent(agentId: string) {
+    await runCardMutation(
+      id =>
+        api(`/cards/${id}/agents/${agentId}/retry`, { method: 'POST', body: JSON.stringify({}) }).then(() => undefined),
+      t('card.retryAgentFailed'),
+    );
+  }
+
   async function toggleArchive() {
     if (!card) return;
     const targetCardId = card.id;
@@ -746,11 +754,14 @@ export function CardDrawer({
                 <CardCollaboratorsSection
                   key={`collaborators-${card.id}`}
                   cardId={card.id}
+                  agents={agents}
                   participants={card.participants}
                   decisions={card.decisions}
+                  canRetry={!card.archivedAt && card.status !== 'done'}
                   pending={pending}
                   subscribeRunSteps={subscribeRunSteps}
                   onStopAgent={stopAgent}
+                  onRetryAgent={retryAgent}
                 />
 
                 {/* Markdown Document Body */}

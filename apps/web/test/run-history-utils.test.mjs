@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  canRetryCollaborator,
   formatAgentRunsToggleLabel,
   formatRunDuration,
   getCollaboratorStatusInfo,
@@ -170,6 +171,21 @@ test('getCollaboratorStatusInfo formats running, failed, no_write, stopped, and 
   assert.equal(idle.tone, 'idle');
   assert.equal(idle.dotClass, 'dot muted');
   assert.equal(idle.activityLabel, '空闲');
+});
+
+test('canRetryCollaborator only allows non-running abnormal outcomes on retryable cards', () => {
+  const cases = [
+    { p: { processing: false, lastOutcome: 'failed' }, cardRetryable: true, expected: true },
+    { p: { processing: false, lastOutcome: 'no_write' }, cardRetryable: true, expected: true },
+    { p: { processing: false, lastOutcome: 'stopped' }, cardRetryable: true, expected: true },
+    { p: { processing: false, lastOutcome: 'completed' }, cardRetryable: true, expected: false },
+    { p: { processing: false, lastOutcome: null }, cardRetryable: true, expected: false },
+    { p: { processing: true, lastOutcome: 'failed' }, cardRetryable: true, expected: false },
+    { p: { processing: false, lastOutcome: 'failed' }, cardRetryable: false, expected: false },
+  ];
+  for (const c of cases) {
+    assert.equal(canRetryCollaborator(c.p, { cardRetryable: c.cardRetryable }), c.expected);
+  }
 });
 
 test('formatAgentRunsToggleLabel and getRunStatusTone summarize round/duration toggles concisely', () => {

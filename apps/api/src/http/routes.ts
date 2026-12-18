@@ -87,6 +87,7 @@ import {
   reportProcessing,
   requestCardClarify,
   resolveCardDecision,
+  retryCardAgent,
   stopCardAgent,
   updateCard,
 } from '../domain/cards.js';
@@ -560,6 +561,13 @@ export function registerRoutes(
     return reply
       .code(201)
       .send(await stopCardAgent(pool, request.actor, idParam(request), idParam(request, 'agentId'), streams.publish));
+  });
+
+  app.post('/v1/cards/:id/agents/:agentId/retry', async (request, reply) => {
+    requireHuman(request, 'retry agents');
+    return reply
+      .code(201)
+      .send(await retryCardAgent(pool, request.actor, idParam(request), idParam(request, 'agentId'), streams.publish));
   });
 
   app.post('/v1/cards/:id/processing', async request => {

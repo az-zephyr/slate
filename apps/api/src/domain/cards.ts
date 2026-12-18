@@ -43,6 +43,7 @@ export {
   listEvents,
   reportProcessing,
   requestCardClarify,
+  retryCardAgent,
   stopCardAgent,
 } from './cards/collaboration.js';
 export { createCardDecision, dismissCardDecision, resolveCardDecision } from './cards/decisions.js';

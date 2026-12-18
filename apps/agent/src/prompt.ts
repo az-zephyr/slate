@@ -179,6 +179,25 @@ function formatTriggerEventText(
     return [head, ...quoteLines, ...attLines].join('\n');
   }
 
+  if (ev.type === 'agent_retry_requested') {
+    const previousOutcome = typeof ev.data.previousOutcome === 'string' ? ev.data.previousOutcome : '';
+    const previousSummary = typeof ev.data.previousSummary === 'string' ? ev.data.previousSummary.trim() : '';
+    const outcomeMap: Record<string, string> = {
+      failed: '执行失败',
+      no_write: '未写入卡片更新',
+      stopped: '已停止',
+    };
+    const outcomeLabel = outcomeMap[previousOutcome] ?? '';
+    const detail = outcomeLabel
+      ? previousSummary
+        ? `（上轮状态：${outcomeLabel}；摘要：${previousSummary}）`
+        : `（上轮状态：${outcomeLabel}）`
+      : previousSummary
+        ? `（上轮摘要：${previousSummary}）`
+        : '';
+    return `用户请求重试上一轮执行${detail}。`;
+  }
+
   if (ev.type === 'card_clarify_requested') {
     const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
     const base = `用户发起了正式执行前的卡片梳理请求（当前状态：${card.status}）。本轮约束：对项目代码仅只读查阅，不修改仓库代码，不推进卡片状态。`;
@@ -293,6 +312,11 @@ function formatTimelineEvent(
   if (ev.type === 'agent_stop_requested') {
     const target = typeof ev.data.agentName === 'string' ? ev.data.agentName : 'Agent';
     return `- ${actor} 请求停止 ${target}`;
+  }
+
+  if (ev.type === 'agent_retry_requested') {
+    const target = typeof ev.data.agentName === 'string' ? ev.data.agentName : 'Agent';
+    return `- ${actor} 请求重试 ${target}`;
   }
 
   if (ev.type === 'card_clarify_requested') {
