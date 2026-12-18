@@ -37,6 +37,17 @@ export function DriverGlyph({ variant, size = 14 }: DriverGlyphProps) {
     return <img className="driver-icon" src={antigravityIcon} width={size} height={size} alt="" draggable={false} />;
   }
 
+  if (variant === 'pi-agent') {
+    return (
+      <svg className="driver-icon" width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M2.6 4.2C2.6 3.54 3.14 3 3.8 3H13.4C13.95 3 14.4 3.45 14.4 4C14.4 4.55 13.95 5 13.4 5H11.5V11.2C11.5 11.75 11.86 12.1 12.4 12.1C12.75 12.1 13.05 11.96 13.3 11.75L14 13.2C13.45 13.68 12.7 14 11.85 14C10.3 14 9.3 13 9.3 11.35V5H6.5V11.1C6.5 12.4 5.95 13.35 4.85 14L3.65 12.55C4.25 12.15 4.5 11.6 4.5 10.85V5H3.4C2.96 5 2.6 4.64 2.6 4.2Z"
+          fill="#0D9488"
+        />
+      </svg>
+    );
+  }
+
   // Bootstrap Icons v1.13.2 (MIT). See public/third-party-notices.txt.
   const icon = bootstrapIcons[variant];
   return (

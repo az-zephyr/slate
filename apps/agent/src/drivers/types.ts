@@ -353,12 +353,26 @@ export function classifyToolStep(toolName: string, input?: Record<string, unknow
       ...(target ? { detail: compactOneLine(target, 240) } : {}),
     };
   }
-  if (normalized === 'grep' || normalized === 'glob' || normalized === 'grep_search' || normalized === 'find_by_name') {
+  if (
+    normalized === 'grep' ||
+    normalized === 'glob' ||
+    normalized === 'find' ||
+    normalized === 'grep_search' ||
+    normalized === 'find_by_name'
+  ) {
     const query = firstStringField(input, ['pattern', 'Pattern', 'Query', 'query', 'path', 'SearchPath']);
     return {
       kind: 'tool',
       title: '检索工作区',
       ...(query ? { detail: compactOneLine(query, 240) } : {}),
+    };
+  }
+  if (normalized === 'ls') {
+    const target = firstStringField(input, ['path', 'Path', 'dir']);
+    return {
+      kind: 'tool',
+      title: '查看目录',
+      ...(target ? { detail: compactOneLine(target, 240) } : {}),
     };
   }
   if (

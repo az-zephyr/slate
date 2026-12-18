@@ -331,6 +331,35 @@ describe('Workspace & On-Demand Worktree', () => {
       });
       expect(plainShared.skillPath).toBe(path.join(plainDir, '.agents/skills/slate-card/SKILL.md'));
       expect(existsSync(plainShared.skillPath)).toBe(true);
+
+      // pi-agent writes .pi/skills/slate-card + AGENTS.md in auto mode and keeps git status clean in shared mode
+      const piAuto = await prepareCardWorkspace({
+        project: proj('auto', repoDir),
+        cardId,
+        agentId,
+        driver: 'pi-agent',
+        credentialFile: credFile,
+        runId: 'auto-pi',
+        localDir,
+        sandboxDir,
+      });
+      expect(piAuto.skillPath).toBe(path.join(piAuto.workDir, '.pi/skills/slate-card/SKILL.md'));
+      expect(existsSync(piAuto.skillPath)).toBe(true);
+      expect(readFileSync(path.join(piAuto.workDir, 'AGENTS.md'), 'utf8')).toContain('.pi/skills/slate-card/SKILL.md');
+
+      const piShared = await prepareCardWorkspace({
+        project: proj('shared', repoDir),
+        cardId,
+        agentId,
+        driver: 'pi-agent',
+        credentialFile: credFile,
+        runId: 'shared-pi',
+        localDir,
+        sandboxDir,
+      });
+      expect(piShared.skillPath).toBe(path.join(repoDir, '.pi/skills/slate-card/SKILL.md'));
+      expect(readFileSync(path.join(repoDir, '.git/info/exclude'), 'utf8')).toContain('.pi/skills/slate-card/');
+      expect(String(execGit(['-C', repoDir, 'status', '--porcelain'], { encoding: 'utf8' })).trim()).toBe('');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

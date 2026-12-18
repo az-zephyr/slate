@@ -224,7 +224,8 @@ export const en: Record<MessageKey, string> = {
   'agent.login.expired': 'Auth expired',
   'agent.login.error': 'Auth error',
   'agent.login.unknown': 'Pending check',
-  'agent.redetectNone': 'No installed Codex / Claude Code / Antigravity CLI detected. Install one and click Redetect.',
+  'agent.redetectNone':
+    'No installed Codex / Claude Code / Antigravity / Pi Agent CLI detected. Install one and click Redetect.',
   'agent.redetectStarted': 'Connected: {drivers}',
   'agent.redetectPending': 'Connecting: {drivers}',
   'agent.redetectAllRunning': 'Detected {drivers}, all already running',
@@ -242,7 +243,8 @@ export const en: Record<MessageKey, string> = {
   'agent.redetect': 'Redetect',
   'agent.closeTooltip': 'Close (Esc)',
   'agent.emptyTitle': 'No local agents connected yet.',
-  'agent.emptyDesc': 'Install Codex / Claude Code / Antigravity CLI, then click Redetect to connect automatically.',
+  'agent.emptyDesc':
+    'Install Codex / Claude Code / Antigravity / Pi Agent CLI, then click Redetect to connect automatically.',
   'agent.authDeviceFlow': 'Device Auth',
   'agent.authApiKey': 'API Key',
   'agent.authLocalSession': 'Local Session',

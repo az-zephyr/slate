@@ -59,7 +59,7 @@ Options:
   --home <dir>              本地数据目录（默认 ~/.slate，或使用 SLATE_HOME）
   --no-agents               仅启动看板服务，不自动探测拉起本地 CLI Agent
   --no-open                 启动后不自动打开浏览器
-  --drivers <list>          指定要启动的驱动（如 codex,claude-code,antigravity）
+  --drivers <list>          指定要启动的驱动（如 codex,claude-code,antigravity,pi-agent）
   --concurrency <n>         单 Agent 最大跨卡并发数（默认 5）
   -v, --version             查看版本号
   -h, --help                查看帮助
@@ -208,7 +208,7 @@ if (subcommand === 'agents') {
   console.log(
     values['no-agents']
       ? '  CLI Agent   已通过 --no-agents 跳过自动探测'
-      : '  CLI Agent   正在自动探测并接入本机已安装的 Codex / Claude Code / Antigravity',
+      : '  CLI Agent   正在自动探测并接入本机已安装的 Codex / Claude Code / Antigravity / Pi Agent',
   );
   console.log('');
 

@@ -33,12 +33,13 @@ export const cardColorLabels: Record<CardColor, string> = {
   gray: '灰色',
 };
 
-export const driverTypeSchema = z.enum(['codex', 'claude-code', 'antigravity']);
+export const driverTypeSchema = z.enum(['codex', 'claude-code', 'antigravity', 'pi-agent']);
 export type DriverType = z.infer<typeof driverTypeSchema>;
 export const driverLabels: Record<DriverType, string> = {
   codex: 'Codex',
   'claude-code': 'Claude Code',
   antigravity: 'Antigravity',
+  'pi-agent': 'Pi Agent',
 };
 
 // Internal shared primitive schemas (not re-exported from index.ts)
