@@ -6487,12 +6487,15 @@ textarea {
   flex-direction: column;
   gap: 6px;
 }
+.create-composer-tags {
+  padding-top: 2px;
+}
 .create-composer-props {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  padding-top: 6px;
+  padding-top: 2px;
 }
 .create-composer-props .composer-pill-select .ui-select-trigger {
   height: 28px;
@@ -6511,56 +6514,6 @@ textarea {
 .create-composer-props .color-popover-trigger:hover:not(:disabled) {
   border-color: var(--border-strong);
   background: var(--surface);
-}
-.composer-tags-wrap {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.composer-tag-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 7px 0 9px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 550;
-}
-.composer-tag-remove {
-  display: inline-grid;
-  place-items: center;
-  width: 15px;
-  height: 15px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0.72;
-}
-.composer-tag-remove:hover {
-  opacity: 1;
-  background: rgba(37, 99, 235, 0.14);
-}
-.composer-tag-input {
-  width: 128px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 12px;
-  line-height: 1;
-}
-.composer-tag-input:focus {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .composer-prop-pill {
   display: inline-flex;
@@ -6602,32 +6555,71 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   padding: 12px 22px 14px;
   border-top: 1px solid var(--border);
   background: var(--surface-subtle);
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
-.create-composer-foot > .btn.ghost {
-  padding-inline: 8px;
-  margin-left: -8px;
+.composer-clarify-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px 4px 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+.composer-clarify-switch:hover:not(:disabled),
+.composer-clarify-switch.is-on {
+  color: var(--ink);
+}
+.composer-clarify-switch.is-on svg {
+  color: var(--citrus);
+}
+.composer-clarify-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.composer-clarify-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.composer-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color 0.16s ease;
+  flex-shrink: 0;
+}
+.composer-clarify-switch.is-on .composer-switch-track {
+  background: var(--citrus);
+}
+.composer-switch-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(23, 37, 84, 0.22);
+  transition: transform 0.16s var(--ease-out);
+}
+.composer-clarify-switch.is-on .composer-switch-thumb {
+  transform: translateX(12px);
 }
 .create-composer-actions {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.create-composer-actions .btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.composer-kbd {
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 550;
-  opacity: 0.78;
-  margin-left: 2px;
 }
 @media (max-width: 560px) {
   .create-composer-body {
@@ -6636,9 +6628,6 @@ textarea {
   .create-composer-foot {
     padding: 10px 16px 12px;
     flex-wrap: wrap;
-  }
-  .composer-kbd {
-    display: none;
   }
 }
 

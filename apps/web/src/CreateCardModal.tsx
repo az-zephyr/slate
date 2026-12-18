@@ -7,7 +7,7 @@ import {
   type Priority,
   type Project,
 } from '@slate/contracts';
-import { Hash, ListTree, Paperclip, X } from 'lucide-react';
+import { ListTree, Paperclip, Tag, X } from 'lucide-react';
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -84,18 +84,16 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
   const [priority, setPriority] = useState<Priority>('medium');
   const [color, setColor] = useState<CardColor | null>(null);
   const [tags, setTags] = useState<string[]>([]);
-  const [tagInputOpen, setTagInputOpen] = useState(false);
   const [tagDraft, setTagDraft] = useState('');
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [clarifyAfterCreate, setClarifyAfterCreate] = useState(false);
   const [attachments, setAttachments] = useState<CardAttachment[]>([]);
   const [dragOver, setDragOver] = useState(false);
-  const [submittingAction, setSubmittingAction] = useState<'create' | 'clarify' | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState('');
 
   const attachmentPickerRef = useRef<AttachmentPickerHandle>(null);
-  const tagInputRef = useRef<HTMLInputElement>(null);
 
-  const submitting = submittingAction !== null;
   const resolvedAgentId = useMemo(() => {
     if (selectedAgentId && eligibleAgents.some(a => a.id === selectedAgentId)) return selectedAgentId;
     return defaultCardAgentId;
@@ -105,10 +103,10 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
     [eligibleAgents, resolvedAgentId],
   );
 
+  const effectiveClarify = clarifyAfterCreate && Boolean(resolvedAgentId);
   const trimmedTitle = title.trim();
   const trimmedBody = body.trim();
-  const canCreate = Boolean(project && trimmedTitle);
-  const canClarify = Boolean(project && resolvedAgentId && (trimmedTitle || trimmedBody));
+  const canSubmit = Boolean(project && (trimmedTitle || (effectiveClarify && trimmedBody)));
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -120,24 +118,16 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [submitting, onClose]);
 
-  function openTagInput() {
-    setTagInputOpen(true);
-    window.requestAnimationFrame(() => tagInputRef.current?.focus());
-  }
-
   function appendTags(raw: string) {
     const nextItems = parseTagsText(raw);
     if (nextItems.length === 0) return;
-    setTags(prev => {
-      const merged = Array.from(new Set([...prev, ...nextItems]));
-      return merged.slice(0, MAX_TAGS);
-    });
+    setTags(prev => Array.from(new Set([...prev, ...nextItems])).slice(0, MAX_TAGS));
   }
 
-  function commitTagDraft(keepOpen = false) {
-    if (tagDraft.trim()) appendTags(tagDraft);
+  function commitTagDraft() {
+    if (!tagDraft.trim()) return;
+    appendTags(tagDraft);
     setTagDraft('');
-    if (!keepOpen) setTagInputOpen(false);
   }
 
   function removeTag(tagToRemove: string) {
@@ -146,20 +136,15 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
 
   function handleTagKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && tagDraft) {
       e.preventDefault();
       e.stopPropagation();
       setTagDraft('');
-      setTagInputOpen(false);
       return;
     }
     if (e.key === 'Enter' || e.key === ',' || e.key === '，') {
       e.preventDefault();
-      if (tagDraft.trim()) {
-        commitTagDraft(true);
-      } else {
-        setTagInputOpen(false);
-      }
+      commitTagDraft();
       return;
     }
     if (e.key === 'Backspace' && !tagDraft && tags.length > 0) {
@@ -168,21 +153,20 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
     }
   }
 
-  async function submitCard(options: { clarify: boolean }) {
+  async function submitCard() {
     if (!project || submitting) return;
     const finalTags = tagDraft.trim()
       ? Array.from(new Set([...tags, ...parseTagsText(tagDraft)])).slice(0, MAX_TAGS)
       : tags;
-    const finalTitle = trimmedTitle || (options.clarify ? deriveTitleFromBody(trimmedBody) : '');
+    const finalTitle = trimmedTitle || (effectiveClarify ? deriveTitleFromBody(trimmedBody) : '');
     if (!finalTitle) return;
-    if (options.clarify && !resolvedAgentId) return;
 
-    setSubmittingAction(options.clarify ? 'clarify' : 'create');
+    setSubmitting(true);
     setLocalError('');
     try {
       // Clarify runs in read-only planning mode before execution, so avoid triggering
       // a simultaneous "doing" execution wake-up on card creation.
-      const targetStatus: CardStatus = options.clarify && status === 'doing' ? 'todo' : status;
+      const targetStatus: CardStatus = effectiveClarify && status === 'doing' ? 'todo' : status;
       const created = await api<{ id: string }>('/cards', {
         method: 'POST',
         body: JSON.stringify({
@@ -199,7 +183,7 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
       });
 
       let notice: string | undefined;
-      if (options.clarify && resolvedAgentId) {
+      if (effectiveClarify && resolvedAgentId) {
         try {
           await api(`/cards/${created.id}/clarify`, {
             method: 'POST',
@@ -214,7 +198,7 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : t('createCard.createFailed'));
     } finally {
-      setSubmittingAction(null);
+      setSubmitting(false);
     }
   }
 
@@ -250,17 +234,17 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
 
   function handleTitleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Enter' && canCreate) {
+    if (e.key === 'Enter' && canSubmit) {
       e.preventDefault();
-      void submitCard({ clarify: false });
+      void submitCard();
     }
   }
 
   function handleBodyKeyDown(e: ReactKeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canCreate) {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canSubmit) {
       e.preventDefault();
-      void submitCard({ clarify: false });
+      void submitCard();
     }
   }
 
@@ -282,7 +266,7 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
         onDrop={handleDrop}
         onSubmit={e => {
           e.preventDefault();
-          void submitCard({ clarify: false });
+          void submitCard();
         }}
       >
         <div className="create-composer-body">
@@ -335,6 +319,39 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
             compact
           />
 
+          {/* Dedicated quiet inline tags bar (matches CardTagsSection, never mixes with property buttons) */}
+          <div className="tags-bar create-composer-tags">
+            <Tag size={13} className="tags-icon" aria-hidden="true" />
+            {tags.map(tag => (
+              <span key={tag} className="tag-chip">
+                <span>{tag}</span>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => removeTag(tag)}
+                  aria-label={t('card.tags.removeAria', { tag })}
+                >
+                  <X size={11} aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+            {tags.length < MAX_TAGS && (
+              <div className="tag-add-form">
+                <input
+                  value={tagDraft}
+                  disabled={submitting}
+                  onChange={e => setTagDraft(e.target.value)}
+                  onBlur={commitTagDraft}
+                  onKeyDown={handleTagKeyDown}
+                  placeholder={t('card.tags.placeholder')}
+                  maxLength={40}
+                  aria-label={t('createCard.tags')}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Clean single-row fixed property controls */}
           <div className="create-composer-props" role="toolbar" aria-label={t('createCard.propertiesAria')}>
             <Select
               aria-label={t('createCard.initialColumn')}
@@ -359,46 +376,6 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
             />
 
             <CardColorPopover value={color} onChange={setColor} disabled={submitting} />
-
-            <div className="composer-tags-wrap">
-              {tags.map(tag => (
-                <span key={tag} className="composer-tag-chip">
-                  <span>#{tag}</span>
-                  <button
-                    type="button"
-                    className="composer-tag-remove"
-                    aria-label={t('card.tags.removeAria', { tag })}
-                    disabled={submitting}
-                    onClick={() => removeTag(tag)}
-                  >
-                    <X size={10} />
-                  </button>
-                </span>
-              ))}
-              {tagInputOpen ? (
-                <input
-                  ref={tagInputRef}
-                  className="composer-tag-input"
-                  value={tagDraft}
-                  disabled={submitting}
-                  placeholder={t('createCard.tagInputPlaceholder')}
-                  aria-label={t('createCard.tags')}
-                  onChange={e => setTagDraft(e.target.value)}
-                  onBlur={() => commitTagDraft(false)}
-                  onKeyDown={handleTagKeyDown}
-                />
-              ) : (
-                <button
-                  type="button"
-                  className="composer-prop-pill"
-                  disabled={submitting || tags.length >= MAX_TAGS}
-                  onClick={openTagInput}
-                >
-                  <Hash size={12} aria-hidden="true" />
-                  <span>{tags.length > 0 ? t('createCard.addTagShort') : t('createCard.tags')}</span>
-                </button>
-              )}
-            </div>
 
             {eligibleAgents.length > 0 && (
               <Select
@@ -430,27 +407,37 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
         </div>
 
         <div className="create-composer-foot">
-          <button type="button" className="btn ghost" disabled={submitting} onClick={onClose}>
-            {t('common.cancel')}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={effectiveClarify}
+            className={`composer-clarify-switch has-tooltip tooltip-top tooltip-left ${effectiveClarify ? 'is-on' : ''}`}
+            data-tooltip={clarifyTooltip}
+            disabled={submitting || !resolvedAgentId}
+            onClick={() => setClarifyAfterCreate(v => !v)}
+          >
+            <span className="composer-switch-track" aria-hidden="true">
+              <span className="composer-switch-thumb" />
+            </span>
+            <ListTree size={13} aria-hidden="true" />
+            <span>{t('createCard.clarifyAfterCreate')}</span>
           </button>
+
           <div className="create-composer-actions">
-            <button
-              type="button"
-              className="btn clarify-btn has-tooltip tooltip-top"
-              data-tooltip={clarifyTooltip}
-              disabled={submitting || !canClarify}
-              onClick={() => void submitCard({ clarify: true })}
-            >
-              <ListTree size={14} aria-hidden="true" />
-              <span>
-                {submittingAction === 'clarify' ? t('createCard.clarifyingAction') : t('createCard.createAndClarify')}
-              </span>
+            <button type="button" className="btn ghost" disabled={submitting} onClick={onClose}>
+              {t('common.cancel')}
             </button>
-            <button type="submit" className="btn primary" disabled={submitting || !canCreate}>
-              <span>{submittingAction === 'create' ? t('common.creating') : t('createCard.createCardButton')}</span>
-              <span className="composer-kbd" aria-hidden="true">
-                ⌘↵
-              </span>
+            <button
+              type="submit"
+              className="btn primary"
+              title={t('createCard.submitShortcutTitle')}
+              disabled={submitting || !canSubmit}
+            >
+              {submitting
+                ? t('common.creating')
+                : effectiveClarify
+                  ? t('createCard.createAndClarify')
+                  : t('createCard.createCardButton')}
             </button>
           </div>
         </div>
