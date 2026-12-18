@@ -15,14 +15,14 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   await expect(projectTrigger).toBeVisible();
   await expect(projectTrigger).toContainText('默认项目');
 
-  // Open create card modal (manual tab) and create a card with Codex as default agent
+  // Open unified lightweight create card composer and create a card with Codex as default agent
   await page.getByRole('button', { name: '新建任务' }).click();
   const createModal = page.getByRole('dialog', { name: '新建任务卡片' });
   await expect(createModal).toBeVisible();
-  await createModal.getByRole('tab', { name: '手动表单' }).click();
-  await createModal.getByPlaceholder(/一句明确的目标或想法即可/).fill('搭建 V2 协同看板');
-  await createModal.getByRole('button', { name: 'Codex', exact: true }).click();
-  await createModal.getByRole('button', { name: '创建卡片' }).click();
+  await createModal.getByRole('textbox', { name: '任务标题' }).fill('搭建 V2 协同看板');
+  await createModal.getByRole('combobox', { name: '卡片默认 Agent' }).click();
+  await page.getByRole('listbox', { name: '卡片默认 Agent' }).getByRole('option', { name: 'Codex' }).click();
+  await createModal.getByRole('button', { name: /创建卡片/ }).click();
 
   // Card drawer opens automatically in todo state (avoid strict-mode conflict with board card <h3>)
   const drawer = page.getByRole('dialog', { name: '任务卡片详情' });

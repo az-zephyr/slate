@@ -1,4 +1,4 @@
-import type { AgentInfo, CardStatus, CardSummary, Project, ProjectAssistantRun } from '@slate/contracts';
+import type { AgentInfo, CardStatus, CardSummary, Project } from '@slate/contracts';
 import { useMemo } from 'react';
 import { getCardStatusLabel, useI18n } from './i18n';
 import { BOARD_COLUMNS } from './KanbanBoard';
@@ -13,13 +13,10 @@ export interface BoardStatusBarProps {
   cardsByColumn: Record<CardStatus, CardSummary[]>;
   hasActiveFilter: boolean;
   includeArchived: boolean;
-  createCardOpen: boolean;
-  draftRun: ProjectAssistantRun | null;
   onUpdateRootPath: (rootPath: string) => Promise<void>;
   onUpdateDefaultAgent: (agentId: string) => Promise<void>;
   onOpenAgents: () => void;
   onOpenCard: (cardId: string) => void;
-  onOpenCreateCard: () => void;
 }
 
 export function BoardStatusBar({
@@ -30,13 +27,10 @@ export function BoardStatusBar({
   cardsByColumn,
   hasActiveFilter,
   includeArchived,
-  createCardOpen,
-  draftRun,
   onUpdateRootPath,
   onUpdateDefaultAgent,
   onOpenAgents,
   onOpenCard,
-  onOpenCreateCard,
 }: BoardStatusBarProps) {
   const { t } = useI18n();
   const pendingDecisionCards = useMemo(() => cards.filter(c => c.pendingDecisionCount > 0), [cards]);
@@ -44,11 +38,6 @@ export function BoardStatusBar({
     () => pendingDecisionCards.reduce((sum, c) => sum + c.pendingDecisionCount, 0),
     [pendingDecisionCards],
   );
-
-  const showDraftPill =
-    !createCardOpen &&
-    Boolean(draftRun) &&
-    (draftRun!.status === 'queued' || draftRun!.status === 'running' || draftRun!.status === 'succeeded');
 
   return (
     <footer className="status-bar" role="contentinfo" aria-label={t('statusBar.ariaLabel')}>
@@ -68,28 +57,16 @@ export function BoardStatusBar({
         )}
       </div>
 
-      {(showDraftPill || pendingDecisionCards.length > 0) && (
+      {pendingDecisionCards.length > 0 && (
         <div className="status-bar-center">
-          {pendingDecisionCards.length > 0 && (
-            <button
-              type="button"
-              className="status-decision-pill"
-              onClick={() => onOpenCard(pendingDecisionCards[0]!.id)}
-            >
-              <span className="dot tiny warning" />
-              <span>{t('statusBar.pendingDecisions', { count: totalPendingDecisions })}</span>
-            </button>
-          )}
-          {showDraftPill && draftRun && (
-            <button type="button" className="status-ai-pill" onClick={onOpenCreateCard}>
-              <span className={draftRun.status === 'succeeded' ? 'dot tiny accent' : 'pulse-dot'} />
-              <span>
-                {draftRun.status === 'succeeded'
-                  ? t('statusBar.draftReady', { count: draftRun.result?.drafts.length ?? 1 })
-                  : t('statusBar.draftGenerating', { agentName: draftRun.agentName })}
-              </span>
-            </button>
-          )}
+          <button
+            type="button"
+            className="status-decision-pill"
+            onClick={() => onOpenCard(pendingDecisionCards[0]!.id)}
+          >
+            <span className="dot tiny warning" />
+            <span>{t('statusBar.pendingDecisions', { count: totalPendingDecisions })}</span>
+          </button>
         </div>
       )}
 

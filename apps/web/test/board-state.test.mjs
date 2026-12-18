@@ -7,10 +7,10 @@ import {
   getUnreadAgentCommentCount,
   parseProjectIdFromSearch,
   parseSeenAgentComments,
-  resolveCreateCardInitialMode,
   resolveInitialProjectId,
   syncSeenAgentComments,
 } from '../src/board-state.ts';
+import { deriveTitleFromBody, parseTagsText } from '../src/create-card/shared.ts';
 
 test('buildCardsQueryString includes active filters and ignores blank search', () => {
   assert.equal(
@@ -67,38 +67,18 @@ test('buildCardUrl preserves project query param when opening and closing a card
   assert.equal(buildCardUrl('/', '', null), '/');
 });
 
-test('resolveCreateCardInitialMode restores remembered mode unless active draft run exists or no agent is online', () => {
-  // Active or succeeded AI draft always opens on AI tab regardless of stored mode or agent availability
-  assert.equal(
-    resolveCreateCardInitialMode({ storedMode: 'manual', hasActiveDraftRun: true, hasOnlineAgent: false }),
-    'ai',
-  );
+test('deriveTitleFromBody strips leading markdown markers and truncates long first lines', () => {
+  assert.equal(deriveTitleFromBody('\n## 优化新建任务体验\n更多细节'), '优化新建任务体验');
+  assert.equal(deriveTitleFromBody('- 1. 修复登录页闪烁'), '修复登录页闪烁');
+  assert.equal(deriveTitleFromBody('   \n  '), '');
+  const longLine = '超长任务描述第一行用来验证自动截取标题时不会超过上限'.repeat(3);
+  const derived = deriveTitleFromBody(longLine);
+  assert.equal(derived.length, 48);
+  assert.ok(derived.endsWith('…'));
+});
 
-  // Restores remembered manual mode even when agents are online
-  assert.equal(
-    resolveCreateCardInitialMode({ storedMode: 'manual', hasActiveDraftRun: false, hasOnlineAgent: true }),
-    'manual',
-  );
-
-  // Restores remembered ai mode when an online agent exists, otherwise falls back to manual
-  assert.equal(
-    resolveCreateCardInitialMode({ storedMode: 'ai', hasActiveDraftRun: false, hasOnlineAgent: true }),
-    'ai',
-  );
-  assert.equal(
-    resolveCreateCardInitialMode({ storedMode: 'ai', hasActiveDraftRun: false, hasOnlineAgent: false }),
-    'manual',
-  );
-
-  // First-time / corrupted stored values follow online agent availability
-  assert.equal(
-    resolveCreateCardInitialMode({ storedMode: null, hasActiveDraftRun: false, hasOnlineAgent: true }),
-    'ai',
-  );
-  assert.equal(
-    resolveCreateCardInitialMode({ storedMode: 'bogus', hasActiveDraftRun: false, hasOnlineAgent: false }),
-    'manual',
-  );
+test('parseTagsText splits spaces and commas, strips leading #, and deduplicates', () => {
+  assert.deepEqual(parseTagsText('#前端, 架构，前端  #UX'), ['前端', '架构', 'UX']);
 });
 
 test('seen agent comments seed baseline without false positives, track new replies, and clear on open', () => {

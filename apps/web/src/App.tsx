@@ -1,4 +1,4 @@
-import type { CardStatus, CardSummary, ProjectAssistantRun } from '@slate/contracts';
+import type { CardStatus, CardSummary } from '@slate/contracts';
 import { RotateCcw, SearchX, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentDrawer } from './AgentDrawer';
@@ -50,10 +50,9 @@ export function App() {
     }
   });
 
-  // Full modals & background AI draft run
+  // Full modals
   const [createCardOpen, setCreateCardOpen] = useState(false);
   const [createInitialStatus, setCreateInitialStatus] = useState<CardStatus>('todo');
-  const [draftRun, setDraftRun] = useState<ProjectAssistantRun | null>(null);
   const [projectModal, setProjectModal] = useState<'create' | 'edit' | null>(null);
 
   const {
@@ -122,56 +121,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const activeDraftRunId =
-    draftRun && (draftRun.status === 'queued' || draftRun.status === 'running') ? draftRun.id : null;
-  const draftSyncTickRef = useRef(refreshTick);
-
-  // Keep active AI card draft run synced with SSE updates & short fallback poll
-  useEffect(() => {
-    if (!activeDraftRunId) return;
-    const controller = new AbortController();
-    const sync = async () => {
-      try {
-        const latest = await api<ProjectAssistantRun>(`/assistant/runs/${activeDraftRunId}`, {
-          signal: controller.signal,
-        });
-        if (!controller.signal.aborted) setDraftRun(latest);
-      } catch {
-        // Ignore transient or aborted fetch errors
-      }
-    };
-    void sync();
-    const timer = window.setInterval(() => {
-      void sync();
-    }, 3000);
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-    };
-  }, [activeDraftRunId]);
-
-  useEffect(() => {
-    if (draftSyncTickRef.current === refreshTick) return;
-    draftSyncTickRef.current = refreshTick;
-    if (!activeDraftRunId) return;
-    const controller = new AbortController();
-    void api<ProjectAssistantRun>(`/assistant/runs/${activeDraftRunId}`, { signal: controller.signal })
-      .then(latest => {
-        if (!controller.signal.aborted) setDraftRun(latest);
-      })
-      .catch(() => {
-        // Ignore transient or aborted fetch errors
-      });
-    return () => controller.abort();
-  }, [activeDraftRunId, refreshTick]);
-
-  // Clear stale draft run when switching projects
-  useEffect(() => {
-    if (draftRun && currentProject && draftRun.projectId !== currentProject.id) {
-      setDraftRun(null);
-    }
-  }, [draftRun, currentProject]);
-
   const openCard = useCallback((id: string | null) => {
     setSelectedCardId(id);
     history.replaceState(null, '', buildCardUrl(location.pathname, location.search, id));
@@ -182,7 +131,7 @@ export function App() {
     setCreateCardOpen(true);
   }
 
-  async function handleCardsCreated(createdList: { id: string; defaultAgentId: string | null }[]) {
+  async function handleCardsCreated(createdList: { id: string; defaultAgentId: string | null }[], notice?: string) {
     setCreateCardOpen(false);
     await loadAll();
     const activeSearch = debouncedSearch || search.trim();
@@ -192,12 +141,15 @@ export function App() {
         Boolean(activeSearch) || createdList.some(c => filterAgentId && c.defaultAgentId !== filterAgentId);
       if (hiddenLikely) {
         showToast({
-          message: t('app.cardsCreatedHidden', { count: createdList.length }),
+          message: notice || t('app.cardsCreatedHidden', { count: createdList.length }),
           actionLabel: t('app.clearFiltersToView'),
           onAction: clearFilters,
         });
         return;
       }
+    }
+    if (notice) {
+      showToast({ message: notice });
     }
     if (createdList.length === 1) {
       openCard(createdList[0]!.id);
@@ -464,13 +416,10 @@ export function App() {
         cardsByColumn={cardsByColumn}
         hasActiveFilter={hasActiveFilter}
         includeArchived={includeArchived}
-        createCardOpen={createCardOpen}
-        draftRun={draftRun}
         onUpdateRootPath={quickUpdateRootPath}
         onUpdateDefaultAgent={quickUpdateDefaultAgent}
         onOpenAgents={() => setAgentDrawerOpen(true)}
         onOpenCard={openCard}
-        onOpenCreateCard={() => setCreateCardOpen(true)}
       />
 
       {/* Card Detail Drawer (keyed by cardId so switching cards resets all local state cleanly) */}
@@ -527,23 +476,13 @@ export function App() {
         </div>
       )}
 
-      {/* Create Card Modal (AI 建卡 | 手动表单) */}
+      {/* Unified Lightweight Create Card Composer */}
       <CreateCardModal
         open={createCardOpen}
         initialStatus={createInitialStatus}
         project={currentProject}
-        cards={cards}
         agents={agents}
-        draftRun={draftRun}
-        streamState={draftRun ? streamByRunId[draftRun.id] : undefined}
-        onDraftRunChange={setDraftRun}
-        onClose={() => {
-          setCreateCardOpen(false);
-          if (draftRun?.status === 'failed' || draftRun?.status === 'cancelled') setDraftRun(null);
-        }}
-        onMinimize={() => setCreateCardOpen(false)}
-        onOpenCard={openCard}
-        onOpenAgents={() => setAgentDrawerOpen(true)}
+        onClose={() => setCreateCardOpen(false)}
         onCreated={handleCardsCreated}
       />
 

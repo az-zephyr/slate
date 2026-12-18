@@ -7,6 +7,7 @@ import { useI18n } from './i18n';
 
 export interface AttachmentPickerHandle {
   uploadFiles: (files: readonly File[]) => Promise<void>;
+  openFileDialog: () => void;
 }
 
 interface UploadingItem {
@@ -20,12 +21,13 @@ interface AttachmentPickerProps {
   onChange: (updater: (prev: CardAttachment[]) => CardAttachment[]) => void;
   disabled?: boolean;
   maxCount?: number;
+  compact?: boolean;
 }
 
 let tempUploadSeq = 0;
 
 export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPickerProps>(function AttachmentPicker(
-  { projectId, attachments, onChange, disabled = false, maxCount = CARD_MAX_ATTACHMENTS },
+  { projectId, attachments, onChange, disabled = false, maxCount = CARD_MAX_ATTACHMENTS, compact = false },
   ref,
 ) {
   const { locale, t } = useI18n();
@@ -83,7 +85,17 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
     [projectId, disabled, maxCount, onChange, locale, t],
   );
 
-  useImperativeHandle(ref, () => ({ uploadFiles }), [uploadFiles]);
+  useImperativeHandle(
+    ref,
+    () => ({
+      uploadFiles,
+      openFileDialog: () => {
+        if (disabled || !projectId || countRef.current >= maxCount) return;
+        fileInputRef.current?.click();
+      },
+    }),
+    [uploadFiles, disabled, projectId, maxCount],
+  );
 
   async function handleRemove(att: CardAttachment) {
     if (disabled || removingIds.has(att.id)) return;
@@ -115,6 +127,81 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
   const totalCount = attachments.length + uploading.length;
   const atLimit = totalCount >= maxCount;
 
+  const fileInput = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      multiple
+      hidden
+      onChange={e => {
+        const files = Array.from(e.target.files ?? []);
+        e.target.value = '';
+        if (files.length > 0) void uploadFiles(files);
+      }}
+    />
+  );
+
+  const chips = (
+    <div className="attachment-chips">
+      {attachments.map(att => {
+        const removing = removingIds.has(att.id);
+        return (
+          <div key={att.id} className="attachment-chip" title={`${att.filename} (${formatFileSize(att.sizeBytes)})`}>
+            {att.kind === 'image' ? (
+              <img src={att.url} alt={att.filename} className="attachment-chip-thumb" />
+            ) : (
+              <span className="attachment-chip-icon" aria-hidden="true">
+                <FileText size={15} />
+              </span>
+            )}
+            <div className="attachment-chip-meta">
+              <span className="attachment-chip-name">{att.filename}</span>
+              <small className="muted xs">{formatFileSize(att.sizeBytes)}</small>
+            </div>
+            <button
+              type="button"
+              className="icon-btn xs attachment-chip-remove"
+              aria-label={t('attachment.removeAria', { filename: att.filename })}
+              disabled={disabled || removing}
+              onClick={() => void handleRemove(att)}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        );
+      })}
+      {uploading.map(item => (
+        <div key={item.tempId} className="attachment-chip uploading" aria-busy="true">
+          <span className="attachment-chip-icon" aria-hidden="true">
+            <Loader2 size={14} className="spin" />
+          </span>
+          <div className="attachment-chip-meta">
+            <span className="attachment-chip-name">{item.filename}</span>
+            <small className="muted xs">{t('attachment.uploading')}</small>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  if (compact) {
+    return (
+      <>
+        {fileInput}
+        {(totalCount > 0 || error) && (
+          <div className="attachment-picker-compact">
+            {totalCount > 0 && chips}
+            {error && (
+              <div className="inline-add-error" role="alert">
+                {error}
+              </div>
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="field attachment-picker-field">
       <div className="attachment-picker-head">
@@ -135,17 +222,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
         )}
       </div>
 
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        hidden
-        onChange={e => {
-          const files = Array.from(e.target.files ?? []);
-          e.target.value = '';
-          if (files.length > 0) void uploadFiles(files);
-        }}
-      />
+      {fileInput}
 
       <div
         className={`attachment-dropzone ${dragOver ? 'drag-over' : ''} ${totalCount > 0 ? 'has-items' : ''}`}
@@ -172,50 +249,7 @@ export const AttachmentPicker = forwardRef<AttachmentPickerHandle, AttachmentPic
             <span>{t('attachment.dropzoneHint')}</span>
           </button>
         ) : (
-          <div className="attachment-chips">
-            {attachments.map(att => {
-              const removing = removingIds.has(att.id);
-              return (
-                <div
-                  key={att.id}
-                  className="attachment-chip"
-                  title={`${att.filename} (${formatFileSize(att.sizeBytes)})`}
-                >
-                  {att.kind === 'image' ? (
-                    <img src={att.url} alt={att.filename} className="attachment-chip-thumb" />
-                  ) : (
-                    <span className="attachment-chip-icon" aria-hidden="true">
-                      <FileText size={15} />
-                    </span>
-                  )}
-                  <div className="attachment-chip-meta">
-                    <span className="attachment-chip-name">{att.filename}</span>
-                    <small className="muted xs">{formatFileSize(att.sizeBytes)}</small>
-                  </div>
-                  <button
-                    type="button"
-                    className="icon-btn xs attachment-chip-remove"
-                    aria-label={t('attachment.removeAria', { filename: att.filename })}
-                    disabled={disabled || removing}
-                    onClick={() => void handleRemove(att)}
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              );
-            })}
-            {uploading.map(item => (
-              <div key={item.tempId} className="attachment-chip uploading" aria-busy="true">
-                <span className="attachment-chip-icon" aria-hidden="true">
-                  <Loader2 size={14} className="spin" />
-                </span>
-                <div className="attachment-chip-meta">
-                  <span className="attachment-chip-name">{item.filename}</span>
-                  <small className="muted xs">{t('attachment.uploading')}</small>
-                </div>
-              </div>
-            ))}
-          </div>
+          chips
         )}
       </div>
 

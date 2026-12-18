@@ -1,13 +1,4 @@
-import {
-  type AgentInfo,
-  type AssistantCardDraft,
-  type CardAttachment,
-  type CardColor,
-  type CardStatus,
-  driverLabels,
-  type Priority,
-} from '@slate/contracts';
-import { cloneAttachments } from '../api';
+import { type AgentInfo, type CardStatus, driverLabels, type Priority } from '@slate/contracts';
 
 export const COLUMNS: { id: CardStatus; dotColor: string }[] = [
   { id: 'todo', dotColor: '#2563eb' },
@@ -22,34 +13,6 @@ export const PRIORITY_OPTIONS: { value: Priority; dotColor: string }[] = [
   { value: 'low', dotColor: '#06d6a0' },
 ];
 
-export interface EditableChecklistItem {
-  id: string;
-  text: string;
-}
-
-export interface EditableDraft {
-  id: string;
-  checked: boolean;
-  title: string;
-  body: string;
-  status: CardStatus;
-  priority: Priority;
-  color: CardColor | null;
-  tagsText: string;
-  checklist: EditableChecklistItem[];
-  defaultAgentId: string | null;
-  parentId: string | null;
-  duplicateOfCardId: string | null;
-  duplicateReason?: string;
-}
-
-let nextDraftClientId = 0;
-
-export function createDraftClientId(prefix: string): string {
-  nextDraftClientId += 1;
-  return `${prefix}-${nextDraftClientId}`;
-}
-
 export function formatAgentChipLabel(agent: AgentInfo): string {
   const driverLabel = driverLabels[agent.driver];
   return driverLabel.toLowerCase() === agent.name.trim().toLowerCase() ? agent.name : `${agent.name} (${driverLabel})`;
@@ -60,40 +23,25 @@ export function parseTagsText(raw: string): string[] {
     new Set(
       raw
         .split(/[,，\s]+/)
-        .map(s => s.trim())
+        .map(s => s.trim().replace(/^#+/, ''))
         .filter(Boolean),
     ),
   );
 }
 
-export function toEditableDraft(
-  draft: AssistantCardDraft,
-  fallbackAgentId: string | null,
-  eligibleAgentIds: ReadonlySet<string>,
-): EditableDraft {
-  const suggested = draft.suggestedAgentIds.find(id => eligibleAgentIds.has(id)) ?? null;
-  const defaultAgentId = suggested ?? fallbackAgentId;
-  return {
-    id: createDraftClientId('draft'),
-    checked: true,
-    title: draft.title,
-    body: draft.body,
-    status: 'todo',
-    priority: draft.priority,
-    color: null,
-    tagsText: draft.tags.join(' '),
-    checklist: draft.checklist.map(text => ({ id: createDraftClientId('check'), text })),
-    defaultAgentId,
-    parentId: draft.parentId ?? null,
-    duplicateOfCardId: draft.duplicateOfCardId ?? null,
-    duplicateReason: draft.duplicateReason,
-  };
-}
+const DERIVED_TITLE_MAX_CHARS = 48;
 
-export async function cloneAttachmentsForProject(projectId: string, source: CardAttachment[]): Promise<string[]> {
-  const cloned = await cloneAttachments(
-    projectId,
-    source.map(att => att.id),
-  );
-  return cloned.map(att => att.id);
+export function deriveTitleFromBody(body: string): string {
+  const firstLine = body
+    .split(/\r?\n/)
+    .map(line =>
+      line
+        .trim()
+        .replace(/^(?:#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s+)+/, '')
+        .trim(),
+    )
+    .find(Boolean);
+  if (!firstLine) return '';
+  if (firstLine.length <= DERIVED_TITLE_MAX_CHARS) return firstLine;
+  return `${firstLine.slice(0, DERIVED_TITLE_MAX_CHARS - 1).trimEnd()}…`;
 }

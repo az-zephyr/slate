@@ -1354,15 +1354,31 @@ body {
   border-radius: 18px;
 }
 
-.create-card-modal > .modal-head,
 .audit-modal-head {
   background: var(--surface);
   border-bottom: 1px dashed var(--edge-subtle);
 }
 
-.create-card-modal > .ai-stage > .modal-actions {
+.create-composer-foot {
   background: var(--surface);
   border-top: 1px dashed var(--edge-subtle);
+  border-radius: 0 0 18px 18px;
+}
+
+.create-composer-props .composer-pill-select .ui-select-trigger,
+.create-composer-props .composer-prop-pill,
+.create-composer-props .color-popover-trigger {
+  border-radius: 999px;
+}
+.create-composer-props .composer-prop-pill,
+.create-composer-props .color-popover-trigger {
+  background: var(--surface-raised);
+  border: 1px solid var(--edge-highlight);
+  box-shadow: var(--neu-out-sm);
+}
+.create-composer-props .composer-prop-pill:hover:not(:disabled),
+.create-composer-props .color-popover-trigger:hover:not(:disabled) {
+  background: var(--note-bg);
 }
 
 .field input,
