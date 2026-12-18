@@ -1252,8 +1252,8 @@ textarea {
   font-weight: 600;
 }
 .card-metric-unread {
-  color: var(--danger);
-  font-weight: 700;
+  color: var(--accent);
+  font-weight: 650;
 }
 .card-default-agent-pill {
   display: inline-flex;
