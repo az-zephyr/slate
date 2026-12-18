@@ -2,7 +2,7 @@
 
 # ![Slate](docs/assets/logo.svg) Slate
 
-**Orchestrate Codex, Claude Code, and Antigravity on one local Kanban board**
+**Orchestrate Codex, Claude Code, Antigravity, and Pi Agent on one local Kanban board**
 
 Write a goal on a card. Agents work in parallel, surface structured decisions when blocked, and deliver documents or Git branches—so you can see what’s running, what needs your input, and what’s ready for review without scrolling through chat logs.
 
@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/4423ec20-85f3-45d8-ab14-a04bb6cf123b
 
 ## Why Slate
 
-- **Bring your signed-in CLIs, no extra API keys**: Connects directly to your local **Codex, Claude Code, and Antigravity** installations using their official sign-in flows. Slate never reads or forwards your credentials.
+- **Bring your signed-in CLIs, no extra API keys**: Connects directly to your local **Codex, Claude Code, Antigravity, and Pi Agent** installations using their official sign-in flows. Slate never reads or forwards your credentials.
 - **One board for parallel runs and human decisions**: Stop juggling terminal tabs. When an agent hits a fork in the road, it posts a structured decision card and increments the status-bar badge; confirm your choice to resume automatically.
 - **Seamless multi-agent handoffs on the same card**: Mention `@` or click **Assign Agent** to hand off work or split tasks across agents—all prior decisions, comments, and deliverables stay right on the card.
 - **Beyond code—built for rich deliverables**: Agents can edit Markdown specs and Mermaid diagrams, check off tasks, and create subcards. Preview HTML mockups, images, and docs inline with initial drafts and revisions kept side by side.
@@ -80,6 +80,10 @@ Create a card named “Draft a release summary” and attach any document or `CH
 | **Codex** | `codex` | `codex login` or device login in the Agent panel | `slate --drivers codex` |
 | **Claude Code** | `claude` | `claude auth login` (or `/login` inside `claude`) | `slate --drivers claude-code` |
 | **Antigravity** | `agy` | Reuses your local signed-in Antigravity CLI session | `slate --drivers antigravity` |
+| **Pi Agent** | `pi` (`@earendil-works/pi-coding-agent`) | Run `/login` inside `pi` or configure a provider API key | `slate --drivers pi-agent` |
+
+> **Want to bring your favorite CLI agent to Slate?**
+> Using Gemini CLI, OpenCode, Cursor CLI, Amp, or another local coding agent? Slate's driver layer uses an explicit registry with self-contained drivers—**zero database migrations required**, typically just 4–5 files to unlock concurrency, on-demand worktrees, and live step timelines. Check out the **[Agent Driver Integration Guide](docs/agent-driver-guide.md)** (currently in Chinese) and feel free to open a PR or Issue!
 
 ```sh
 slate --port 3200            # Change the board port
@@ -107,7 +111,7 @@ pnpm check        # Run lint, type checks, and tests
 pnpm build        # Build all workspace packages
 ```
 
-[Architecture and collaboration rules](docs/architecture.md) · [Agent workflow and CLI commands](skills/slate-card/SKILL.md) · [Repository guidelines](AGENTS.md)
+[Architecture and collaboration rules](docs/architecture.md) · [Agent driver integration guide](docs/agent-driver-guide.md) · [Agent workflow and CLI commands](skills/slate-card/SKILL.md) · [Repository guidelines](AGENTS.md)
 
 ## License
 

@@ -24,7 +24,7 @@ Slate 是本机单人、开箱即用的人机协同看板（pnpm Monorepo：Reac
 - `apps/api`（`@slate/api`）：Fastify + `node:sqlite` 单体服务。
   - 默认仅绑定 `127.0.0.1`（单人本机安全边界）。
   - 数据库迁移只增不改：新增 `apps/api/src/db/00X_*.sql` 后，**必须同步登记到 `apps/api/src/db/migrate.ts` 的 `migrationNames`**。
-- `apps/agent`（`@slate/agent`）：本地 CLI 驱动（`codex` / `claude-code` / `antigravity`）、事件循环与隔离工作区。
+- `apps/agent`（`@slate/agent`）：本地 CLI 驱动（`codex` / `claude-code` / `antigravity` / `pi-agent`）、事件循环与隔离工作区。
   - 仅通过各工具官方支持的 CLI 接口调用未修改二进制；**严禁**读取、提取或转发 OAuth Token 等本地凭据，不得将其包装为对外裸模型代理。
   - 禁止在代码中硬编码个人本机绝对路径（如 `/Users/...`）。
 - `apps/web`（`@slate/web`）：React 19 + Vite 前端，同样仅绑定 `127.0.0.1`。
@@ -83,5 +83,6 @@ Slate 是本机单人、开箱即用的人机协同看板（pnpm Monorepo：Reac
 ## 延伸文档（按需阅读）
 
 - 架构、表结构与协同规则：`docs/architecture.md`
+- 新增 Agent 驱动接入规范：`docs/agent-driver-guide.md`
 - 卡片运行时 Agent 协作说明：`skills/slate-card/SKILL.md`
 - 定时自动优化进度与护栏：`docs/hourly-polish-log.md`
