@@ -30,7 +30,7 @@ export type BoardNotification =
   | CardRunStepStreamEvent
   | {
       type: 'command';
-      command: 'login-requested' | 'stop-agent' | 'assistant-run' | 'stop-assistant-run';
+      command: 'login-requested' | 'stop-agent' | 'assistant-run' | 'stop-assistant-run' | 'agent-deleted';
       agentId: string;
       requestId?: string;
       cardId?: string;

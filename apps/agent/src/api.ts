@@ -32,6 +32,10 @@ export class BoardApiError extends Error {
   }
 }
 
+export function isCredentialInvalidError(error: unknown): boolean {
+  return error instanceof BoardApiError && error.status === 401;
+}
+
 export class BoardApi {
   readonly base: string;
   constructor(
@@ -186,7 +190,7 @@ export class BoardApi {
           responseReceived = true;
           if (res.statusCode !== 200) {
             res.resume();
-            done(new Error(`SSE 状态码 ${res.statusCode}`));
+            done(new BoardApiError(res.statusCode ?? 0, `SSE 状态码 ${res.statusCode}`));
             return;
           }
           let buf = '';

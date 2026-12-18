@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StreamFrame } from '../src/api.js';
+import { BoardApiError, type StreamFrame } from '../src/api.js';
 import { type WatchAssistant, type WatchableLoop, type WatchPresence, watchEvents } from '../src/watch.js';
 
 function deferred<T = void>() {
@@ -280,5 +280,87 @@ describe('watchEvents', () => {
     expect(calls).toBe(2);
     expect(ticks).toBe(ticksBefore + 1); // only startup drain, no post-abort drain
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('invokes onCredentialInvalid and stops on 401 from stream/tick or agent-deleted command', async () => {
+    const logs: string[] = [];
+    let invalidated = 0;
+    const ctrl1 = new AbortController();
+    const loop401: WatchableLoop = {
+      async tick() {
+        throw new BoardApiError(401, '看板 API 401: Agent credential is invalid or has been deleted');
+      },
+      abortCard() {},
+    };
+    const openStream401 = vi.fn(async () => {
+      throw new BoardApiError(401, 'SSE 状态码 401');
+    });
+
+    await watchEvents(
+      loop401,
+      openStream401,
+      ctrl1.signal,
+      msg => logs.push(msg),
+      undefined,
+      undefined,
+      () => {
+        invalidated += 1;
+        ctrl1.abort();
+      },
+    );
+    expect(invalidated).toBe(1);
+    expect(openStream401).not.toHaveBeenCalled();
+    expect(logs).toEqual([]);
+
+    // SSE 401 exits loop immediately without waiting for reconnect
+    const ctrl2 = new AbortController();
+    const okLoop: WatchableLoop = {
+      async tick() {
+        return false;
+      },
+      abortCard() {},
+    };
+    await watchEvents(
+      okLoop,
+      openStream401,
+      ctrl2.signal,
+      msg => logs.push(msg),
+      undefined,
+      undefined,
+      () => {
+        invalidated += 1;
+        ctrl2.abort();
+      },
+    );
+    expect(invalidated).toBe(2);
+    expect(openStream401).toHaveBeenCalledTimes(1);
+
+    // agent-deleted command triggers onCredentialInvalid immediately
+    const ctrl3 = new AbortController();
+    const ready = deferred<void>();
+    let emit!: (frame: StreamFrame) => void;
+    const run3 = watchEvents(
+      okLoop,
+      async (signal, onFrame) => {
+        emit = onFrame;
+        ready.resolve();
+        await new Promise<void>(resolve => {
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+      },
+      ctrl3.signal,
+      msg => logs.push(msg),
+      undefined,
+      undefined,
+      () => {
+        invalidated += 1;
+        ctrl3.abort();
+      },
+    );
+    await ready.promise;
+    emit({ event: 'command', data: JSON.stringify({ command: 'agent-deleted', agentId: 'a1' }) });
+    await run3;
+    expect(invalidated).toBe(3);
+    expect(logs).toEqual([]);
   });
 });

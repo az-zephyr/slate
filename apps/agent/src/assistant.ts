@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { ClaimedAssistantRunPayload } from '@slate/contracts';
-import type { BoardApi } from './api.js';
+import { type BoardApi, isCredentialInvalidError } from './api.js';
 import { extractVisibleStreamState, parseAssistantOutput } from './assistant/parser.js';
 import { buildAssistantPrompt } from './assistant/prompt.js';
 import type { CliDriver } from './drivers/index.js';
@@ -29,6 +29,7 @@ export class AssistantRunner {
       credentialFile?: string;
       cliPreparer?: typeof prepareAssistantReadOnlyCli;
       onAuthChanged?: () => void;
+      onCredentialInvalid?: () => void;
       log?: (msg: string) => void;
     },
   ) {}
@@ -75,6 +76,10 @@ export class AssistantRunner {
         const res = await this.api.claimAssistantRun();
         claimed = res.claimed;
       } catch (err) {
+        if (isCredentialInvalidError(err)) {
+          this.options.onCredentialInvalid?.();
+          return;
+        }
         this.log(`拉取助手任务失败：${err instanceof Error ? err.message : String(err)}`);
         return;
       }

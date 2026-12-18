@@ -54,7 +54,23 @@ export async function runAgentProcess(options: {
     log: console.log,
   });
 
-  presence = new AgentPresenceReporter(api, driver, loop, msg => console.log(`[${credential.name}] ${msg}`));
+  const internalStop = new AbortController();
+  const stopSignal = options.signal ? AbortSignal.any([options.signal, internalStop.signal]) : internalStop.signal;
+  let credentialInvalidated = false;
+  const handleCredentialInvalid = () => {
+    if (credentialInvalidated || stopSignal.aborted) return;
+    credentialInvalidated = true;
+    console.log(`[${credential.name}] 凭据已失效或 Agent 已被移除，停止接入进程`);
+    internalStop.abort();
+  };
+
+  presence = new AgentPresenceReporter(
+    api,
+    driver,
+    loop,
+    msg => console.log(`[${credential.name}] ${msg}`),
+    handleCredentialInvalid,
+  );
   const assistant = new AssistantRunner(api, driver, {
     agentId: credential.agentId,
     agentName: credential.name,
@@ -63,10 +79,9 @@ export async function runAgentProcess(options: {
     onAuthChanged: () => {
       void presence?.report({ forceAuthCheck: true });
     },
+    onCredentialInvalid: handleCredentialInvalid,
     log: console.log,
   });
-  const internalStop = new AbortController();
-  const stopSignal = options.signal ? AbortSignal.any([options.signal, internalStop.signal]) : internalStop.signal;
 
   const onExitSignal = () => internalStop.abort();
   if (!options.signal) {
@@ -77,6 +92,7 @@ export async function runAgentProcess(options: {
   try {
     await loop.init();
     await presence.start();
+    if (stopSignal.aborted) return;
     options.onReady?.({ agentId: credential.agentId, name: credential.name, driver: credential.driver });
     const bin = driver.binaryPath() ?? '未找到可执行文件';
     const scopeSuffix = credential.projectId ? ` · 项目=${credential.projectId}` : '';
@@ -90,6 +106,7 @@ export async function runAgentProcess(options: {
       msg => console.log(`[${credential.name}] ${msg}`),
       presence,
       assistant,
+      handleCredentialInvalid,
     );
   } finally {
     if (!options.signal) {
