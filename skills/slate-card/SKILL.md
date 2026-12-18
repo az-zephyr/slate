@@ -39,7 +39,7 @@ slate update <<'JSON'
 }
 JSON
 
-# 2. 交付独立文档报告（代码改动直接提交在 worktree 分支即可）
+# 2. 交付独立文档报告
 slate output <<'JSON'
 {
   "filename": "架构盘点与风险报告.md",
