@@ -58,7 +58,7 @@ function printBanner() {
   console.log(
     noAgents
       ? '  CLI Agent   已通过 --no-agents 跳过自动探测'
-      : '  CLI Agent   正在自动探测并接入本机已安装的 Codex / Claude Code / Antigravity',
+      : '  CLI Agent   正在自动探测并接入本机已安装的 Codex / Claude Code / Antigravity / Pi Agent',
   );
   console.log('');
 }

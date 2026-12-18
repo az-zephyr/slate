@@ -406,6 +406,7 @@ test('project, agent, comment, status, and processing schemas enforce strict con
   assert.equal(projectUpdateSchema.safeParse({ unknown: 1 }).success, false);
 
   assert.equal(agentRegisterSchema.safeParse({ name: 'Codex', driver: 'codex', projectId: null }).success, true);
+  assert.equal(agentRegisterSchema.safeParse({ name: 'Pi Agent', driver: 'pi-agent', projectId: null }).success, true);
   assert.equal(agentRegisterSchema.safeParse({ name: 'Codex', driver: 'invalid-driver' }).success, false);
   assert.equal(agentUpdateSchema.safeParse({ enabled: false, projectId: VALID_UUID_1 }).success, true);
 

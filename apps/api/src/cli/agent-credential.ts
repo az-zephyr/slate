@@ -9,7 +9,7 @@ import { registerAgent } from '../domain/agents.js';
 const [driverArg, nameArg, projectIdArg] = process.argv.slice(2);
 if (!driverArg || !nameArg) {
   console.error(
-    '用法：pnpm --filter @slate/api agent:credential <codex|claude-code|antigravity> <显示名> [PROJECT_UUID]',
+    `用法：pnpm --filter @slate/api agent:credential <${driverTypeSchema.options.join('|')}> <显示名> [PROJECT_UUID]`,
   );
   process.exit(1);
 }

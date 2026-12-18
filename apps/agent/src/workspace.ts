@@ -8,6 +8,7 @@ import {
   isGitRepoWithCommit,
   resolveCardWorktreeTarget,
 } from '../../../scripts/git-worktree.mjs';
+import { DRIVER_SPECS } from './drivers/index.js';
 import { atomicJson, local, resolveUserPath, root, sandboxDefault } from './local.js';
 
 export { ensureWorktree, isGitRepoWithCommit, resolveCardWorktreeTarget };
@@ -118,16 +119,16 @@ export async function prepareCardWorkspace(options: {
 
   const sourceSkill = path.join(root, 'skills/slate-card/SKILL.md');
   const skillContent = await readFile(sourceSkill, 'utf8');
-  const relSkillDir = driver === 'claude-code' ? '.claude/skills/slate-card' : '.agents/skills/slate-card';
+  const spec = DRIVER_SPECS[driver];
+  const relSkillDir = spec.skillDir;
   const targetDir = path.join(workDir, relSkillDir);
   await mkdir(targetDir, { recursive: true, mode: 0o700 });
   const skillPath = path.join(targetDir, 'SKILL.md');
   await writeFile(skillPath, skillContent, { mode: 0o600 });
 
   if (isSandboxOrIsolated) {
-    const guideFile = driver === 'claude-code' ? 'CLAUDE.md' : 'AGENTS.md';
     await writeFile(
-      path.join(workDir, guideFile),
+      path.join(workDir, spec.guideFile),
       `请阅读并遵循 ${relSkillDir}/SKILL.md，使用 PATH 上的 slate CLI 读写与编辑任务卡片。\n`,
       { mode: 0o600 },
     );
@@ -136,7 +137,8 @@ export async function prepareCardWorkspace(options: {
     }
   } else {
     // Keep real business Git repos & worktrees clean without touching .gitignore or user AGENTS.md/CLAUDE.md.
-    await ensureGitInfoExclude(workDir, ['.agents/skills/slate-card/', '.claude/skills/slate-card/']);
+    const skillExcludes = [...new Set(Object.values(DRIVER_SPECS).map(s => `${s.skillDir}/`))];
+    await ensureGitInfoExclude(workDir, skillExcludes);
   }
 
   return { workDir, branch, projectRoot, gitAvailable, binDir, skillPath, runtimeConfigFile };
