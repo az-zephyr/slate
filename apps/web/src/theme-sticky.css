@@ -794,12 +794,15 @@ body {
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #edf3fd;
-  color: var(--accent);
-  border: 1px solid rgba(41, 85, 191, 0.34);
+  background: linear-gradient(#f96f30, #e95110);
+  color: #ffffff;
+  border: 1px solid rgba(205, 68, 8, 0.35);
+  text-shadow: 0 1px 1px rgba(129, 39, 0, 0.32);
   box-shadow:
-    0 1px 3px rgba(41, 85, 191, 0.14),
-    0 0 0 2px var(--note-bg);
+    0 1px 0 var(--primary-lip),
+    0 3px 8px var(--primary-glow),
+    0 0 0 2px var(--note-bg),
+    inset 0 1px 0 rgba(255, 224, 206, 0.35);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -810,11 +813,11 @@ body {
   animation: stampIn 220ms ease-out;
 }
 :root[data-theme="dark"] .card-unread-badge {
-  background: #2b3a54;
-  border-color: rgba(163, 196, 255, 0.36);
   box-shadow:
-    0 2px 6px rgba(0, 0, 0, 0.42),
-    0 0 0 2px var(--note-bg);
+    0 1px 0 var(--primary-lip),
+    0 3px 8px rgba(0, 0, 0, 0.44),
+    0 0 0 2px var(--note-bg),
+    inset 0 1px 0 rgba(255, 224, 206, 0.35);
 }
 
 .kanban-card:hover,

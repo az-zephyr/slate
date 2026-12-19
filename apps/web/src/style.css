@@ -1252,7 +1252,7 @@ textarea {
   font-weight: 600;
 }
 .card-metric-unread {
-  color: var(--accent);
+  color: var(--citrus-cta);
   font-weight: 650;
 }
 .card-default-agent-pill {
