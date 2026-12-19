@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildCommentRefMap,
   formatQuotedCommentText,
   getCommentThreads,
   normalizeQuoteSelection,
@@ -104,4 +105,39 @@ test('formatQuotedCommentText formats single/multi-line quotes cleanly ahead of 
   assert.equal(formatQuotedCommentText('第一行\r\n\r\n\r\n第二行'), '> 第一行\n>\n> 第二行');
   assert.equal(formatQuotedCommentText('选中这一句', '同意这个方案'), '> 选中这一句\n\n同意这个方案');
   assert.equal(formatQuotedCommentText('   \n  ', '  只发正文  '), '只发正文');
+});
+
+test('buildCommentRefMap indexes comments by serverSeq with thread rootId and compact excerpt', () => {
+  const longText = '硬删方案会级联删除已确认的决策和执行记录'.repeat(5);
+  const root = makeComment({ id: 'c-root', serverSeq: '620', actorName: 'Codex', data: { text: longText } });
+  const nestedReply = makeComment({
+    id: 'c-reply',
+    serverSeq: '621',
+    actorName: '我',
+    data: { text: '同意先归档', replyTo: 'c-root' },
+  });
+  const attOnly = makeComment({
+    id: 'c-att',
+    serverSeq: '622',
+    actorName: 'Antigravity',
+    data: { text: '', replyTo: 'c-reply' },
+    attachments: [{ filename: 'a.png' }, { filename: 'b.png' }, { filename: 'c.png' }],
+  });
+  const invalidSeq = makeComment({ id: 'c-bad', serverSeq: 'abc', data: { text: 'ignored' } });
+
+  const refs = buildCommentRefMap([root, nestedReply, attOnly, invalidSeq]);
+  assert.equal(refs.size, 3);
+  assert.equal(refs.get('620')?.rootId, 'c-root');
+  assert.equal(refs.get('620')?.excerpt.endsWith('…'), true);
+  assert.equal(refs.get('620')?.excerpt.length <= 81, true);
+  assert.deepEqual(refs.get('621'), {
+    id: 'c-reply',
+    rootId: 'c-root',
+    serverSeq: '621',
+    actorName: '我',
+    excerpt: '同意先归档',
+  });
+  assert.equal(refs.get('622')?.rootId, 'c-root');
+  assert.equal(refs.get('622')?.excerpt, 'a.png、b.png 等 3 个附件');
+  assert.equal(refs.has('abc'), false);
 });

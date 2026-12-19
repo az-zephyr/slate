@@ -533,6 +533,8 @@ export const zhCN = {
   'card.comments.removeQuoteAria': '移除引用',
   'card.comments.replyPrefix': '回复',
   'card.comments.jumpToReplyTooltip': '定位到 {name} 的原回复',
+  'card.comments.jumpToRefTooltip': '{name}：{excerpt}（点击定位原评论）',
+  'card.comments.jumpToRefFallback': '点击定位 {name} 的原评论',
   'card.comments.replyPlaceholder': '写下回复',
   'card.comments.revealFileTitle': '在文件夹中显示 {filename}',
   'card.comments.copyPathTooltip': '复制路径：{path}',

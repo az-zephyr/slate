@@ -3,10 +3,19 @@ import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MermaidBlock } from './MermaidBlock';
 
+export interface InlineCommentRef {
+  id: string;
+  rootId: string;
+  label: string;
+  title: string;
+}
+
 interface MarkdownContentProps {
   content: string;
   compact?: boolean;
   mentionNames?: string[];
+  commentRefs?: ReadonlyMap<string, InlineCommentRef>;
+  onCommentRefClick?: (rootId: string, commentId: string) => void;
   className?: string;
 }
 
@@ -61,6 +70,8 @@ function buildMentionRegex(mentionNames: string[] | undefined): RegExp | null {
   return new RegExp(`(@(?:${escaped.join('|')}))`, 'g');
 }
 
+const INLINE_COMMENT_REF_RE = /(?<![A-Za-z0-9_/])(#[1-9]\d{0,17})\b/g;
+
 function highlightMentionsInNode(node: ReactNode, re: RegExp, validNames: Set<string>): ReactNode {
   if (typeof node === 'string') {
     const parts = node.split(re);
@@ -83,12 +94,66 @@ function highlightMentionsInNode(node: ReactNode, re: RegExp, validNames: Set<st
     return Children.map(node, child => highlightMentionsInNode(child, re, validNames));
   }
   if (isValidElement<{ children?: ReactNode }>(node)) {
-    // Never rewrite inside inline code, pre blocks, or links
-    if (node.type === 'code' || node.type === 'pre' || node.type === 'a') {
+    // Never rewrite inside inline code, pre blocks, links, or buttons
+    if (node.type === 'code' || node.type === 'pre' || node.type === 'a' || node.type === 'button') {
       return node;
     }
     if (node.props.children === undefined) return node;
     return cloneElement(node, undefined, highlightMentionsInNode(node.props.children, re, validNames));
+  }
+  return node;
+}
+
+function highlightCommentRefsInNode(
+  node: ReactNode,
+  commentRefs: ReadonlyMap<string, InlineCommentRef>,
+  onCommentRefClick: (rootId: string, commentId: string) => void,
+): ReactNode {
+  if (typeof node === 'string') {
+    if (!node.includes('#')) return node;
+    const parts = node.split(INLINE_COMMENT_REF_RE);
+    if (parts.length <= 1) return node;
+    let offset = 0;
+    return parts.map(part => {
+      const key = `${offset}-${part.length}`;
+      offset += part.length;
+      if (part.startsWith('#')) {
+        const ref = commentRefs.get(part.slice(1));
+        if (ref) {
+          return (
+            <button
+              key={key}
+              type="button"
+              className="inline-comment-ref"
+              title={ref.title}
+              aria-label={ref.title}
+              onClick={e => {
+                e.stopPropagation();
+                onCommentRefClick(ref.rootId, ref.id);
+              }}
+            >
+              {ref.label}
+            </button>
+          );
+        }
+      }
+      return part;
+    });
+  }
+  if (Array.isArray(node)) {
+    return Children.map(node, child => highlightCommentRefsInNode(child, commentRefs, onCommentRefClick));
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    // Never rewrite inside inline code, pre blocks, links, or buttons
+    if (node.type === 'code' || node.type === 'pre' || node.type === 'a' || node.type === 'button') {
+      return node;
+    }
+    if (node.props.children === undefined) return node;
+    return cloneElement(
+      node,
+      undefined,
+      highlightCommentRefsInNode(node.props.children, commentRefs, onCommentRefClick),
+    );
   }
   return node;
 }
@@ -110,12 +175,25 @@ function extractMermaidCode(children: ReactNode): string | null {
   return trimmed.trim() ? trimmed : null;
 }
 
-export function MarkdownContent({ content, compact = false, mentionNames, className }: MarkdownContentProps) {
+export function MarkdownContent({
+  content,
+  compact = false,
+  mentionNames,
+  commentRefs,
+  onCommentRefClick,
+  className,
+}: MarkdownContentProps) {
   const components = useMemo<Components>(() => {
     const mentionRegex = buildMentionRegex(mentionNames);
     const validNames = new Set(mentionNames ?? []);
-    const wrapMentions = (children: ReactNode) =>
-      mentionRegex ? highlightMentionsInNode(children, mentionRegex, validNames) : children;
+    const activeCommentRefs = commentRefs && commentRefs.size > 0 && onCommentRefClick ? commentRefs : null;
+    const decorateInline = (children: ReactNode) => {
+      let result = mentionRegex ? highlightMentionsInNode(children, mentionRegex, validNames) : children;
+      if (activeCommentRefs && onCommentRefClick) {
+        result = highlightCommentRefsInNode(result, activeCommentRefs, onCommentRefClick);
+      }
+      return result;
+    };
 
     return {
       a: ({ href, children }) => {
@@ -140,10 +218,12 @@ export function MarkdownContent({ content, compact = false, mentionNames, classN
           <table>{children}</table>
         </div>
       ),
-      p: ({ children }) => <p>{wrapMentions(children)}</p>,
-      li: ({ children }) => <li>{wrapMentions(children)}</li>,
+      p: ({ children }) => <p>{decorateInline(children)}</p>,
+      li: ({ children }) => <li>{decorateInline(children)}</li>,
+      td: ({ children }) => <td>{decorateInline(children)}</td>,
+      th: ({ children }) => <th>{decorateInline(children)}</th>,
     };
-  }, [mentionNames]);
+  }, [mentionNames, commentRefs, onCommentRefClick]);
 
   return (
     <div className={`md-body${compact ? ' compact' : ''}${className ? ` ${className}` : ''}`}>

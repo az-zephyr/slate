@@ -34,7 +34,7 @@ import { previewAttachment, revealAttachment } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
 import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { type TranslateFn, useI18n } from '../i18n';
-import { MarkdownContent } from '../MarkdownContent';
+import { type InlineCommentRef, MarkdownContent } from '../MarkdownContent';
 import {
   CardCommentComposer,
   type CardCommentComposerHandle,
@@ -42,6 +42,7 @@ import {
   emptyCommentDraft,
 } from './CardCommentComposer';
 import {
+  buildCommentRefMap,
   COMMENT_COLLAPSE_THRESHOLD_PX,
   getCommentThreads,
   normalizeQuoteSelection,
@@ -71,9 +72,16 @@ const CommentMarkdown = memo(MarkdownContent);
 interface CollapsibleCommentMarkdownProps {
   text: string;
   mentionNames?: string[];
+  commentRefs?: ReadonlyMap<string, InlineCommentRef>;
+  onCommentRefClick?: (rootId: string, commentId: string) => void;
 }
 
-function CollapsibleCommentMarkdown({ text, mentionNames }: CollapsibleCommentMarkdownProps) {
+function CollapsibleCommentMarkdown({
+  text,
+  mentionNames,
+  commentRefs,
+  onCommentRefClick,
+}: CollapsibleCommentMarkdownProps) {
   const { t } = useI18n();
   const contentRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
@@ -95,7 +103,14 @@ function CollapsibleCommentMarkdown({ text, mentionNames }: CollapsibleCommentMa
   return (
     <div className="comment-md-block">
       <div ref={contentRef} className={`comment-md-clip${isCollapsed ? ' is-collapsed' : ''}`}>
-        <CommentMarkdown content={text} compact mentionNames={mentionNames} className="comment-md" />
+        <CommentMarkdown
+          content={text}
+          compact
+          mentionNames={mentionNames}
+          commentRefs={commentRefs}
+          onCommentRefClick={onCommentRefClick}
+          className="comment-md"
+        />
       </div>
       {overflows && (
         <button
@@ -251,16 +266,32 @@ export function CardCommentsSection({
     [comments, showAllComments, expandedThreads, replyingToId],
   );
 
-  function setThreadExpanded(rootId: string, expanded: boolean) {
+  const inlineCommentRefs = useMemo(() => {
+    const rawRefs = buildCommentRefMap(comments);
+    const map = new Map<string, InlineCommentRef>();
+    for (const [seq, target] of rawRefs) {
+      map.set(seq, {
+        id: target.id,
+        rootId: target.rootId,
+        label: `↩ ${target.actorName}`,
+        title: target.excerpt
+          ? t('card.comments.jumpToRefTooltip', { name: target.actorName, excerpt: target.excerpt })
+          : t('card.comments.jumpToRefFallback', { name: target.actorName }),
+      });
+    }
+    return map;
+  }, [comments, t]);
+
+  const setThreadExpanded = useCallback((rootId: string, expanded: boolean) => {
     setExpandedThreads(prev => {
       const next = new Set(prev);
       if (expanded) next.add(rootId);
       else next.delete(rootId);
       return next;
     });
-  }
+  }, []);
 
-  function scrollAndHighlightComment(targetId: string) {
+  const scrollAndHighlightComment = useCallback((targetId: string) => {
     const el = document.getElementById(`comment-${targetId}`);
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -269,12 +300,21 @@ export function CardCommentsSection({
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedId(prev => (prev === targetId ? null : prev));
     }, 1800);
-  }
+  }, []);
 
-  function jumpToReply(rootId: string, targetId: string) {
-    if (!document.getElementById(`comment-${targetId}`)) setThreadExpanded(rootId, true);
-    window.requestAnimationFrame(() => scrollAndHighlightComment(targetId));
-  }
+  const jumpToReply = useCallback(
+    (rootId: string, targetId: string) => {
+      if (document.getElementById(`comment-${targetId}`)) {
+        scrollAndHighlightComment(targetId);
+        return;
+      }
+      setThreadExpanded(rootId, true);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => scrollAndHighlightComment(targetId));
+      });
+    },
+    [scrollAndHighlightComment, setThreadExpanded],
+  );
 
   const syncQuotePopover = useCallback(() => {
     if (pending || lightbox || filePreview) {
@@ -605,7 +645,14 @@ export function CardCommentsSection({
               <span>{activeDetailResponse.summary}</span>
             </div>
           )}
-          {text && <CollapsibleCommentMarkdown text={text} mentionNames={mentionNames} />}
+          {text && (
+            <CollapsibleCommentMarkdown
+              text={text}
+              mentionNames={mentionNames}
+              commentRefs={inlineCommentRefs}
+              onCommentRefClick={jumpToReply}
+            />
+          )}
           {evImages.length > 0 && (
             <div className={`comment-image-grid${evImages.length === 1 ? ' is-single' : ''}`}>
               {evImages.map((img, idx) => (

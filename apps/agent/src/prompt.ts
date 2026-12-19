@@ -405,6 +405,8 @@ export function buildPrompt(options: {
   for (const ev of card.events) eventsById.set(ev.id, ev);
   const triggerBlock = formatTriggerSection(card, triggerEvents, eventsById);
 
+  const referenceHint =
+    '评论编号（#数字）用于 replyTo，且界面会自动将正文中的 #数字 渲染为可跳转引用。面向用户引用评论时，先摘录原话或概括观点，再按需附带 #数字 便于跳转，避免只写编号。提及 Git 提交时说明具体改动。';
   const singleTriggerCommentSeq =
     triggerEvents.length === 1 && triggerEvents[0]!.type === 'comment' ? triggerEvents[0]!.serverSeq : null;
 
@@ -421,6 +423,7 @@ export function buildPrompt(options: {
     const commentSeqMeta = singleTriggerCommentSeq ? ` · 触发评论=#${singleTriggerCommentSeq}` : '';
     const metaLines = [
       `卡片状态：${card.status} · v${card.version} · cardId=${card.id}${commentSeqMeta}（最新内容可按需运行 \`slate read --events 0\` 查看）`,
+      referenceHint,
     ];
     if (existingWorktree) {
       metaLines.push(
@@ -462,6 +465,8 @@ export function buildPrompt(options: {
     cardMetaLines.push(`- 父卡片：${card.parentId}`);
   }
   if (singleTriggerCommentSeq) cardMetaLines.push(`- 触发评论：#${singleTriggerCommentSeq}`);
+
+  cardMetaLines.push(`- ${referenceHint}`);
 
   const sections: string[] = [triggerBlock, `---\n## 卡片信息\n${cardMetaLines.join('\n')}`];
 

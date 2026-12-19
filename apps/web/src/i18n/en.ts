@@ -540,6 +540,8 @@ export const en: Record<MessageKey, string> = {
   'card.comments.removeQuoteAria': 'Remove quote',
   'card.comments.replyPrefix': 'Replying to',
   'card.comments.jumpToReplyTooltip': 'Jump to the original reply by {name}',
+  'card.comments.jumpToRefTooltip': '{name}: {excerpt} (click to jump to comment)',
+  'card.comments.jumpToRefFallback': 'Click to jump to comment by {name}',
   'card.comments.replyPlaceholder': 'Write a reply',
   'card.comments.revealFileTitle': 'Show {filename} in folder',
   'card.comments.copyPathTooltip': 'Copy path: {path}',
