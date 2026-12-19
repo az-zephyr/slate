@@ -378,10 +378,7 @@ export class AgentLoop {
     for (const j of pendingJobs) j.phase = 'running';
     await this.save();
 
-    const existingWorktree = findExistingParticipantWorktree(card.participants, workspace, {
-      agentId: this.options.agentId,
-      agentName: this.options.agentName,
-    });
+    const existingWorktree = findExistingParticipantWorktree(card.participants, workspace);
     const reportedWorkDir = existingWorktree?.workDir ?? workspace.workDir;
     const reportedBranch = workspace.branch ?? existingWorktree?.branch ?? undefined;
 

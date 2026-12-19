@@ -116,19 +116,6 @@ describe('Workspace & On-Demand Worktree', () => {
           runId: 'blocked-wt',
         }),
       ).rejects.toThrow(/创建独立 Git worktree 失败/);
-
-      // Non-worktree directory (e.g. legacy parent dir without .git) is rejected cleanly
-      const legacyDirCardId = '88888888-3333-4333-8333-333333333388';
-      const legacyParent = path.join(repoDir, '.slate-worktrees', legacyDirCardId.slice(0, 8));
-      mkdirSync(path.join(legacyParent, '11111111'), { recursive: true });
-      await expect(
-        prepareCardWorkspace({
-          ...baseOpts,
-          cardId: legacyDirCardId,
-          project: proj('worktree', repoDir),
-          runId: 'legacy-dir-wt',
-        }),
-      ).rejects.toThrow(/不是有效的 Git worktree/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -181,15 +168,6 @@ describe('Workspace & On-Demand Worktree', () => {
       });
       expect(handoffPrompt).toContain(`本卡已有独立 Git worktree：${wtDir}（分支：${branch}）`);
       expect(handoffPrompt).not.toContain('支持 `slate worktree`');
-
-      // Legacy per-actor worktree recorded on card_participants remains compatible
-      const legacyWtDir = path.join(repoDir, '.slate-worktrees', cardShort, agentId.slice(0, 8));
-      const legacyBranch = `slate/${cardShort}/codex-${agentId.slice(0, 8)}`;
-      mkdirSync(legacyWtDir, { recursive: true });
-      const legacyActor: CardParticipant = { ...p, workDir: legacyWtDir, branch: legacyBranch };
-      expect(promptFor('auto', [legacyActor])).toContain(
-        `本卡已有独立 Git worktree：${legacyWtDir}（分支：${legacyBranch}）`,
-      );
 
       rmSync(wtDir, { recursive: true, force: true });
       expect(promptFor('auto', [p])).not.toContain('本卡已有独立 Git worktree');

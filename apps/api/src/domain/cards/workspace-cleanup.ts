@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
-import type { Dirent } from 'node:fs';
-import { readdir, rm, rmdir, stat } from 'node:fs/promises';
+import { readdir, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -47,74 +46,35 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
-async function tryRemoveCleanWorktree(repoDir: string, worktreeDir: string): Promise<'removed' | 'skipped'> {
-  let statusOut: string;
-  try {
-    statusOut = await execGit(['-C', worktreeDir, 'status', '--porcelain']);
-  } catch {
-    return 'skipped';
-  }
-  if (statusOut.trim().length > 0) {
-    return 'skipped';
-  }
-  try {
-    await execGit(['-C', repoDir, 'worktree', 'remove', '--force', worktreeDir]);
-    return 'removed';
-  } catch {
-    return 'skipped';
-  }
-}
-
 async function cleanupCardWorktrees(
   repoDir: string,
   cardShort: string,
 ): Promise<{ removedWorktrees: number; skippedDirtyWorktrees: number }> {
-  const cardWorktreeDir = path.join(repoDir, '.slate-worktrees', cardShort);
+  const worktreeDir = path.join(repoDir, '.slate-worktrees', cardShort);
   try {
-    if (!(await stat(cardWorktreeDir)).isDirectory()) {
+    if (!(await stat(worktreeDir)).isDirectory()) {
       return { removedWorktrees: 0, skippedDirtyWorktrees: 0 };
     }
   } catch {
     return { removedWorktrees: 0, skippedDirtyWorktrees: 0 };
   }
 
-  let removedWorktrees = 0;
-  let skippedDirtyWorktrees = 0;
-
-  if (await pathExists(path.join(cardWorktreeDir, '.git'))) {
-    // Per-card worktree layout: .slate-worktrees/<cardShort>
-    const outcome = await tryRemoveCleanWorktree(repoDir, cardWorktreeDir);
-    if (outcome === 'removed') {
-      removedWorktrees += 1;
-    } else {
-      skippedDirtyWorktrees += 1;
-    }
-  } else {
-    // Legacy per-actor layout: .slate-worktrees/<cardShort>/<actorShort>
-    let entries: Dirent[];
-    try {
-      entries = await readdir(cardWorktreeDir, { withFileTypes: true });
-    } catch {
-      return { removedWorktrees: 0, skippedDirtyWorktrees: 0 };
-    }
-
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const outcome = await tryRemoveCleanWorktree(repoDir, path.join(cardWorktreeDir, entry.name));
-      if (outcome === 'removed') {
-        removedWorktrees += 1;
-      } else {
-        skippedDirtyWorktrees += 1;
-      }
-    }
-    await rmdir(cardWorktreeDir).catch(() => {});
+  let statusOut: string;
+  try {
+    statusOut = await execGit(['-C', worktreeDir, 'status', '--porcelain']);
+  } catch {
+    return { removedWorktrees: 0, skippedDirtyWorktrees: 1 };
   }
-
-  if (removedWorktrees > 0) {
-    await execGit(['-C', repoDir, 'worktree', 'prune']).catch(() => {});
+  if (statusOut.trim().length > 0) {
+    return { removedWorktrees: 0, skippedDirtyWorktrees: 1 };
   }
-
-  return { removedWorktrees, skippedDirtyWorktrees };
+  try {
+    await execGit(['-C', repoDir, 'worktree', 'remove', '--force', worktreeDir]);
+  } catch {
+    return { removedWorktrees: 0, skippedDirtyWorktrees: 1 };
+  }
+  await execGit(['-C', repoDir, 'worktree', 'prune']).catch(() => {});
+  return { removedWorktrees: 1, skippedDirtyWorktrees: 0 };
 }
 
 export interface CardWorkspaceCleanupResult {
@@ -139,7 +99,7 @@ export async function cleanupCardWorkspaceFiles(options: {
   let removedWorktrees = 0;
   let skippedDirtyWorktrees = 0;
 
-  // 1. Project-scoped worktrees (.slate-worktrees/<cardShort> or legacy <cardShort>/*) & isolated actor dirs (.slate-actors/<cardShort>)
+  // 1. Project-scoped worktree (.slate-worktrees/<cardShort>) & isolated actor dir (.slate-actors/<cardShort>)
   const rawRoot = options.projectRootPath?.trim();
   if (rawRoot) {
     const resolvedRoot = resolveUserPath(rawRoot);

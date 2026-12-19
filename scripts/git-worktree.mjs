@@ -84,14 +84,7 @@ export async function ensureWorktree(repoDir, worktreeDir, branch) {
     await ensureGitInfoExclude(repoDir, ['.slate-worktrees/']);
   }
   try {
-    if ((await stat(worktreeDir)).isDirectory()) {
-      try {
-        await stat(path.join(worktreeDir, '.git'));
-        return { ok: true, created: false, workDir: worktreeDir, branch };
-      } catch {
-        return { ok: false, created: false, error: `目标路径已存在但不是有效的 Git worktree：${worktreeDir}` };
-      }
-    }
+    if ((await stat(worktreeDir)).isDirectory()) return { ok: true, created: false, workDir: worktreeDir, branch };
     return { ok: false, created: false, error: `目标路径已存在但不是目录：${worktreeDir}` };
   } catch {
     /* create below */

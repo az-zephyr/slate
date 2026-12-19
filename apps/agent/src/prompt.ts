@@ -155,21 +155,10 @@ function findSelfParticipant(
 export function findExistingParticipantWorktree(
   participants: CardParticipant[],
   workspace: PreparedWorkspace,
-  identity: { agentId?: string; agentName: string },
 ): { workDir: string; branch: string } | null {
   if (workspace.branch) return null;
-  const self = findSelfParticipant(participants, identity.agentId, identity.agentName);
-  if (self?.branch && isExistingDir(self.workDir)) {
-    return { workDir: self.workDir, branch: self.branch };
-  }
-  let latest: { workDir: string; branch: string; updatedAt: string } | null = null;
-  for (const participant of participants) {
-    if (participant === self || !participant.branch || !isExistingDir(participant.workDir)) continue;
-    if (!latest || participant.updatedAt > latest.updatedAt) {
-      latest = { workDir: participant.workDir, branch: participant.branch, updatedAt: participant.updatedAt };
-    }
-  }
-  return latest ? { workDir: latest.workDir, branch: latest.branch } : null;
+  const match = participants.find(p => p.branch && isExistingDir(p.workDir));
+  return match?.branch && match.workDir ? { workDir: match.workDir, branch: match.branch } : null;
 }
 
 function formatTriggerEventText(
@@ -409,7 +398,7 @@ export function buildPrompt(options: {
   const { agentName, driver, card, event, coalescedEvents, workspace, binding, project, agentId } = options;
   const triggerEvents = coalescedEvents && coalescedEvents.length > 0 ? coalescedEvents : [event];
   const triggerEventIds = new Set(triggerEvents.map(e => e.id));
-  const existingWorktree = findExistingParticipantWorktree(card.participants, workspace, { agentId, agentName });
+  const existingWorktree = findExistingParticipantWorktree(card.participants, workspace);
   const cardAttachmentsById = new Map((card.attachments ?? []).map(a => [a.id, a]));
   const eventsById = new Map<string, CardEvent>();
   for (const ev of triggerEvents) eventsById.set(ev.id, ev);
