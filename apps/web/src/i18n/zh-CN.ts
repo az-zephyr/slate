@@ -332,8 +332,6 @@ export const zhCN = {
   'createCard.tags': '标签',
   'createCard.cardDefaultAgent': '卡片默认 Agent',
   'createCard.attachTooltip': '添加图片或文件（支持粘贴或拖入）',
-  'createCard.moreActionsAria': '更多创建方式',
-  'createCard.createAndPlan': '创建并让 AI 规划',
   'createCard.submitShortcutTitle': '快捷键：Ctrl/⌘ + Enter',
   'createCard.createCardButton': '创建卡片',
 

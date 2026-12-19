@@ -6710,95 +6710,18 @@ textarea {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 22px 14px;
+  margin: 0 22px;
+  padding: 10px 0 14px;
   border-top: 1px solid var(--border);
-  background: var(--surface-subtle);
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-}
-.composer-split-wrap {
-  position: relative;
-}
-.composer-split-btn {
-  display: inline-flex;
-  align-items: stretch;
-}
-.composer-split-btn .composer-split-main {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  border-right: 0;
-  padding-right: 12px;
-}
-.composer-split-btn .composer-split-caret {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.28);
-  padding: 0 9px;
-}
-.composer-split-btn .composer-split-main:hover:not(:disabled),
-.composer-split-btn .composer-split-caret:hover:not(:disabled),
-.composer-split-btn .composer-split-main:active:not(:disabled),
-.composer-split-btn .composer-split-caret:active:not(:disabled) {
-  transform: none;
-}
-.composer-split-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 30;
-  min-width: 176px;
-  padding: 4px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.composer-split-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: var(--radius-xs);
   background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 550;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 0.14s ease,
-    color 0.14s ease;
-}
-.composer-split-item svg {
-  color: var(--ink-muted);
-  flex-shrink: 0;
-}
-.composer-split-item:hover:not(:disabled) {
-  background: var(--surface-subtle);
-  color: var(--ink);
-}
-.composer-split-item:hover:not(:disabled) svg {
-  color: var(--accent);
-}
-.composer-split-item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-}
-.composer-split-item:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 @media (max-width: 560px) {
   .create-composer-body {
     padding: 16px 16px 12px;
   }
   .create-composer-foot {
-    padding: 10px 16px 12px;
+    margin: 0 16px;
+    padding: 10px 0 12px;
   }
 }
 

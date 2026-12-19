@@ -339,8 +339,6 @@ export const en: Record<MessageKey, string> = {
   'createCard.tags': 'Tags',
   'createCard.cardDefaultAgent': 'Card default agent',
   'createCard.attachTooltip': 'Attach images or files (paste or drag & drop)',
-  'createCard.moreActionsAria': 'More create options',
-  'createCard.createAndPlan': 'Create & AI Plan',
   'createCard.submitShortcutTitle': 'Shortcut: Ctrl/⌘ + Enter',
   'createCard.createCardButton': 'Create Card',
 

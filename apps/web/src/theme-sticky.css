@@ -1363,26 +1363,8 @@ body {
 }
 
 .create-composer-foot {
-  background: var(--surface);
-  border-top: 1px dashed var(--edge-subtle);
-  border-radius: 0 0 18px 18px;
-}
-.composer-split-btn .btn.composer-split-main {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  border-right: 0;
-}
-.composer-split-btn .btn.composer-split-caret {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.3);
-}
-.composer-split-menu {
-  background: var(--surface-raised);
-  border-color: var(--edge-highlight);
-}
-.composer-split-item:hover:not(:disabled) {
-  background: var(--note-bg);
+  background: transparent;
+  border-top: 1px solid var(--edge-subtle);
 }
 .comment-quote-popover {
   background: #fffdfa;
