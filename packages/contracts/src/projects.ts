@@ -87,11 +87,6 @@ export interface AgentSpawnResult {
   message?: string;
 }
 
-export interface AgentDriversResult {
-  drivers: DriverType[];
-  installed: DriverType[];
-}
-
 export const agentPresenceReportSchema = z
   .object({
     adapterInstanceId: z.string().trim().min(1).max(80),
@@ -160,7 +155,6 @@ export interface AgentInfo {
 
 export interface AgentPresenceAck {
   ok: true;
-  name?: string;
   pendingLoginRequest: Pick<
     AgentLoginRequest,
     'id' | 'status' | 'expiresAt' | 'message' | 'createdAt' | 'updatedAt'

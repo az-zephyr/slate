@@ -25,7 +25,6 @@ import {
   cardUpdateSchema,
   commentCreateSchema,
   type DriverType,
-  driverTypeSchema,
   type LocalDirectoryPickResult,
   localDirectoryPickSchema,
   type Project,
@@ -648,14 +647,6 @@ export function registerRoutes(
     requireHuman(request, 'register agents');
     const data = agentRegisterSchema.parse(request.body);
     return reply.code(201).send(await registerAgent(pool, data, streams.publish));
-  });
-
-  app.get('/v1/agents/drivers', async () => {
-    const installed = options.detectDrivers ? await options.detectDrivers() : [];
-    return {
-      drivers: [...driverTypeSchema.options],
-      installed,
-    };
   });
 
   app.post('/v1/agents/spawn', async (request, reply) => {

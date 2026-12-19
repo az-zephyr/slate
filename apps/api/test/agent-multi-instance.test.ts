@@ -1,7 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { driverTypeSchema } from '@slate/contracts';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -62,15 +61,8 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
     expect(() => parsePositiveIntEnv('abc', 5, 'TEST')).toThrow(/TEST/);
   });
 
-  it('exposes installed drivers and enforces spawn validation, limits, cursor init, heartbeat name sync and cleanup', async () => {
-    const driversRes = await app.inject({ method: 'GET', url: '/v1/agents/drivers' });
-    expect(driversRes.statusCode).toBe(200);
-    expect(driversRes.json()).toEqual({
-      drivers: [...driverTypeSchema.options],
-      installed: ['codex', 'antigravity'],
-    });
-
-    // Human spawn requires driver
+  it('enforces spawn validation, limits, cursor init and delete cleanup', async () => {
+    // Missing driver fails when called without agent identity
     const missingDriver = await app.inject({ method: 'POST', url: '/v1/agents/spawn', payload: {} });
     expect(missingDriver.statusCode).toBe(400);
 
@@ -133,28 +125,6 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
       payload: { driver: 'antigravity' },
     });
     expect(spawnOverTotal.statusCode).toBe(422);
-
-    // Rename & heartbeat returns updated name
-    const renameRes = await app.inject({
-      method: 'PATCH',
-      url: `/v1/agents/${s1.agent.id}`,
-      payload: { name: 'Codex-Main' },
-    });
-    expect(renameRes.statusCode).toBe(200);
-    const presenceRes = await app.inject({
-      method: 'POST',
-      url: '/v1/agents/presence',
-      headers: { authorization: `Bearer ${cred1.token}` },
-      payload: {
-        adapterInstanceId: 'inst-1',
-        hostLabel: 'local',
-        sseConnected: true,
-        lastEventCursor: '1',
-        loginState: 'logged_in',
-      },
-    });
-    expect(presenceRes.statusCode).toBe(200);
-    expect(presenceRes.json().name).toBe('Codex-Main');
 
     // Delete agent cleans up local credential and cursor files
     const delRes = await app.inject({ method: 'DELETE', url: `/v1/agents/${s1.agent.id}` });

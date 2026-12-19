@@ -618,7 +618,6 @@ export async function reportPresence(
 
   return {
     ok: true,
-    name: agent.name,
     pendingLoginRequest: row
       ? {
           id: row.id,

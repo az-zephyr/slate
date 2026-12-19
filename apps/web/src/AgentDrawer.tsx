@@ -1,14 +1,12 @@
 import {
-  type AgentDriversResult,
   type AgentInfo,
   type AgentRedetectResult,
-  type AgentSpawnResult,
   type DriverType,
   driverLabels,
   type Project,
 } from '@slate/contracts';
-import { Check, KeyRound, Pause, Pencil, Play, Plus, RefreshCw, Star, Trash2, X } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { KeyRound, Pause, Play, RefreshCw, Star, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { api } from './api';
 import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -68,119 +66,20 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
   const [pending, setPending] = useState(false);
   const [redetecting, setRedetecting] = useState(false);
   const [removingAgent, setRemovingAgent] = useState<AgentInfo | null>(null);
-  const [installedDrivers, setInstalledDrivers] = useState<DriverType[]>([]);
-  const [driversLoaded, setDriversLoaded] = useState(false);
-  const [spawnOpen, setSpawnOpen] = useState(false);
-  const [spawnDriver, setSpawnDriver] = useState<DriverType | ''>('');
-  const [spawnName, setSpawnName] = useState('');
-  const [spawning, setSpawning] = useState(false);
-  const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
-  const [editingName, setEditingName] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    setDriversLoaded(false);
-    api<AgentDriversResult>('/agents/drivers')
-      .then(res => {
-        if (!active) return;
-        setInstalledDrivers(res.installed);
-        setSpawnDriver(prev => (prev && res.installed.includes(prev) ? prev : (res.installed[0] ?? '')));
-      })
-      .catch(() => {
-        if (!active) return;
-        setInstalledDrivers([]);
-      })
-      .finally(() => {
-        if (active) setDriversLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       if (removingAgent) return;
-      if (editingAgentId) {
-        e.preventDefault();
-        setEditingAgentId(null);
-        return;
-      }
-      if (spawnOpen) {
-        e.preventDefault();
-        setSpawnOpen(false);
-        return;
-      }
       e.preventDefault();
       onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, removingAgent, editingAgentId, spawnOpen, onClose]);
+  }, [open, removingAgent, onClose]);
 
   if (!open) return null;
-
-  async function spawnInstance(e: FormEvent) {
-    e.preventDefault();
-    if (!spawnDriver) return;
-    setSpawning(true);
-    setError('');
-    setNotice('');
-    try {
-      const trimmedName = spawnName.trim();
-      const result = await api<AgentSpawnResult>('/agents/spawn', {
-        method: 'POST',
-        body: JSON.stringify({
-          driver: spawnDriver,
-          ...(trimmedName ? { name: trimmedName } : {}),
-        }),
-      });
-      setSpawnName('');
-      setSpawnOpen(false);
-      setNotice(
-        result.started
-          ? t('agent.spawnSuccess', { name: result.agent.name })
-          : t('agent.spawnStartedLater', { name: result.agent.name, message: result.message ?? '' }),
-      );
-      await onRefresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('agent.spawnFailed'));
-    } finally {
-      setSpawning(false);
-    }
-  }
-
-  function startRename(agent: AgentInfo) {
-    setEditingAgentId(agent.id);
-    setEditingName(agent.name);
-    setError('');
-  }
-
-  async function saveRename(agent: AgentInfo, e?: FormEvent) {
-    e?.preventDefault();
-    const trimmed = editingName.trim();
-    if (!trimmed || trimmed === agent.name) {
-      setEditingAgentId(null);
-      return;
-    }
-    setPending(true);
-    setError('');
-    try {
-      await api(`/agents/${agent.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ name: trimmed }),
-      });
-      setEditingAgentId(null);
-      await onRefresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('agent.updateFailed'));
-    } finally {
-      setPending(false);
-    }
-  }
 
   async function redetect() {
     setRedetecting(true);
@@ -309,22 +208,8 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
             <button
               type="button"
               className="btn ghost xs has-tooltip"
-              data-tooltip={t('agent.spawnTooltip')}
-              disabled={pending || redetecting || spawning}
-              onClick={() => {
-                setSpawnOpen(prev => !prev);
-                setError('');
-                setNotice('');
-              }}
-            >
-              <Plus size={14} />
-              {t('agent.spawnButton')}
-            </button>
-            <button
-              type="button"
-              className="btn ghost xs has-tooltip"
               data-tooltip={t('agent.redetectTooltip')}
-              disabled={pending || redetecting || spawning}
+              disabled={pending || redetecting}
               onClick={() => void redetect()}
             >
               <RefreshCw size={14} className={redetecting ? 'spin' : undefined} />
@@ -345,59 +230,6 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
         <div className="drawer-body compact-drawer-body">
           {error && <div className="banner danger">{error}</div>}
           {notice && <div className="banner info">{notice}</div>}
-
-          {spawnOpen && (
-            <form className="agent-spawn-form" onSubmit={e => void spawnInstance(e)}>
-              {driversLoaded && installedDrivers.length === 0 ? (
-                <p className="muted xs">{t('agent.spawnNoDrivers')}</p>
-              ) : (
-                <>
-                  <div className="agent-spawn-fields">
-                    <label className="agent-spawn-field">
-                      <span>{t('agent.spawnDriverLabel')}</span>
-                      <select
-                        value={spawnDriver}
-                        onChange={e => setSpawnDriver(e.target.value as DriverType)}
-                        disabled={spawning || installedDrivers.length === 0}
-                      >
-                        {installedDrivers.map(d => (
-                          <option key={d} value={d}>
-                            {driverLabels[d]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="agent-spawn-field">
-                      <span>{t('agent.spawnNameLabel')}</span>
-                      <input
-                        type="text"
-                        value={spawnName}
-                        maxLength={60}
-                        placeholder={t('agent.spawnNamePlaceholder', {
-                          example: `${spawnDriver ? driverLabels[spawnDriver] : 'Codex'} #2`,
-                        })}
-                        disabled={spawning}
-                        onChange={e => setSpawnName(e.target.value)}
-                      />
-                    </label>
-                  </div>
-                  <div className="agent-spawn-actions">
-                    <button
-                      type="button"
-                      className="btn ghost xs"
-                      disabled={spawning}
-                      onClick={() => setSpawnOpen(false)}
-                    >
-                      {t('common.cancel')}
-                    </button>
-                    <button type="submit" className="btn primary xs" disabled={spawning || !spawnDriver}>
-                      {spawning ? t('agent.spawning') : t('agent.spawnSubmit')}
-                    </button>
-                  </div>
-                </>
-              )}
-            </form>
-          )}
 
           {agents.length === 0 ? (
             <div className="empty-state">
@@ -449,93 +281,47 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                       <div className="agent-card-id">
                         {isRunning ? <span className="pulse-dot" /> : <span className={`dot ${dotClass}`} />}
                         <ActorMark variant={agent.driver} size="sm" />
-                        {editingAgentId === agent.id ? (
-                          <form className="agent-rename-form" onSubmit={e => void saveRename(agent, e)}>
-                            <input
-                              type="text"
-                              className="agent-rename-input"
-                              value={editingName}
-                              maxLength={60}
-                              placeholder={t('agent.renamePlaceholder')}
-                              disabled={pending}
-                              autoFocus
-                              onChange={e => setEditingName(e.target.value)}
-                            />
-                            <button
-                              type="submit"
-                              className="icon-btn agent-action-btn"
-                              aria-label={t('agent.renameSave')}
-                              disabled={pending || !editingName.trim()}
-                            >
-                              <Check size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-btn agent-action-btn"
-                              aria-label={t('agent.renameCancel')}
-                              disabled={pending}
-                              onClick={() => setEditingAgentId(null)}
-                            >
-                              <X size={14} />
-                            </button>
-                          </form>
-                        ) : (
-                          <>
-                            <strong className="agent-name">{agent.name}</strong>
-                            {isDefault && (
-                              <span className="default-badge">
-                                <Star size={10} fill="currentColor" /> {t('agent.defaultBadge')}
-                              </span>
-                            )}
-                          </>
+                        <strong className="agent-name">{agent.name}</strong>
+                        {isDefault && (
+                          <span className="default-badge">
+                            <Star size={10} fill="currentColor" /> {t('agent.defaultBadge')}
+                          </span>
                         )}
                       </div>
-                      {editingAgentId !== agent.id && (
-                        <div className="agent-card-actions">
+                      <div className="agent-card-actions">
+                        {currentProject && (
                           <button
                             type="button"
-                            className="icon-btn agent-action-btn has-tooltip"
-                            data-tooltip={t('agent.renameAgent')}
-                            aria-label={t('agent.renameAgent')}
-                            disabled={pending}
-                            onClick={() => startRename(agent)}
+                            className={`icon-btn agent-action-btn has-tooltip ${isDefault ? 'star-active' : ''}`}
+                            data-tooltip={isDefault ? t('agent.defaultTooltipCurrent') : t('agent.defaultTooltipSet')}
+                            aria-label={isDefault ? t('agent.defaultAriaCurrent') : t('agent.defaultAriaSet')}
+                            disabled={pending || isDefault}
+                            onClick={() => void setAsDefault(agent)}
                           >
-                            <Pencil size={15} />
+                            <Star size={16} fill={isDefault ? 'currentColor' : 'none'} />
                           </button>
-                          {currentProject && (
-                            <button
-                              type="button"
-                              className={`icon-btn agent-action-btn has-tooltip ${isDefault ? 'star-active' : ''}`}
-                              data-tooltip={isDefault ? t('agent.defaultTooltipCurrent') : t('agent.defaultTooltipSet')}
-                              aria-label={isDefault ? t('agent.defaultAriaCurrent') : t('agent.defaultAriaSet')}
-                              disabled={pending || isDefault}
-                              onClick={() => void setAsDefault(agent)}
-                            >
-                              <Star size={16} fill={isDefault ? 'currentColor' : 'none'} />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="icon-btn agent-action-btn has-tooltip"
-                            data-tooltip={agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')}
-                            aria-label={agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')}
-                            disabled={pending}
-                            onClick={() => void toggleEnabled(agent)}
-                          >
-                            {agent.enabled ? <Pause size={16} /> : <Play size={16} />}
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn agent-action-btn danger has-tooltip tooltip-right"
-                            data-tooltip={t('agent.removeAgent')}
-                            aria-label={t('agent.removeAgent')}
-                            disabled={pending}
-                            onClick={() => void remove(agent)}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      )}
+                        )}
+                        <button
+                          type="button"
+                          className="icon-btn agent-action-btn has-tooltip"
+                          data-tooltip={agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')}
+                          aria-label={agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')}
+                          disabled={pending}
+                          onClick={() => void toggleEnabled(agent)}
+                        >
+                          {agent.enabled ? <Pause size={16} /> : <Play size={16} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn agent-action-btn danger has-tooltip tooltip-right"
+                          data-tooltip={t('agent.removeAgent')}
+                          aria-label={t('agent.removeAgent')}
+                          disabled={pending}
+                          onClick={() => void remove(agent)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="agent-status-line">

@@ -80,8 +80,7 @@ slate status review
    - 未显式配置 `worktree` 或 `shared` 模式时，初始工作目录为当前卡片专属隔离目录（`.slate-actors/<cardShort>`，非 Git 工作区），项目原目录仅供只读参考；如需修改 Git 仓库源码并保留独立分支，可运行 `slate worktree` 创建或复用本卡共享的隔离 worktree（`.slate-worktrees/<cardShort>`，分支 `slate/<cardShort>`）。
    - 同卡所有协作者共享同一卡片工作目录与 Git worktree/分支，各自 CLI 会话与凭据独立，适合同卡串行接力或并行只读评审；同卡多实例同时修改代码会产生文件或 Git 锁竞争，如需多实例真并行修改代码，可通过 `slate create`（`parentId` + `mentions`）拆分子卡获得各自独立的目录与分支。
    - 当模式为 `shared` 时，工作目录即项目原目录，文件修改会直接作用于原目录。
-   - **实例复用**：点名续聊时沿用原 `agentId`，同一实例在同卡串行处理。Agent 回复同伴时仅有 `replyTo` 不会唤醒对方，需显式提供 `mentions`。
-   - 只指定驱动时，优先复用项目内已启用、在线、已登录的同驱动实例。`slate agents --online` 的 `activeCards` 为空表示当前没有执行中的卡片，在其他卡工作仍可能并发接卡。列表不提供剩余并发量或模型额度。同卡需要另一份独立意见时，候选排除自己和正在处理本卡的实例。没有合适实例时再考虑 `spawn`，达到上限时说明限制。
+   - 同驱动实例各有独立的 `agentId`。同一卡片上不同实例的会话相互独立，空闲实例可能已有本卡会话。同一实例同卡串行、跨卡可并发。Agent 评论通过 `mentions` 指定目标实例，单独使用 `replyTo` 不会唤醒同伴，不能唤醒自己。
 3. **卡片各区职责**：
    - **`body` 与 `checklist`**：`body` 承载任务目标、背景约束与验收标准；`checklist` 承载可勾选的独立动作项。
    - **`slate ask`**：在决策区创建结构化待确认项（写入 `decision_created` 事件，不会发评论，也不中止当前进程）；用户拍板后写入 `decision_resolved` 事件并唤醒提问 Agent。

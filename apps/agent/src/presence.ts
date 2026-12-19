@@ -42,7 +42,6 @@ export class AgentPresenceReporter {
     },
     private readonly log: (msg: string) => void = () => {},
     private readonly onCredentialInvalid?: () => void,
-    private readonly onNameChanged?: (name: string) => void,
   ) {}
 
   async start() {
@@ -85,10 +84,7 @@ export class AgentPresenceReporter {
             loginState: auth.loginState,
             ...(auth.loginMessage ? { loginMessage: auth.loginMessage } : {}),
           });
-          if (!this.stopping.signal.aborted) {
-            if (ack.name) this.onNameChanged?.(ack.name);
-            this.acceptLogin(ack.pendingLoginRequest);
-          }
+          if (!this.stopping.signal.aborted) this.acceptLogin(ack.pendingLoginRequest);
         } catch (err) {
           if (isCredentialInvalidError(err)) {
             this.onCredentialInvalid?.();

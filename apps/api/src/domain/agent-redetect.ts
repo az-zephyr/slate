@@ -1,7 +1,8 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import {
   type AgentRedetectFailure,
   type AgentRedetectResult,
@@ -12,6 +13,7 @@ import { z } from 'zod';
 import { repositoryRoot } from '../config.js';
 import { HttpError } from '../http/errors.js';
 
+const execFileAsync = promisify(execFile);
 export const REDETECT_REPORT_PREFIX = 'SLATE_REDETECT:';
 const DEFAULT_REDETECT_TIMEOUT_MS = 12_000;
 
@@ -231,72 +233,21 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
       if (!launcher) {
         throw new HttpError(500, 'Local agent launcher not found.');
       }
-      const timeoutMs = Math.min(options.timeoutMs ?? DEFAULT_REDETECT_TIMEOUT_MS, 8_000);
-      const child = spawn(launcher.command, [...launcher.args, '--detect'], {
-        cwd: launcher.cwd,
-        env: process.env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
-      });
-
-      return new Promise<DriverType[]>((resolve, reject) => {
-        let settled = false;
-        let stdoutBuffer = '';
-        let detected: DriverType[] | null = null;
-
-        const finish = (drivers: DriverType[]) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          resolve(drivers);
-        };
-
-        const fail = (err: Error) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (!child.killed) child.kill('SIGTERM');
-          reject(err);
-        };
-
-        const handleLine = (rawLine: string) => {
-          const evt = parseRedetectEventLine(rawLine.replace(/\r$/, ''));
-          if (evt?.event === 'detected') {
-            detected = evt.drivers;
-          }
-        };
-
-        child.stdout.on('data', (chunk: Buffer | string) => {
-          stdoutBuffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-          let newlineIdx = stdoutBuffer.indexOf('\n');
-          while (newlineIdx >= 0) {
-            handleLine(stdoutBuffer.slice(0, newlineIdx));
-            stdoutBuffer = stdoutBuffer.slice(newlineIdx + 1);
-            newlineIdx = stdoutBuffer.indexOf('\n');
-          }
+      try {
+        const { stdout } = await execFileAsync(launcher.command, [...launcher.args, '--detect'], {
+          cwd: launcher.cwd,
+          env: process.env,
+          timeout: Math.min(options.timeoutMs ?? DEFAULT_REDETECT_TIMEOUT_MS, 8_000),
+          windowsHide: true,
         });
-
-        child.once('error', () => fail(new HttpError(500, 'Failed to launch local driver detector')));
-        child.once('close', code => {
-          if (stdoutBuffer) {
-            handleLine(stdoutBuffer);
-            stdoutBuffer = '';
-          }
-          if (detected !== null) {
-            finish(detected);
-            return;
-          }
-          if ((code ?? 1) !== 0) {
-            fail(new HttpError(500, 'Failed to detect installed local CLI drivers'));
-            return;
-          }
-          finish([]);
-        });
-
-        const timer = setTimeout(() => {
-          fail(new HttpError(500, 'Timed out detecting installed local CLI drivers'));
-        }, timeoutMs);
-      });
+        for (const line of stdout.split(/\r?\n/)) {
+          const evt = parseRedetectEventLine(line);
+          if (evt?.event === 'detected') return evt.drivers;
+        }
+        return [];
+      } catch {
+        throw new HttpError(500, 'Failed to detect installed local CLI drivers');
+      }
     },
     async launchCredential(credentialFile: string): Promise<{ started: boolean; message?: string }> {
       const launcher = resolveAgentMultiLauncher();
@@ -306,90 +257,56 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
           message: 'Local agent launcher not found. Run `pnpm start:agents` in your terminal to connect.',
         };
       }
-      const apiBase = options.getApiBase();
-      const timeoutMs = options.timeoutMs ?? DEFAULT_REDETECT_TIMEOUT_MS;
       const child = spawn(
         launcher.command,
-        [...launcher.args, '--api', apiBase, '--credential', credentialFile, '--report'],
-        {
-          cwd: launcher.cwd,
-          env: process.env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          windowsHide: true,
-        },
+        [...launcher.args, '--api', options.getApiBase(), '--credential', credentialFile, '--report'],
+        { cwd: launcher.cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
       );
       children.add(child);
-      child.once('exit', () => {
-        children.delete(child);
-      });
+      child.once('exit', () => children.delete(child));
 
-      return new Promise<{ started: boolean; message?: string }>(resolve => {
+      return new Promise(resolve => {
         let settled = false;
-        let stdoutBuffer = '';
-
-        const detachAndDrain = () => {
-          clearTimeout(timer);
-          child.stdout.off('data', onStdout);
-          child.off('error', onError);
-          child.off('close', onClose);
-          if (stdoutBuffer && !stdoutBuffer.startsWith(REDETECT_REPORT_PREFIX)) {
-            process.stdout.write(stdoutBuffer);
-          }
-          stdoutBuffer = '';
-          child.stdout.pipe(process.stdout);
-        };
-
+        let buf = '';
         const finish = (result: { started: boolean; message?: string }) => {
           if (settled) return;
           settled = true;
-          detachAndDrain();
+          clearTimeout(timer);
+          child.stdout.off('data', onData);
+          child.off('error', onError);
+          child.off('close', onClose);
+          if (buf && !buf.startsWith(REDETECT_REPORT_PREFIX)) process.stdout.write(buf);
+          buf = '';
+          child.stdout.pipe(process.stdout);
           resolve(result);
         };
-
-        const handleLine = (rawLine: string) => {
-          const line = rawLine.replace(/\r$/, '');
-          const evt = parseRedetectEventLine(line);
+        const handleLine = (line: string) => {
+          const evt = parseRedetectEventLine(line.replace(/\r$/, ''));
           if (!evt) {
-            process.stdout.write(`${rawLine}\n`);
+            process.stdout.write(`${line}\n`);
             return;
           }
-          if (evt.event === 'started' || evt.event === 'already_running') {
-            finish({ started: true });
-          } else if (evt.event === 'failed') {
-            finish({ started: false, message: evt.message });
+          if (evt.event === 'started' || evt.event === 'already_running') finish({ started: true });
+          else if (evt.event === 'failed') finish({ started: false, message: evt.message });
+        };
+        const onData = (chunk: Buffer | string) => {
+          buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+          for (let nl = buf.indexOf('\n'); nl >= 0 && !settled; nl = buf.indexOf('\n')) {
+            handleLine(buf.slice(0, nl));
+            buf = buf.slice(nl + 1);
           }
         };
-
-        const onStdout = (chunk: Buffer | string) => {
-          stdoutBuffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-          let newlineIdx = stdoutBuffer.indexOf('\n');
-          while (newlineIdx >= 0 && !settled) {
-            handleLine(stdoutBuffer.slice(0, newlineIdx));
-            stdoutBuffer = stdoutBuffer.slice(newlineIdx + 1);
-            newlineIdx = stdoutBuffer.indexOf('\n');
-          }
-        };
-
-        const onError = () => {
-          finish({ started: false, message: 'Failed to launch local agent connector process' });
-        };
-
+        const onError = () => finish({ started: false, message: 'Failed to launch local agent connector process' });
         const onClose = () => {
-          if (stdoutBuffer) {
-            const trailing = stdoutBuffer;
-            stdoutBuffer = '';
-            handleLine(trailing);
-            if (settled) return;
-          }
+          if (buf) handleLine(buf);
           finish({ started: false, message: 'Agent process exited before connecting' });
         };
-
-        const timer = setTimeout(() => {
-          finish({ started: false, message: 'Agent process is still starting in the background' });
-        }, timeoutMs);
-
+        const timer = setTimeout(
+          () => finish({ started: false, message: 'Agent process is still starting in the background' }),
+          options.timeoutMs ?? DEFAULT_REDETECT_TIMEOUT_MS,
+        );
         child.stderr.pipe(process.stderr);
-        child.stdout.on('data', onStdout);
+        child.stdout.on('data', onData);
         child.once('error', onError);
         child.once('close', onClose);
       });
