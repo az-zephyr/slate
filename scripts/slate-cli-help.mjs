@@ -30,6 +30,8 @@ const COMMAND_HELP = {
     '说明：查看当前项目可用的协作者 Agent 列表（含 id、driver、在线状态与当前执行中的卡片），或拉起新的本机 Agent 实例（只读模式下禁止 spawn）。',
     '选项：',
     '  --online            仅列出当前在线且已启用的 Agent',
+    '  activeCards 为空表示当前没有执行中的卡片。实例可跨卡并发，列表不显示剩余并发量或模型额度。',
+    '  点名续聊沿用原 id。只指定驱动时优先复用合适的已有实例，spawn 始终申请新实例。',
     '  spawn --driver      指定驱动（省略时默认与当前 Agent 相同驱动）',
     '  spawn --name        可选显示名称（省略时自动生成如 "<Driver> #2"）',
     '  spawn --project     可选绑定项目 ID（不传为全局实例）',
