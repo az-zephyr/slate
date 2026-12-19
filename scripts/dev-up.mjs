@@ -4,13 +4,39 @@ import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
 
 const API_PORT = 3100;
 const WEB_PORT = 5173;
-const noAgents = process.argv.includes('--no-agents');
+const rawArgs = process.argv.slice(2);
+const cleanArgs = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
+const { values: cliArgs } = parseArgs({
+  args: cleanArgs,
+  options: {
+    'no-agents': { type: 'boolean', default: false },
+    'max-agents-per-driver': { type: 'string' },
+    'max-agents-total': { type: 'string' },
+  },
+  strict: true,
+});
+
+function applyPositiveIntArg(raw, flagName, envName) {
+  if (raw === undefined) return;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    console.error(`无效参数 ${flagName}：${raw}（必须是大于 0 的整数）`);
+    process.exit(1);
+  }
+  process.env[envName] = String(parsed);
+}
+
+applyPositiveIntArg(cliArgs['max-agents-per-driver'], '--max-agents-per-driver', 'SLATE_MAX_AGENTS_PER_DRIVER');
+applyPositiveIntArg(cliArgs['max-agents-total'], '--max-agents-total', 'SLATE_MAX_AGENTS_TOTAL');
+
+const noAgents = cliArgs['no-agents'];
 const children = [];
 
 function run(command, args, options = {}) {

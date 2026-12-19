@@ -61,6 +61,8 @@ Options:
   --no-open                 启动后不自动打开浏览器
   --drivers <list>          指定要启动的驱动（如 codex,claude-code,antigravity,pi-agent）
   --concurrency <n>         单 Agent 最大跨卡并发数（默认 5）
+  --max-agents-per-driver <n>  单驱动最大 Agent 实例数（默认 5，或 SLATE_MAX_AGENTS_PER_DRIVER）
+  --max-agents-total <n>    全局最大 Agent 实例数（默认 20，或 SLATE_MAX_AGENTS_TOTAL）
   -v, --version             查看版本号
   -h, --help                查看帮助
 `);
@@ -119,9 +121,24 @@ const { values } = parseArgs({
     'no-open': { type: 'boolean', default: false },
     drivers: { type: 'string' },
     concurrency: { type: 'string' },
+    'max-agents-per-driver': { type: 'string' },
+    'max-agents-total': { type: 'string' },
   },
   strict: true,
 });
+
+function parsePositiveIntOption(raw, label) {
+  if (raw === undefined) return undefined;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    console.error(`无效参数 ${label}：${raw}（必须是大于 0 的整数）`);
+    process.exit(1);
+  }
+  return String(parsed);
+}
+
+const maxAgentsPerDriver = parsePositiveIntOption(values['max-agents-per-driver'], '--max-agents-per-driver');
+const maxAgentsTotal = parsePositiveIntOption(values['max-agents-total'], '--max-agents-total');
 
 const port = Number(values.port ?? process.env.API_PORT ?? 3100);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -149,6 +166,8 @@ const sharedEnv = {
   SLATE_HOME: slateHome,
   SLATE_PACKAGE_ROOT: packageRoot,
   SLATE_WEB_DIST: webDistDir,
+  ...(maxAgentsPerDriver ? { SLATE_MAX_AGENTS_PER_DRIVER: maxAgentsPerDriver } : {}),
+  ...(maxAgentsTotal ? { SLATE_MAX_AGENTS_TOTAL: maxAgentsTotal } : {}),
 };
 
 const agentArgs = [agentMultiEntry, '--api', `${baseUrl}/v1`];

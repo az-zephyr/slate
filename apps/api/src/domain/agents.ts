@@ -23,8 +23,8 @@ import { HttpError } from '../http/errors.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
 const ACTIVE_LOGIN_STATUSES = ['pending', 'starting', 'waiting_user'];
-export const DEFAULT_MAX_AGENTS_PER_DRIVER = 4;
-export const DEFAULT_MAX_AGENTS_TOTAL = 12;
+export const DEFAULT_MAX_AGENTS_PER_DRIVER = 5;
+export const DEFAULT_MAX_AGENTS_TOTAL = 20;
 const iso = (value: string) => new Date(value).toISOString();
 
 async function writeAtomicJsonFile(file: string, value: unknown) {

@@ -23,6 +23,8 @@ const app = await createApp({
   sandboxRoot: config.sandboxRoot,
   uploadsRoot: config.uploadsDir,
   webDistDir: config.webDistDir,
+  maxAgentsPerDriver: config.maxAgentsPerDriver,
+  maxAgentsTotal: config.maxAgentsTotal,
   logger: true,
 });
 await app.listen({ host: '127.0.0.1', port: config.port });

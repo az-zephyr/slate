@@ -5,7 +5,8 @@ import { driverTypeSchema } from '@slate/contracts';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { pickNextAgentName } from '../src/domain/agents.js';
+import { parsePositiveIntEnv } from '../src/config.js';
+import { DEFAULT_MAX_AGENTS_PER_DRIVER, DEFAULT_MAX_AGENTS_TOTAL, pickNextAgentName } from '../src/domain/agents.js';
 import { createTestDatabase } from './test-database.js';
 
 describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
@@ -47,11 +48,18 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
     rmSync(uploadsDir, { recursive: true, force: true });
   });
 
-  it('picks sequential default names per driver', () => {
+  it('picks sequential default names per driver and parses instance limit config', () => {
     expect(pickNextAgentName([], 'codex')).toBe('Codex');
     expect(pickNextAgentName(['Codex'], 'codex')).toBe('Codex #2');
     expect(pickNextAgentName(['Codex', 'Codex #2'], 'codex')).toBe('Codex #3');
     expect(pickNextAgentName(['Codex', 'Codex #3'], 'codex')).toBe('Codex #2');
+
+    expect(DEFAULT_MAX_AGENTS_PER_DRIVER).toBe(5);
+    expect(DEFAULT_MAX_AGENTS_TOTAL).toBe(20);
+    expect(parsePositiveIntEnv(undefined, 5, 'TEST')).toBe(5);
+    expect(parsePositiveIntEnv('10', 5, 'TEST')).toBe(10);
+    expect(() => parsePositiveIntEnv('0', 5, 'TEST')).toThrow(/TEST/);
+    expect(() => parsePositiveIntEnv('abc', 5, 'TEST')).toThrow(/TEST/);
   });
 
   it('exposes installed drivers and enforces spawn validation, limits, cursor init, heartbeat name sync and cleanup', async () => {
