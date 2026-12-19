@@ -24,11 +24,11 @@ export function DriverGlyph({ variant, size = 14 }: DriverGlyphProps) {
   if (variant === 'agents') {
     return (
       <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <g transform="translate(2.4 0) skewX(-12)">
-          <rect x="1" y="2.5" width="3.6" height="11" rx="1.2" fill="var(--citrus-cta)" />
-          <rect x="6" y="4.5" width="3.6" height="9" rx="1.2" fill="var(--accent)" />
-          <rect x="11" y="6.5" width="3.2" height="7" rx="1.1" fill="var(--mint)" />
-        </g>
+        <path d="M8 2.2V4.6" stroke="var(--citrus-cta)" strokeWidth="1.6" strokeLinecap="round" />
+        <circle cx="8" cy="2" r="1.2" fill="var(--citrus-cta)" />
+        <rect x="2.2" y="4.8" width="11.6" height="8.6" rx="2.6" fill="var(--ink)" />
+        <circle cx="5.8" cy="9.1" r="1.2" fill="var(--surface)" />
+        <circle cx="10.2" cy="9.1" r="1.2" fill="var(--surface)" />
       </svg>
     );
   }
