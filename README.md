@@ -1,6 +1,8 @@
-<div align="center">
+<h1 align="center">
+  <img src="docs/assets/logo.svg" alt="Slate" width="26" height="28" /> Slate
+</h1>
 
-# ![Slate](docs/assets/logo.svg) Slate
+<div align="center">
 
 **用任务卡片调度你的 Codex、Claude Code、Antigravity 与 Pi Agent**
 

@@ -1,6 +1,8 @@
-<div align="center">
+<h1 align="center">
+  <img src="docs/assets/logo.svg" alt="Slate" width="26" height="28" /> Slate
+</h1>
 
-# ![Slate](docs/assets/logo.svg) Slate
+<div align="center">
 
 **Orchestrate Codex, Claude Code, Antigravity, and Pi Agent on one local Kanban board**
 
