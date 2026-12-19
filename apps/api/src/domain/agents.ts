@@ -1,24 +1,78 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import type {
-  AgentIdentity,
-  AgentInfo,
-  AgentLoginProgress,
-  AgentLoginRequest,
-  AgentPresenceAck,
-  AgentPresenceReport,
-  AgentRegisterInput,
-  AgentUpdateInput,
-  AuthMode,
-  DriverType,
-  LoginState,
+import { mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  type AgentIdentity,
+  type AgentInfo,
+  type AgentLoginProgress,
+  type AgentLoginRequest,
+  type AgentPresenceAck,
+  type AgentPresenceReport,
+  type AgentRegisterInput,
+  type AgentSpawnInput,
+  type AgentSpawnResult,
+  type AgentUpdateInput,
+  type AuthMode,
+  type DriverType,
+  driverLabels,
+  type LoginState,
 } from '@slate/contracts';
-import { sha256 } from '../auth/context.js';
+import { type RequestActor, sha256 } from '../auth/context.js';
 import { type Client, type Pool, transaction } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
 const ACTIVE_LOGIN_STATUSES = ['pending', 'starting', 'waiting_user'];
+export const DEFAULT_MAX_AGENTS_PER_DRIVER = 4;
+export const DEFAULT_MAX_AGENTS_TOTAL = 12;
 const iso = (value: string) => new Date(value).toISOString();
+
+async function writeAtomicJsonFile(file: string, value: unknown) {
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temp = `${file}.${randomUUID()}.tmp`;
+  const handle = await open(temp, 'wx', 0o600);
+  try {
+    try {
+      await handle.writeFile(JSON.stringify(value, null, 2));
+    } finally {
+      await handle.close();
+    }
+    await rename(temp, file);
+  } catch (error) {
+    await unlink(temp).catch(() => {});
+    throw error;
+  }
+}
+
+export function pickNextAgentName(existingNames: Iterable<string>, driver: DriverType): string {
+  const taken = new Set<string>();
+  for (const raw of existingNames) {
+    const trimmed = raw.trim();
+    if (trimmed) taken.add(trimmed);
+  }
+  const base = driverLabels[driver];
+  if (!taken.has(base)) return base;
+  let index = 2;
+  while (taken.has(`${base} #${index}`)) {
+    index += 1;
+  }
+  return `${base} #${index}`;
+}
+
+export async function cleanupAgentLocalFiles(localDir: string, agentId: string): Promise<void> {
+  try {
+    const entries = await readdir(localDir);
+    const targets = entries.filter(
+      name =>
+        (name.startsWith('agent-') && name.endsWith(`-${agentId}.json`)) ||
+        name === `agent-cursor-${agentId}.json` ||
+        name === `agent-sessions-${agentId}.json`,
+    );
+    await Promise.all(targets.map(name => unlink(path.join(localDir, name)).catch(() => {})));
+  } catch {
+    /* ignore missing localDir */
+  }
+}
 
 type LoginRow = {
   id: string;
@@ -304,7 +358,121 @@ export async function updateAgent(
   return agents.find(a => a.id === agentId)!;
 }
 
-export async function deleteAgent(pool: Pool, agentId: string, publish?: PublishNotification) {
+export async function spawnAgent(
+  pool: Pool,
+  actor: RequestActor,
+  input: AgentSpawnInput,
+  options: {
+    apiBase: string;
+    localDir: string;
+    detectDrivers: () => Promise<DriverType[]>;
+    launchCredential: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
+    maxPerDriver?: number;
+    maxTotal?: number;
+  },
+  publish?: PublishNotification,
+): Promise<AgentSpawnResult> {
+  const driver = input.driver ?? (actor.kind === 'agent' ? actor.driver : undefined);
+  if (!driver) {
+    throw new HttpError(400, 'Driver is required when spawning an agent');
+  }
+
+  let effectiveProjectId: string | null = input.projectId ?? null;
+  if (actor.kind === 'agent' && actor.projectId) {
+    if (input.projectId !== undefined && input.projectId !== actor.projectId) {
+      throw new HttpError(403, 'This agent cannot spawn instances for another project');
+    }
+    effectiveProjectId = actor.projectId;
+  }
+
+  const installedDrivers = await options.detectDrivers();
+  if (!installedDrivers.includes(driver)) {
+    throw new HttpError(400, `Driver "${driverLabels[driver]}" (${driver}) is not installed on this machine`);
+  }
+
+  const maxPerDriver = options.maxPerDriver ?? DEFAULT_MAX_AGENTS_PER_DRIVER;
+  const maxTotal = options.maxTotal ?? DEFAULT_MAX_AGENTS_TOTAL;
+  const id = randomUUID();
+  const token = randomBytes(32).toString('base64url');
+  const authMode = defaultAuthModeForDriver(driver);
+
+  let createdName = '';
+  let latestSeq = '0';
+
+  await transaction(pool, async client => {
+    if (effectiveProjectId) {
+      const exists = await client.query('SELECT 1 FROM projects WHERE id = $1', [effectiveProjectId]);
+      if (!exists.rowCount) throw new HttpError(404, 'Project not found');
+    }
+
+    const existingRows = (await client.query<{ name: string; driver: DriverType }>('SELECT name, driver FROM agents'))
+      .rows;
+    if (existingRows.length >= maxTotal) {
+      throw new HttpError(422, `Agent instance limit reached (maximum ${maxTotal} instances total)`);
+    }
+    const sameDriverCount = existingRows.filter(r => r.driver === driver).length;
+    if (sameDriverCount >= maxPerDriver) {
+      throw new HttpError(
+        422,
+        `Instance limit reached for ${driverLabels[driver]} (maximum ${maxPerDriver} instances per driver)`,
+      );
+    }
+
+    createdName =
+      input.name?.trim() ||
+      pickNextAgentName(
+        existingRows.map(r => r.name),
+        driver,
+      );
+    await client.query(
+      `INSERT INTO agents(id, project_id, name, driver, auth_mode, token_hash)
+       VALUES($1, $2, $3, $4, $5, $6)`,
+      [id, effectiveProjectId, createdName, driver, authMode, sha256(token)],
+    );
+    await fillMissingProjectDefaultAgents(client, effectiveProjectId ? [effectiveProjectId] : undefined);
+
+    const seqRow = (
+      await client.query<{ max_seq: string }>(
+        'SELECT CAST(COALESCE(MAX(server_seq), 0) AS TEXT) AS max_seq FROM card_events',
+      )
+    ).rows[0];
+    latestSeq = seqRow?.max_seq ?? '0';
+
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: effectiveProjectId ?? undefined,
+      reason: 'agent_registered',
+    });
+  });
+
+  const credentialFile = path.join(options.localDir, `agent-${driver}-${id}.json`);
+  const cursorFile = path.join(options.localDir, `agent-cursor-${id}.json`);
+  await writeAtomicJsonFile(credentialFile, {
+    apiBase: options.apiBase,
+    token,
+    agentId: id,
+    name: createdName,
+    driver,
+    projectId: effectiveProjectId,
+  });
+  await writeAtomicJsonFile(cursorFile, {
+    version: 2,
+    agentId: id,
+    cursor: latestSeq,
+    jobs: [],
+  });
+
+  const launch = await options.launchCredential(credentialFile);
+  const agents = await listAgents(pool);
+  const agent = agents.find(a => a.id === id)!;
+  return {
+    agent,
+    started: launch.started,
+    ...(launch.message ? { message: launch.message } : {}),
+  };
+}
+
+export async function deleteAgent(pool: Pool, agentId: string, publish?: PublishNotification, localDir?: string) {
   await transaction(pool, async client => {
     const existing = await client.query('SELECT 1 FROM agents WHERE id = $1', [agentId]);
     if (!existing.rowCount) throw new HttpError(404, 'Agent not found');
@@ -361,6 +529,9 @@ export async function deleteAgent(pool: Pool, agentId: string, publish?: Publish
     });
     notifyAfterCommit(client, publish, { type: 'board_updated', reason: 'agent_deleted' });
   });
+  if (localDir) {
+    await cleanupAgentLocalFiles(localDir, agentId);
+  }
   return { ok: true as const };
 }
 
@@ -447,6 +618,7 @@ export async function reportPresence(
 
   return {
     ok: true,
+    name: agent.name,
     pendingLoginRequest: row
       ? {
           id: row.id,

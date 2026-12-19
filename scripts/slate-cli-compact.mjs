@@ -147,6 +147,7 @@ export function compactReadCard(card, { withRevisions = false } = {}) {
 
   if (Array.isArray(card.participants) && card.participants.length > 0) {
     out.participants = card.participants.map(p => ({
+      agentId: p.agentId,
       agentName: p.agentName,
       driver: p.driver,
       processing: Boolean(p.processing),

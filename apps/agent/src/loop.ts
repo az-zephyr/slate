@@ -37,7 +37,7 @@ export interface LoopState {
 }
 
 export function isTargetedToAgent(event: CardEvent, agentId: string): boolean {
-  if (event.actorKind !== 'human') return false;
+  if (event.actorKind === 'agent' && event.actorId === agentId) return false;
   const targets = Array.isArray(event.data.targetActorIds) ? (event.data.targetActorIds as string[]) : [];
   return targets.includes(agentId);
 }
@@ -96,6 +96,13 @@ export class AgentLoop {
   ) {
     this.maxConcurrency = parseMaxConcurrency(options.maxConcurrency);
     this.sessions = new CardSessions(options.sessionsFile, msg => this.log(msg));
+  }
+
+  setAgentName(name: string) {
+    const trimmed = name.trim();
+    if (trimmed && trimmed !== this.options.agentName) {
+      this.options.agentName = trimmed;
+    }
   }
 
   private log(msg: string) {

@@ -6,6 +6,7 @@ import {
   agentLoginProgressSchema,
   agentPresenceReportSchema,
   agentRegisterSchema,
+  agentSpawnSchema,
   agentUpdateSchema,
   assistantProposalApplySchema,
   assistantRunCreateSchema,
@@ -23,6 +24,8 @@ import {
   cardStatusSchema,
   cardUpdateSchema,
   commentCreateSchema,
+  type DriverType,
+  driverTypeSchema,
   type LocalDirectoryPickResult,
   localDirectoryPickSchema,
   type Project,
@@ -43,6 +46,7 @@ import {
   reportLoginProgress,
   reportPresence,
   requestAgentLogin,
+  spawnAgent,
   updateAgent,
 } from '../domain/agents.js';
 import {
@@ -193,9 +197,14 @@ export function registerRoutes(
     sandboxRoot: string;
     localDir: string;
     uploadsRoot: string;
+    getApiBase?: () => string;
     revealFile?: (filePath: string) => Promise<void>;
     pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
     redetectAgents?: () => Promise<AgentRedetectResult>;
+    detectDrivers?: () => Promise<DriverType[]>;
+    launchAgentCredential?: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
+    maxAgentsPerDriver?: number;
+    maxAgentsTotal?: number;
   },
 ) {
   const revealFile = options.revealFile ?? revealLocalFile;
@@ -641,6 +650,36 @@ export function registerRoutes(
     return reply.code(201).send(await registerAgent(pool, data, streams.publish));
   });
 
+  app.get('/v1/agents/drivers', async () => {
+    const installed = options.detectDrivers ? await options.detectDrivers() : [];
+    return {
+      drivers: [...driverTypeSchema.options],
+      installed,
+    };
+  });
+
+  app.post('/v1/agents/spawn', async (request, reply) => {
+    const data = agentSpawnSchema.parse(request.body ?? {});
+    if (!options.detectDrivers || !options.launchAgentCredential) {
+      throw new HttpError(500, 'Local agent spawning is not supported in this environment');
+    }
+    const result = await spawnAgent(
+      pool,
+      request.actor,
+      data,
+      {
+        apiBase: options.getApiBase?.() ?? 'http://127.0.0.1:3100/v1',
+        localDir: options.localDir,
+        detectDrivers: options.detectDrivers,
+        launchCredential: options.launchAgentCredential,
+        maxPerDriver: options.maxAgentsPerDriver,
+        maxTotal: options.maxAgentsTotal,
+      },
+      streams.publish,
+    );
+    return reply.code(201).send(result);
+  });
+
   app.post('/v1/agents/redetect', async request => {
     requireHuman(request, 'redetect local agents');
     if (!options.redetectAgents) {
@@ -657,7 +696,7 @@ export function registerRoutes(
 
   app.delete('/v1/agents/:id', async request => {
     requireHuman(request, 'delete agents');
-    return deleteAgent(pool, idParam(request), streams.publish);
+    return deleteAgent(pool, idParam(request), streams.publish, options.localDir);
   });
 
   app.post('/v1/agents/presence', async request => {

@@ -121,6 +121,12 @@ export async function addComment(
         }
       }
     } else {
+      const resolvedMentions = await resolveMentionAgents(client, current.project_id, input.mentions);
+      mentionAgents = resolvedMentions.filter(a => a.id !== actor.id);
+      if (mentionAgents.length > 0) {
+        targetActorIds = mentionAgents.map(a => a.id);
+        routingReason = 'mention';
+      }
       await touchParticipant(client, cardId, actor.id, bodyPreview(input.text || '添加了附件评论'));
     }
 

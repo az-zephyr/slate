@@ -170,10 +170,9 @@ export async function getCardDetail(
           if (prev === undefined || evSeq > prev) {
             lastAgentEventSeq.set(ev.actorId, evSeq);
           }
-          continue;
         }
         const targets = Array.isArray(ev.data.targetActorIds) ? (ev.data.targetActorIds as string[]) : [];
-        if (ev.actorKind === 'human' && targets.length > 0 && ev.type !== 'agent_stop_requested') {
+        if (targets.length > 0 && ev.type !== 'agent_stop_requested') {
           targetedEvents.push({ ev, seq: evSeq, targets });
           for (const id of targets) targetIds.add(id);
         }

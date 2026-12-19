@@ -322,6 +322,51 @@ export function createSlateCommand(request, defaults) {
     }
 
     if (command === 'agents') {
+      if (argv[0] === 'spawn') {
+        if (defaults.readOnly) {
+          throw new Error(
+            '只读模式下禁止执行 `slate agents spawn`；当前仅允许只读查询命令：list, read, events, agents。',
+          );
+        }
+        const body = inputObj && typeof inputObj === 'object' && !Array.isArray(inputObj) ? { ...inputObj } : {};
+        for (let i = 1; i < argv.length; i += 1) {
+          const token = argv[i];
+          if (token === '--driver') {
+            const val = argv[i + 1];
+            if (!val || val.startsWith('--')) throw new Error('agents spawn --driver 缺少值');
+            body.driver = val;
+            i += 1;
+          } else if (token === '--name') {
+            const val = argv[i + 1];
+            if (!val || val.startsWith('--')) throw new Error('agents spawn --name 缺少值');
+            body.name = val;
+            i += 1;
+          } else if (token === '--project') {
+            const val = argv[i + 1];
+            if (!val || val.startsWith('--')) throw new Error('agents spawn --project 缺少值');
+            body.projectId = val;
+            i += 1;
+          } else {
+            throw new Error(`不支持的 agents spawn 参数：${token}（运行 slate agents --help 查看用法）`);
+          }
+        }
+        const res = await request('/agents/spawn', { method: 'POST', body });
+        if (!res?.agent) return res;
+        return {
+          agent: {
+            id: res.agent.id,
+            name: res.agent.name,
+            driver: res.agent.driver,
+            projectId: res.agent.projectId ?? null,
+            enabled: res.agent.enabled,
+            online: res.agent.online,
+            loginState: res.agent.loginState,
+          },
+          started: Boolean(res.started),
+          ...(res.message ? { message: res.message } : {}),
+        };
+      }
+
       let onlineOnly = false;
       for (const flag of argv) {
         if (flag === '--online') onlineOnly = true;

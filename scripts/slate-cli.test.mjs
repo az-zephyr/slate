@@ -555,3 +555,54 @@ test('readOnly mode permits list/read/events/agents and hard-blocks write comman
   assert.equal(parsedAgents.agents[0].id, 'a1');
   assert.equal(parsedAgents.agents[0].hostLabel, undefined);
 });
+
+test('slate agents spawn creates new instance, blocks readOnly mode, and slate read includes participant agentId', async () => {
+  const calls = [];
+  const cmd = createSlateCommand(
+    async (suffix, opts) => {
+      calls.push({ suffix, opts });
+      if (suffix === '/agents/spawn') {
+        return {
+          agent: {
+            id: 'ag-2',
+            name: 'Codex #2',
+            driver: 'codex',
+            projectId: null,
+            enabled: true,
+            online: true,
+            loginState: 'logged_in',
+          },
+          started: true,
+        };
+      }
+      return {
+        id: 'card-1',
+        title: 'Test',
+        status: 'doing',
+        priority: 'medium',
+        tags: [],
+        body: '',
+        checklist: [],
+        version: 1,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        participants: [{ agentId: 'ag-2', agentName: 'Codex #2', driver: 'codex', processing: false }],
+        events: [],
+      };
+    },
+    { cardId: 'card-1', projectId: 'proj-1' },
+  );
+
+  const spawned = await cmd('agents', ['spawn', '--driver', 'codex', '--name', 'Codex #2']);
+  assert.equal(spawned.started, true);
+  assert.equal(spawned.agent.id, 'ag-2');
+  assert.deepEqual(calls[0], {
+    suffix: '/agents/spawn',
+    opts: { method: 'POST', body: { driver: 'codex', name: 'Codex #2' } },
+  });
+
+  const readRes = await cmd('read', ['--events', '0']);
+  assert.equal(readRes.participants[0].agentId, 'ag-2');
+
+  const roCmd = createSlateCommand(async () => ({}), { cardId: 'card-1', projectId: 'proj-1', readOnly: true });
+  await assert.rejects(() => roCmd('agents', ['spawn']), /只读模式下禁止执行 `slate agents spawn`/);
+});

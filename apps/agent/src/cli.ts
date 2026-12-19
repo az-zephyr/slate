@@ -6,7 +6,7 @@ import { type DriverType, driverTypeSchema } from '@slate/contracts';
 import { BoardApi } from './api.js';
 import { AssistantRunner } from './assistant.js';
 import { createDriver } from './drivers/index.js';
-import { ensureCredential, local, processLock } from './local.js';
+import { atomicJson, cleanupStaleAgentFiles, ensureCredential, local, processLock } from './local.js';
 import { AgentLoop, parseMaxConcurrency } from './loop.js';
 import { AgentPresenceReporter } from './presence.js';
 import { watchEvents } from './watch.js';
@@ -54,22 +54,32 @@ export async function runAgentProcess(options: {
     log: console.log,
   });
 
+  let currentName = credential.name;
   const internalStop = new AbortController();
   const stopSignal = options.signal ? AbortSignal.any([options.signal, internalStop.signal]) : internalStop.signal;
   let credentialInvalidated = false;
   const handleCredentialInvalid = () => {
     if (credentialInvalidated || stopSignal.aborted) return;
     credentialInvalidated = true;
-    console.log(`[${credential.name}] 凭据已失效或 Agent 已被移除，停止接入进程`);
+    console.log(`[${currentName}] 凭据已失效或 Agent 已被移除，停止接入进程`);
     internalStop.abort();
+  };
+  const handleNameChanged = (nextName: string) => {
+    const trimmed = nextName.trim();
+    if (!trimmed || trimmed === currentName) return;
+    currentName = trimmed;
+    loop.setAgentName(trimmed);
+    assistant.setAgentName(trimmed);
+    void atomicJson(file, { ...credential, name: trimmed }).catch(() => {});
   };
 
   presence = new AgentPresenceReporter(
     api,
     driver,
     loop,
-    msg => console.log(`[${credential.name}] ${msg}`),
+    msg => console.log(`[${currentName}] ${msg}`),
     handleCredentialInvalid,
+    handleNameChanged,
   );
   const assistant = new AssistantRunner(api, driver, {
     agentId: credential.agentId,
@@ -93,17 +103,17 @@ export async function runAgentProcess(options: {
     await loop.init();
     await presence.start();
     if (stopSignal.aborted) return;
-    options.onReady?.({ agentId: credential.agentId, name: credential.name, driver: credential.driver });
+    options.onReady?.({ agentId: credential.agentId, name: currentName, driver: credential.driver });
     const bin = driver.binaryPath() ?? '未找到可执行文件';
     const scopeSuffix = credential.projectId ? ` · 项目=${credential.projectId}` : '';
     console.log(
-      `[${credential.name}] 已接入看板 (${credential.driver})${scopeSuffix} · 并发=${maxConcurrency} · CLI=${bin} · 凭据=${path.basename(file)}`,
+      `[${currentName}] 已接入看板 (${credential.driver})${scopeSuffix} · 并发=${maxConcurrency} · CLI=${bin} · 凭据=${path.basename(file)}`,
     );
     await watchEvents(
       loop,
       api.eventStream.bind(api),
       stopSignal,
-      msg => console.log(`[${credential.name}] ${msg}`),
+      msg => console.log(`[${currentName}] ${msg}`),
       presence,
       assistant,
       handleCredentialInvalid,
@@ -116,6 +126,9 @@ export async function runAgentProcess(options: {
     await assistant.stop().catch(() => {});
     await presence.stop().catch(() => {});
     await loop.stop().catch(() => {});
+    if (credentialInvalidated) {
+      await cleanupStaleAgentFiles(credential.agentId, local).catch(() => {});
+    }
     await release();
   }
 }

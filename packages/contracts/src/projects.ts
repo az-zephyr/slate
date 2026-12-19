@@ -72,6 +72,26 @@ export const agentUpdateSchema = z
   .strict();
 export type AgentUpdateInput = z.infer<typeof agentUpdateSchema>;
 
+export const agentSpawnSchema = z
+  .object({
+    driver: driverTypeSchema.optional(),
+    name: shortText.optional(),
+    projectId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
+export type AgentSpawnInput = z.infer<typeof agentSpawnSchema>;
+
+export interface AgentSpawnResult {
+  agent: AgentInfo;
+  started: boolean;
+  message?: string;
+}
+
+export interface AgentDriversResult {
+  drivers: DriverType[];
+  installed: DriverType[];
+}
+
 export const agentPresenceReportSchema = z
   .object({
     adapterInstanceId: z.string().trim().min(1).max(80),
@@ -140,6 +160,7 @@ export interface AgentInfo {
 
 export interface AgentPresenceAck {
   ok: true;
+  name?: string;
   pendingLoginRequest: Pick<
     AgentLoginRequest,
     'id' | 'status' | 'expiresAt' | 'message' | 'createdAt' | 'updatedAt'

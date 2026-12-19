@@ -1,4 +1,4 @@
-import type { AgentRedetectResult, LocalDirectoryPickResult } from '@slate/contracts';
+import type { AgentRedetectResult, DriverType, LocalDirectoryPickResult } from '@slate/contracts';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import { registerAuthContext } from './auth/context.js';
@@ -20,6 +20,10 @@ export async function createApp(options: {
   revealFile?: (filePath: string) => Promise<void>;
   pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
   redetectAgents?: () => Promise<AgentRedetectResult>;
+  detectDrivers?: () => Promise<DriverType[]>;
+  launchAgentCredential?: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
+  maxAgentsPerDriver?: number;
+  maxAgentsTotal?: number;
   streams?: BoardEventStreams;
   logger?: boolean;
 }) {
@@ -51,15 +55,13 @@ export async function createApp(options: {
 
   await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin);
   const streams = options.streams ?? new BoardEventStreams();
-  const redetector = options.redetectAgents
-    ? null
-    : createAgentRedetector({
-        getApiBase: () => {
-          const addr = app.server.address();
-          const port = addr && typeof addr === 'object' ? addr.port : config.port;
-          return `http://127.0.0.1:${port}/v1`;
-        },
-      });
+  const getApiBase = () => {
+    const addr = app.server.address();
+    const port = addr && typeof addr === 'object' ? addr.port : config.port;
+    return `http://127.0.0.1:${port}/v1`;
+  };
+  const needsLauncher = !options.redetectAgents || !options.detectDrivers || !options.launchAgentCredential;
+  const redetector = needsLauncher ? createAgentRedetector({ getApiBase }) : null;
   app.addHook('preClose', async () => {
     streams.close();
     redetector?.close();
@@ -68,9 +70,14 @@ export async function createApp(options: {
     sandboxRoot: options.sandboxRoot ?? config.sandboxRoot,
     localDir: options.localDir ?? config.localDir,
     uploadsRoot: options.uploadsRoot ?? config.uploadsDir,
+    getApiBase,
     ...(options.revealFile ? { revealFile: options.revealFile } : {}),
     ...(options.pickDirectory ? { pickDirectory: options.pickDirectory } : {}),
     redetectAgents: options.redetectAgents ?? (() => redetector!.redetect()),
+    detectDrivers: options.detectDrivers ?? (() => redetector!.detectDrivers()),
+    launchAgentCredential: options.launchAgentCredential ?? (file => redetector!.launchCredential(file)),
+    ...(options.maxAgentsPerDriver !== undefined ? { maxAgentsPerDriver: options.maxAgentsPerDriver } : {}),
+    ...(options.maxAgentsTotal !== undefined ? { maxAgentsTotal: options.maxAgentsTotal } : {}),
   });
   app.get('/health', async () => {
     await options.pool.query('SELECT 1');

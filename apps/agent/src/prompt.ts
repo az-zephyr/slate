@@ -172,7 +172,9 @@ function formatTriggerEventText(
 
   if (ev.type === 'comment') {
     const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : '';
-    const head = text || (attLines.length > 0 ? '发送了以下附件：' : '发表了评论');
+    const baseHead = text || (attLines.length > 0 ? '发送了以下附件：' : '发表了评论');
+    const head =
+      ev.actorKind === 'agent' ? `协作者 ${ev.actorName}（agentId=${ev.actorId}）提及了你：\n${baseHead}` : baseHead;
     const quoteLines = formatReplyQuoteLines(ev, eventsById, indent);
     return [head, ...quoteLines, ...attLines].join('\n');
   }
@@ -226,6 +228,9 @@ function formatTriggerEventText(
   }
 
   if (ev.type === 'card_created') {
+    if (ev.actorKind === 'agent') {
+      return `协作者 ${ev.actorName}（agentId=${ev.actorId}）新建了卡片（当前状态：${card.status}）并提及了你。`;
+    }
     const routing = ev.data.routingReason === 'mention' ? '并提及了你' : '并触发了默认负责 Agent';
     return `用户新建了卡片（当前状态：${card.status}）${routing}。`;
   }
@@ -374,7 +379,7 @@ function formatChildBullet(c: CardSummary): string {
 }
 
 function formatSiblingBullet(p: CardParticipant): string {
-  const details: string[] = [p.driver, p.processing ? '执行中' : '空闲'];
+  const details: string[] = [`agentId=${p.agentId}`, p.driver, p.processing ? '执行中' : '空闲'];
   if (!p.processing && p.lastOutcome && p.lastOutcome !== 'completed') {
     details.push(`上轮：${p.lastOutcome}`);
   }
@@ -518,7 +523,7 @@ export function buildPrompt(options: {
   }
 
   const envLines = [
-    `- 协作者：${agentName}（${driver}）`,
+    `- 协作者：${agentName}（${driver}${agentId ? `，agentId=${agentId}` : ''}）`,
     `- 协作规范：${workspace.skillPath}（审计历史 revisions 默认省略）`,
   ];
   if (project) {

@@ -134,6 +134,12 @@ export async function createCard(
         }
       }
     } else {
+      const resolvedMentions = await resolveMentionAgents(client, input.projectId, input.mentions);
+      mentionAgents = resolvedMentions.filter(a => a.id !== actor.id);
+      if (mentionAgents.length > 0) {
+        targetActorIds = mentionAgents.map(a => a.id);
+        routingReason = 'mention';
+      }
       await touchParticipant(client, cardId, actor.id, `创建了任务卡片「${input.title}」`);
     }
 

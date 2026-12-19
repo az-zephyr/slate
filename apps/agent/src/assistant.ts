@@ -34,6 +34,13 @@ export class AssistantRunner {
     },
   ) {}
 
+  setAgentName(name: string) {
+    const trimmed = name.trim();
+    if (trimmed && trimmed !== this.options.agentName) {
+      this.options.agentName = trimmed;
+    }
+  }
+
   private log(msg: string) {
     this.options.log?.(`[${this.options.agentName}] ${msg}`);
   }

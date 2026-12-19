@@ -197,6 +197,98 @@ export async function ensureCredential(options: {
   return { file, credential };
 }
 
+export async function cleanupStaleAgentFiles(agentId: string, localDir = local): Promise<void> {
+  try {
+    const entries = await readdir(localDir);
+    const targets = entries.filter(
+      name =>
+        (name.startsWith('agent-') && name.endsWith(`-${agentId}.json`)) ||
+        name === `agent-cursor-${agentId}.json` ||
+        name === `agent-sessions-${agentId}.json`,
+    );
+    await Promise.all(targets.map(name => unlink(path.join(localDir, name)).catch(() => {})));
+  } catch {
+    /* ignore missing directory */
+  }
+}
+
+export async function discoverValidCredentials(options?: {
+  apiBase?: string;
+  localDir?: string;
+  drivers?: DriverType[];
+  fetcher?: typeof fetch;
+}): Promise<{
+  valid: Array<{ file: string; credential: Credential }>;
+  removed: string[];
+}> {
+  const baseDir = options?.localDir ?? local;
+  const apiBase = assertLocalApi(options?.apiBase ?? 'http://127.0.0.1:3100/v1');
+  const fetcher = options?.fetcher ?? fetch;
+  const driverSet = options?.drivers ? new Set(options.drivers) : null;
+
+  await mkdir(baseDir, { recursive: true, mode: 0o700 });
+  const files = (await readdir(baseDir))
+    .filter(
+      name =>
+        name.startsWith('agent-') &&
+        name.endsWith('.json') &&
+        !name.startsWith('agent-cursor-') &&
+        !name.startsWith('agent-sessions-'),
+    )
+    .sort();
+
+  const valid: Array<{ file: string; credential: Credential }> = [];
+  const removed: string[] = [];
+  const seenAgentIds = new Set<string>();
+
+  for (const name of files) {
+    const file = path.join(baseDir, name);
+    let cred: Credential;
+    try {
+      cred = await loadCredential(file);
+    } catch {
+      continue;
+    }
+    if (cred.apiBase !== apiBase) continue;
+    if (driverSet && !driverSet.has(cred.driver)) continue;
+    if (seenAgentIds.has(cred.agentId)) continue;
+
+    try {
+      const res = await fetcher(`${apiBase}/agents/me`, {
+        headers: { authorization: `Bearer ${cred.token}` },
+        signal: AbortSignal.timeout(5000),
+        redirect: 'error',
+      });
+      if (res.status === 401 || res.status === 403) {
+        await cleanupStaleAgentFiles(cred.agentId, baseDir);
+        removed.push(file);
+        continue;
+      }
+      if (!res.ok) continue;
+      const parsedMe = agentMeSchema.safeParse(await res.json().catch(() => null));
+      if (!parsedMe.success) continue;
+      const me = parsedMe.data;
+      if (me.id !== cred.agentId || me.driver !== cred.driver) continue;
+
+      const serverProjectId = me.projectId ?? null;
+      const synced: Credential = {
+        ...cred,
+        name: me.name,
+        projectId: serverProjectId,
+      };
+      if (me.name !== cred.name || serverProjectId !== (cred.projectId ?? null)) {
+        await atomicJson(file, synced).catch(() => {});
+      }
+      seenAgentIds.add(synced.agentId);
+      valid.push({ file, credential: synced });
+    } catch {
+      /* transient error: keep file untouched */
+    }
+  }
+
+  return { valid, removed };
+}
+
 export async function processLock(agentId: string) {
   await mkdir(local, { recursive: true, mode: 0o700 });
   const file = path.join(local, `agent-loop-${agentId}.lock`);
