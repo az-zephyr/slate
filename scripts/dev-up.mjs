@@ -17,7 +17,6 @@ const { values: cliArgs } = parseArgs({
   args: cleanArgs,
   options: {
     'no-agents': { type: 'boolean', default: false },
-    'max-agents-per-driver': { type: 'string' },
     'max-agents-total': { type: 'string' },
   },
   strict: true,
@@ -33,7 +32,6 @@ function applyPositiveIntArg(raw, flagName, envName) {
   process.env[envName] = String(parsed);
 }
 
-applyPositiveIntArg(cliArgs['max-agents-per-driver'], '--max-agents-per-driver', 'SLATE_MAX_AGENTS_PER_DRIVER');
 applyPositiveIntArg(cliArgs['max-agents-total'], '--max-agents-total', 'SLATE_MAX_AGENTS_TOTAL');
 
 const noAgents = cliArgs['no-agents'];

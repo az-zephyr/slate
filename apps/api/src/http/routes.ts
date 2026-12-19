@@ -202,7 +202,6 @@ export function registerRoutes(
     redetectAgents?: () => Promise<AgentRedetectResult>;
     detectDrivers?: () => Promise<DriverType[]>;
     launchAgentCredential?: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
-    maxAgentsPerDriver?: number;
     maxAgentsTotal?: number;
   },
 ) {
@@ -663,7 +662,6 @@ export function registerRoutes(
         localDir: options.localDir,
         detectDrivers: options.detectDrivers,
         launchCredential: options.launchAgentCredential,
-        maxPerDriver: options.maxAgentsPerDriver,
         maxTotal: options.maxAgentsTotal,
       },
       streams.publish,

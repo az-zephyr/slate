@@ -22,7 +22,6 @@ export async function createApp(options: {
   redetectAgents?: () => Promise<AgentRedetectResult>;
   detectDrivers?: () => Promise<DriverType[]>;
   launchAgentCredential?: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
-  maxAgentsPerDriver?: number;
   maxAgentsTotal?: number;
   streams?: BoardEventStreams;
   logger?: boolean;
@@ -76,7 +75,6 @@ export async function createApp(options: {
     redetectAgents: options.redetectAgents ?? (() => redetector!.redetect()),
     detectDrivers: options.detectDrivers ?? (() => redetector!.detectDrivers()),
     launchAgentCredential: options.launchAgentCredential ?? (file => redetector!.launchCredential(file)),
-    ...(options.maxAgentsPerDriver !== undefined ? { maxAgentsPerDriver: options.maxAgentsPerDriver } : {}),
     ...(options.maxAgentsTotal !== undefined ? { maxAgentsTotal: options.maxAgentsTotal } : {}),
   });
   app.get('/health', async () => {

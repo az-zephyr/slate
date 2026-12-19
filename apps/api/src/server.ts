@@ -23,7 +23,6 @@ const app = await createApp({
   sandboxRoot: config.sandboxRoot,
   uploadsRoot: config.uploadsDir,
   webDistDir: config.webDistDir,
-  maxAgentsPerDriver: config.maxAgentsPerDriver,
   maxAgentsTotal: config.maxAgentsTotal,
   logger: true,
 });

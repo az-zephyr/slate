@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { parsePositiveIntEnv } from '../src/config.js';
-import { DEFAULT_MAX_AGENTS_PER_DRIVER, DEFAULT_MAX_AGENTS_TOTAL, pickNextAgentName } from '../src/domain/agents.js';
+import { DEFAULT_MAX_AGENTS_TOTAL, pickNextAgentName } from '../src/domain/agents.js';
 import { createTestDatabase } from './test-database.js';
 
 describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
@@ -34,7 +34,6 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
         launchedFiles.push(file);
         return { started: true };
       },
-      maxAgentsPerDriver: 2,
       maxAgentsTotal: 3,
     });
   });
@@ -53,9 +52,8 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
     expect(pickNextAgentName(['Codex', 'Codex #2'], 'codex')).toBe('Codex #3');
     expect(pickNextAgentName(['Codex', 'Codex #3'], 'codex')).toBe('Codex #2');
 
-    expect(DEFAULT_MAX_AGENTS_PER_DRIVER).toBe(5);
     expect(DEFAULT_MAX_AGENTS_TOTAL).toBe(20);
-    expect(parsePositiveIntEnv(undefined, 5, 'TEST')).toBe(5);
+    expect(parsePositiveIntEnv(undefined, 20, 'TEST')).toBe(20);
     expect(parsePositiveIntEnv('10', 5, 'TEST')).toBe(10);
     expect(() => parsePositiveIntEnv('0', 5, 'TEST')).toThrow(/TEST/);
     expect(() => parsePositiveIntEnv('abc', 5, 'TEST')).toThrow(/TEST/);
@@ -112,13 +110,10 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
     expect(spawn2.json().agent.name).toBe('Codex #2');
     expect(spawn2.json().agent.driver).toBe('codex');
 
-    // Per-driver limit (maxAgentsPerDriver = 2) blocks 3rd codex
+    // 3rd same-driver instance succeeds (no per-driver limit); 4th blocked by maxAgentsTotal = 3
     const spawn3 = await app.inject({ method: 'POST', url: '/v1/agents/spawn', payload: { driver: 'codex' } });
-    expect(spawn3.statusCode).toBe(422);
-
-    // 3rd total agent of another installed driver succeeds, 4th blocked by maxAgentsTotal = 3
-    const spawnAg = await app.inject({ method: 'POST', url: '/v1/agents/spawn', payload: { driver: 'antigravity' } });
-    expect(spawnAg.statusCode).toBe(201);
+    expect(spawn3.statusCode).toBe(201);
+    expect(spawn3.json().agent.name).toBe('Codex #3');
     const spawnOverTotal = await app.inject({
       method: 'POST',
       url: '/v1/agents/spawn',

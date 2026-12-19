@@ -23,7 +23,6 @@ import { HttpError } from '../http/errors.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
 const ACTIVE_LOGIN_STATUSES = ['pending', 'starting', 'waiting_user'];
-export const DEFAULT_MAX_AGENTS_PER_DRIVER = 5;
 export const DEFAULT_MAX_AGENTS_TOTAL = 20;
 const iso = (value: string) => new Date(value).toISOString();
 
@@ -367,7 +366,6 @@ export async function spawnAgent(
     localDir: string;
     detectDrivers: () => Promise<DriverType[]>;
     launchCredential: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
-    maxPerDriver?: number;
     maxTotal?: number;
   },
   publish?: PublishNotification,
@@ -390,7 +388,6 @@ export async function spawnAgent(
     throw new HttpError(400, `Driver "${driverLabels[driver]}" (${driver}) is not installed on this machine`);
   }
 
-  const maxPerDriver = options.maxPerDriver ?? DEFAULT_MAX_AGENTS_PER_DRIVER;
   const maxTotal = options.maxTotal ?? DEFAULT_MAX_AGENTS_TOTAL;
   const id = randomUUID();
   const token = randomBytes(32).toString('base64url');
@@ -405,17 +402,9 @@ export async function spawnAgent(
       if (!exists.rowCount) throw new HttpError(404, 'Project not found');
     }
 
-    const existingRows = (await client.query<{ name: string; driver: DriverType }>('SELECT name, driver FROM agents'))
-      .rows;
+    const existingRows = (await client.query<{ name: string }>('SELECT name FROM agents')).rows;
     if (existingRows.length >= maxTotal) {
       throw new HttpError(422, `Agent instance limit reached (maximum ${maxTotal} instances total)`);
-    }
-    const sameDriverCount = existingRows.filter(r => r.driver === driver).length;
-    if (sameDriverCount >= maxPerDriver) {
-      throw new HttpError(
-        422,
-        `Instance limit reached for ${driverLabels[driver]} (maximum ${maxPerDriver} instances per driver)`,
-      );
     }
 
     createdName =

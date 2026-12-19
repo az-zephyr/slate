@@ -60,7 +60,6 @@ Options:
   --no-agents               仅启动看板服务，不自动探测拉起本地 CLI Agent
   --no-open                 启动后不自动打开浏览器
   --drivers <list>          指定要启动的驱动（如 codex,claude-code,antigravity,pi-agent）
-  --max-agents-per-driver <n>  单驱动最大 Agent 实例数（默认 5，或 SLATE_MAX_AGENTS_PER_DRIVER）
   --max-agents-total <n>    全局最大 Agent 实例数（默认 20，或 SLATE_MAX_AGENTS_TOTAL）
   -v, --version             查看版本号
   -h, --help                查看帮助
@@ -119,7 +118,6 @@ const { values } = parseArgs({
     'no-agents': { type: 'boolean', default: false },
     'no-open': { type: 'boolean', default: false },
     drivers: { type: 'string' },
-    'max-agents-per-driver': { type: 'string' },
     'max-agents-total': { type: 'string' },
   },
   strict: true,
@@ -135,7 +133,6 @@ function parsePositiveIntOption(raw, label) {
   return String(parsed);
 }
 
-const maxAgentsPerDriver = parsePositiveIntOption(values['max-agents-per-driver'], '--max-agents-per-driver');
 const maxAgentsTotal = parsePositiveIntOption(values['max-agents-total'], '--max-agents-total');
 
 const port = Number(values.port ?? process.env.API_PORT ?? 3100);
@@ -164,7 +161,6 @@ const sharedEnv = {
   SLATE_HOME: slateHome,
   SLATE_PACKAGE_ROOT: packageRoot,
   SLATE_WEB_DIST: webDistDir,
-  ...(maxAgentsPerDriver ? { SLATE_MAX_AGENTS_PER_DRIVER: maxAgentsPerDriver } : {}),
   ...(maxAgentsTotal ? { SLATE_MAX_AGENTS_TOTAL: maxAgentsTotal } : {}),
 };
 
