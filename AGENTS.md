@@ -7,11 +7,14 @@ Slate 是本机单人、开箱即用的人机协同看板（pnpm Monorepo：Reac
 
 - 包管理器与运行时：`pnpm@9.x`、`Node >=24.4`（开发与 CI 基线为 Node 26 LTS；禁止使用 `npm` / `yarn`）。
 - 启动本地全套服务：`pnpm start:local`（仅 API + Web：`pnpm dev`）
-- 全量质量门禁（提交前必跑）：
+- 质量门禁（提交前必跑）：
   ```sh
-  pnpm check   # 依次执行 lint (Biome) + typecheck + test
-  pnpm build
+  pnpm check   # 依次执行 lint (Biome) + typecheck + test（各包并行）
   ```
+- 按需构建（仅改动涉及 `apps/api` / `apps/web` / `packages/contracts` 打包边界时运行，纯改 `apps/agent`、测试或文档无需跑全量 `build`）：
+  - API：`pnpm --filter @slate/api build`
+  - Web：`pnpm --filter @slate/web build`
+  - 全量：`pnpm build`
 - 格式化与自动修复：`pnpm format`（基于根目录 `biome.json` 与 `.editorconfig`）
 - 定向单测：
   - API：`pnpm --filter @slate/api test`
@@ -54,7 +57,7 @@ Slate 是本机单人、开箱即用的人机协同看板（pnpm Monorepo：Reac
 - 遵循 `tsconfig.base.json` 严格模式（`strict`、`noUncheckedIndexedAccess`），避免无依据的 `any` 或静默吞错。
 - 收益成本比自检：若为了兜底低频边缘场景需引入 >40 行状态管理、防重入或跨组件胶水代码，优先改用更简单的原生方案，否则放弃不做。
 - 改动逻辑或边界行为时按测试分层补充/更新对应单测；改动表结构或核心协同规则时同步更新 `docs/architecture.md`。
-- 完成改动前运行 `pnpm check` 与 `pnpm build` 验证通过。
+- 完成改动前运行 `pnpm check` 验证通过；仅当改动涉及 `apps/api`、`apps/web` 或 `packages/contracts` 打包边界时按需运行对应包的 `build`（跨包协议变更或发版前跑全量 `pnpm build`）。
 
 ### Ask First
 - 新增第三方依赖包。
