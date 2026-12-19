@@ -41,31 +41,17 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
 
 if (values.credential) {
   const cred = await loadCredential(values.credential);
-  let settled = false;
   await runAgentProcess({
     driver: cred.driver,
     apiBase: values.api ?? cred.apiBase,
     credentialFile: values.credential,
     maxConcurrency,
     signal: stop.signal,
-    onReady: () => {
-      if (settled) return;
-      settled = true;
-      emitReport({ event: 'started', driver: cred.driver });
-    },
   }).catch(reason => {
     const msg = reason instanceof Error ? reason.message : String(reason);
     if (msg.includes('已有接入进程在运行')) {
-      if (!settled) {
-        settled = true;
-        emitReport({ event: 'already_running', driver: cred.driver });
-      }
       console.log(`[${cred.name}] 已有接入进程在运行，跳过重复启动`);
     } else {
-      if (!settled) {
-        settled = true;
-        emitReport({ event: 'failed', driver: cred.driver, message: msg });
-      }
       console.error(`[${cred.name}] 退出异常：${msg}`);
       process.exitCode = 1;
     }
@@ -124,65 +110,32 @@ const targets: LaunchTarget[] = [
 
 console.log(`已自动探测到本机 CLI（${requested.join(', ')}），正在恢复/接入 ${targets.length} 个 Agent 实例`);
 
-// Aggregate per-driver status so --report emits exactly one settled event per driver.
-const driverTotal = new Map<DriverType, number>();
-const driverSettled = new Map<DriverType, number>();
-const driverStarted = new Set<DriverType>();
-const driverAlreadyRunning = new Set<DriverType>();
-const driverFailed = new Map<DriverType, string>();
-
-for (const target of targets) {
-  driverTotal.set(target.driver, (driverTotal.get(target.driver) ?? 0) + 1);
-}
-
-function recordDriverOutcome(driver: DriverType, outcome: 'started' | 'already_running' | 'failed', message?: string) {
-  if (outcome === 'started') driverStarted.add(driver);
-  else if (outcome === 'already_running') driverAlreadyRunning.add(driver);
-  else if (outcome === 'failed' && !driverFailed.has(driver)) driverFailed.set(driver, message ?? '启动失败');
-
-  const count = (driverSettled.get(driver) ?? 0) + 1;
-  driverSettled.set(driver, count);
-  if (count < (driverTotal.get(driver) ?? 1)) return;
-
-  if (driverStarted.has(driver)) {
-    emitReport({ event: 'started', driver });
-  } else if (driverAlreadyRunning.has(driver)) {
-    emitReport({ event: 'already_running', driver });
-  } else {
-    emitReport({ event: 'failed', driver, message: driverFailed.get(driver) ?? '启动失败' });
-  }
-}
+const reportedDrivers = new Set<DriverType>();
+const reportOnce = (driver: DriverType, payload: Record<string, unknown>) => {
+  if (reportedDrivers.has(driver)) return;
+  reportedDrivers.add(driver);
+  emitReport({ ...payload, driver });
+};
 
 await Promise.all(
-  targets.map(target => {
-    let settled = false;
-    return runAgentProcess({
+  targets.map(target =>
+    runAgentProcess({
       driver: target.driver,
       apiBase: values.api,
       credentialFile: target.kind === 'existing' ? target.file : undefined,
       projectId: target.kind === 'register' ? values.project : undefined,
       maxConcurrency,
       signal: stop.signal,
-      onReady: () => {
-        if (settled) return;
-        settled = true;
-        recordDriverOutcome(target.driver, 'started');
-      },
+      onReady: () => reportOnce(target.driver, { event: 'started' }),
     }).catch(reason => {
       const msg = reason instanceof Error ? reason.message : String(reason);
       if (msg.includes('已有接入进程在运行')) {
-        if (!settled) {
-          settled = true;
-          recordDriverOutcome(target.driver, 'already_running');
-        }
+        reportOnce(target.driver, { event: 'already_running' });
         console.log(`[${target.label}] 已有接入进程在运行，跳过重复启动`);
       } else {
-        if (!settled) {
-          settled = true;
-          recordDriverOutcome(target.driver, 'failed', msg);
-        }
+        reportOnce(target.driver, { event: 'failed', message: msg });
         console.error(`[${target.label}] 退出异常：${msg}`);
       }
-    });
-  }),
+    }),
+  ),
 );

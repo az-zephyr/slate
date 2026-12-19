@@ -259,57 +259,18 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
       }
       const child = spawn(
         launcher.command,
-        [...launcher.args, '--api', options.getApiBase(), '--credential', credentialFile, '--report'],
-        { cwd: launcher.cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
+        [...launcher.args, '--api', options.getApiBase(), '--credential', credentialFile],
+        {
+          cwd: launcher.cwd,
+          env: process.env,
+          stdio: 'inherit',
+          windowsHide: true,
+        },
       );
       children.add(child);
       child.once('exit', () => children.delete(child));
-
-      return new Promise(resolve => {
-        let settled = false;
-        let buf = '';
-        const finish = (result: { started: boolean; message?: string }) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          child.stdout.off('data', onData);
-          child.off('error', onError);
-          child.off('close', onClose);
-          if (buf && !buf.startsWith(REDETECT_REPORT_PREFIX)) process.stdout.write(buf);
-          buf = '';
-          child.stdout.pipe(process.stdout);
-          resolve(result);
-        };
-        const handleLine = (line: string) => {
-          const evt = parseRedetectEventLine(line.replace(/\r$/, ''));
-          if (!evt) {
-            process.stdout.write(`${line}\n`);
-            return;
-          }
-          if (evt.event === 'started' || evt.event === 'already_running') finish({ started: true });
-          else if (evt.event === 'failed') finish({ started: false, message: evt.message });
-        };
-        const onData = (chunk: Buffer | string) => {
-          buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-          for (let nl = buf.indexOf('\n'); nl >= 0 && !settled; nl = buf.indexOf('\n')) {
-            handleLine(buf.slice(0, nl));
-            buf = buf.slice(nl + 1);
-          }
-        };
-        const onError = () => finish({ started: false, message: 'Failed to launch local agent connector process' });
-        const onClose = () => {
-          if (buf) handleLine(buf);
-          finish({ started: false, message: 'Agent process exited before connecting' });
-        };
-        const timer = setTimeout(
-          () => finish({ started: false, message: 'Agent process is still starting in the background' }),
-          options.timeoutMs ?? DEFAULT_REDETECT_TIMEOUT_MS,
-        );
-        child.stderr.pipe(process.stderr);
-        child.stdout.on('data', onData);
-        child.once('error', onError);
-        child.once('close', onClose);
-      });
+      child.once('error', () => children.delete(child));
+      return { started: true };
     },
     redetect(): Promise<AgentRedetectResult> {
       if (!inFlight) {
