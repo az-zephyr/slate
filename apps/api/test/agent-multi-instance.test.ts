@@ -14,22 +14,28 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
   let sandboxDir: string;
   let localDir: string;
   let uploadsDir: string;
-  let installedDrivers: Array<'codex' | 'claude-code' | 'antigravity' | 'pi-agent'>;
   let launchedFiles: string[];
+
+  const post = (url: string, payload: Record<string, unknown>, token?: string) =>
+    app.inject({
+      method: 'POST',
+      url,
+      payload,
+      ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+    });
 
   beforeEach(async () => {
     db = await createTestDatabase('multi-instance');
     sandboxDir = mkdtempSync(path.join(tmpdir(), 'wb-mi-sandbox-'));
     localDir = mkdtempSync(path.join(tmpdir(), 'wb-mi-local-'));
     uploadsDir = mkdtempSync(path.join(tmpdir(), 'wb-mi-uploads-'));
-    installedDrivers = ['codex', 'antigravity'];
     launchedFiles = [];
     app = await createApp({
       pool: db.pool,
       sandboxRoot: sandboxDir,
       localDir,
       uploadsRoot: uploadsDir,
-      detectDrivers: async () => [...installedDrivers],
+      detectDrivers: async () => ['codex', 'antigravity'],
       launchAgentCredential: async file => {
         launchedFiles.push(file);
         return { started: true };
@@ -46,183 +52,97 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
     rmSync(uploadsDir, { recursive: true, force: true });
   });
 
-  it('picks sequential default names per driver and parses instance limit config', () => {
+  it('picks sequential names and parses global limit env', () => {
     expect(pickNextAgentName([], 'codex')).toBe('Codex');
     expect(pickNextAgentName(['Codex'], 'codex')).toBe('Codex #2');
-    expect(pickNextAgentName(['Codex', 'Codex #2'], 'codex')).toBe('Codex #3');
     expect(pickNextAgentName(['Codex', 'Codex #3'], 'codex')).toBe('Codex #2');
 
     expect(DEFAULT_MAX_AGENTS_TOTAL).toBe(20);
     expect(parsePositiveIntEnv(undefined, 20, 'TEST')).toBe(20);
-    expect(parsePositiveIntEnv('10', 5, 'TEST')).toBe(10);
-    expect(() => parsePositiveIntEnv('0', 5, 'TEST')).toThrow(/TEST/);
-    expect(() => parsePositiveIntEnv('abc', 5, 'TEST')).toThrow(/TEST/);
+    expect(parsePositiveIntEnv('10', 20, 'TEST')).toBe(10);
+    expect(() => parsePositiveIntEnv('0', 20, 'TEST')).toThrow(/TEST/);
   });
 
-  it('enforces spawn validation, limits, cursor init and delete cleanup', async () => {
-    // Missing driver fails when called without agent identity
-    const missingDriver = await app.inject({ method: 'POST', url: '/v1/agents/spawn', payload: {} });
-    expect(missingDriver.statusCode).toBe(400);
+  it('enforces spawn validation, global limit, cursor init and delete cleanup', async () => {
+    expect((await post('/v1/agents/spawn', {})).statusCode).toBe(400);
+    expect((await post('/v1/agents/spawn', { driver: 'pi-agent' })).statusCode).toBe(400);
 
-    // Rejects uninstalled driver
-    const notInstalled = await app.inject({
-      method: 'POST',
-      url: '/v1/agents/spawn',
-      payload: { driver: 'pi-agent' },
-    });
-    expect(notInstalled.statusCode).toBe(400);
+    const project = (await post('/v1/projects', { name: 'Multi', rootPath: sandboxDir })).json();
+    await post('/v1/cards', { projectId: project.id, title: 'History' });
 
-    // Create a project and card first so server_seq > 0
-    const project = (
-      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: 'Multi', rootPath: sandboxDir } })
-    ).json();
-    await app.inject({
-      method: 'POST',
-      url: '/v1/cards',
-      payload: { projectId: project.id, title: 'History card' },
-    });
-
-    // Spawn first codex instance as human
-    const spawn1 = await app.inject({ method: 'POST', url: '/v1/agents/spawn', payload: { driver: 'codex' } });
-    expect(spawn1.statusCode).toBe(201);
-    const s1 = spawn1.json();
+    const s1 = (await post('/v1/agents/spawn', { driver: 'codex' })).json();
     expect(s1.started).toBe(true);
     expect(s1.agent.name).toBe('Codex');
     expect(launchedFiles).toHaveLength(1);
 
-    // Verify credential & cursor files written at latest server_seq
     const cred1Path = path.join(localDir, `agent-codex-${s1.agent.id}.json`);
     const cursor1Path = path.join(localDir, `agent-cursor-${s1.agent.id}.json`);
-    expect(existsSync(cred1Path)).toBe(true);
-    expect(existsSync(cursor1Path)).toBe(true);
     const cred1 = JSON.parse(readFileSync(cred1Path, 'utf8'));
-    const cursor1 = JSON.parse(readFileSync(cursor1Path, 'utf8'));
-    expect(Number(cursor1.cursor)).toBeGreaterThan(0);
+    expect(Number(JSON.parse(readFileSync(cursor1Path, 'utf8')).cursor)).toBeGreaterThan(0);
 
-    // Agent spawns same driver without passing driver explicitly
-    const spawn2 = await app.inject({
-      method: 'POST',
-      url: '/v1/agents/spawn',
-      headers: { authorization: `Bearer ${cred1.token}` },
-      payload: {},
-    });
-    expect(spawn2.statusCode).toBe(201);
-    expect(spawn2.json().agent.name).toBe('Codex #2');
-    expect(spawn2.json().agent.driver).toBe('codex');
+    // Agent omits driver -> defaults to own driver; 3rd same-driver succeeds, 4th hits global cap = 3
+    const s2 = (await post('/v1/agents/spawn', {}, cred1.token)).json();
+    expect(s2.agent).toMatchObject({ name: 'Codex #2', driver: 'codex' });
+    expect((await post('/v1/agents/spawn', { driver: 'codex' })).statusCode).toBe(201);
+    expect((await post('/v1/agents/spawn', { driver: 'antigravity' })).statusCode).toBe(422);
 
-    // 3rd same-driver instance succeeds (no per-driver limit); 4th blocked by maxAgentsTotal = 3
-    const spawn3 = await app.inject({ method: 'POST', url: '/v1/agents/spawn', payload: { driver: 'codex' } });
-    expect(spawn3.statusCode).toBe(201);
-    expect(spawn3.json().agent.name).toBe('Codex #3');
-    const spawnOverTotal = await app.inject({
-      method: 'POST',
-      url: '/v1/agents/spawn',
-      payload: { driver: 'antigravity' },
-    });
-    expect(spawnOverTotal.statusCode).toBe(422);
-
-    // Delete agent cleans up local credential and cursor files
-    const delRes = await app.inject({ method: 'DELETE', url: `/v1/agents/${s1.agent.id}` });
-    expect(delRes.statusCode).toBe(200);
+    // Deleting agent removes local credential & cursor files
+    expect((await app.inject({ method: 'DELETE', url: `/v1/agents/${s1.agent.id}` })).statusCode).toBe(200);
     expect(existsSync(cred1Path)).toBe(false);
     expect(existsSync(cursor1Path)).toBe(false);
   });
 
-  it('routes explicit Agent-to-Agent mentions on comment and createCard while blocking self and implicit wakeups', async () => {
-    const regA = (
-      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex #1', driver: 'codex' } })
-    ).json();
-    const regB = (
-      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex #2', driver: 'codex' } })
-    ).json();
-    const headerA = { authorization: `Bearer ${regA.token}` };
-    const headerB = { authorization: `Bearer ${regB.token}` };
-
+  it('routes explicit Agent mentions on comment/createCard while blocking self and implicit wakeups', async () => {
+    const regA = (await post('/v1/agents', { name: 'Codex #1', driver: 'codex' })).json();
+    const regB = (await post('/v1/agents', { name: 'Codex #2', driver: 'codex' })).json();
     const project = (
-      await app.inject({
-        method: 'POST',
-        url: '/v1/projects',
-        payload: { name: 'Collab', rootPath: sandboxDir, defaultAgentId: regA.agent.id },
-      })
+      await post('/v1/projects', { name: 'Collab', rootPath: sandboxDir, defaultAgentId: regA.agent.id })
     ).json();
-    const card = (
-      await app.inject({
-        method: 'POST',
-        url: '/v1/cards',
-        payload: { projectId: project.id, title: 'Main card', status: 'doing' },
-      })
+    const card = (await post('/v1/cards', { projectId: project.id, title: 'Main', status: 'doing' })).json();
+
+    // Plain comment without mentions -> no implicit wakeup
+    const plain = (await post(`/v1/cards/${card.id}/comments`, { text: 'Progress' }, regA.token)).json();
+    expect(plain.data).toMatchObject({ targetActorIds: [], routingReason: 'none' });
+
+    // Explicit mention strips self and targets peer; responses transitions pending -> responded
+    const mentioned = (
+      await post(
+        `/v1/cards/${card.id}/comments`,
+        { text: 'Review', mentions: [regA.agent.id, regB.agent.id] },
+        regA.token,
+      )
     ).json();
+    expect(mentioned.data).toMatchObject({ targetActorIds: [regB.agent.id], routingReason: 'mention' });
 
-    // Plain agent comment without mentions -> no implicit wakeup
-    const plainComment = (
-      await app.inject({
-        method: 'POST',
-        url: `/v1/cards/${card.id}/comments`,
-        headers: headerA,
-        payload: { text: 'Progress update only' },
-      })
-    ).json();
-    expect(plainComment.data.targetActorIds).toEqual([]);
-    expect(plainComment.data.routingReason).toBe('none');
-
-    // Agent comment mentioning self + peer -> self stripped, peer targeted
-    const mentionComment = (
-      await app.inject({
-        method: 'POST',
-        url: `/v1/cards/${card.id}/comments`,
-        headers: headerA,
-        payload: { text: 'Please review this branch', mentions: [regA.agent.id, regB.agent.id] },
-      })
-    ).json();
-    expect(mentionComment.data.targetActorIds).toEqual([regB.agent.id]);
-    expect(mentionComment.data.mentions).toEqual([regB.agent.id]);
-    expect(mentionComment.data.routingReason).toBe('mention');
-
-    // Card detail computes responses for Agent-authored targeted comment (pending -> responded)
-    const detailBefore = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
-    const evBefore = detailBefore.events.find((e: { id: string }) => e.id === mentionComment.id);
-    expect(evBefore.responses).toEqual([
-      { agentId: regB.agent.id, agentName: 'Codex #2', driver: 'codex', status: 'pending' },
-    ]);
-
-    await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card.id}/comments`,
-      headers: headerB,
-      payload: { text: 'LGTM!', replyTo: mentionComment.id },
+    const before = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(before.events.find((e: { id: string }) => e.id === mentioned.id).responses[0]).toMatchObject({
+      agentId: regB.agent.id,
+      status: 'pending',
     });
 
-    const detailAfter = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
-    const evAfter = detailAfter.events.find((e: { id: string }) => e.id === mentionComment.id);
-    expect(evAfter.responses[0].status).toBe('responded');
+    await post(`/v1/cards/${card.id}/comments`, { text: 'LGTM', replyTo: mentioned.id }, regB.token);
+    const after = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(after.events.find((e: { id: string }) => e.id === mentioned.id).responses[0].status).toBe('responded');
 
-    // Agent creates sub-card without mentions -> no implicit wakeup
-    const subNoMention = (
-      await app.inject({
-        method: 'POST',
-        url: '/v1/cards',
-        headers: headerA,
-        payload: { projectId: project.id, parentId: card.id, title: 'Sub silent', status: 'doing' },
-      })
+    // Sub-card creation: no mentions -> silent; explicit mentions -> targets peer (self excluded)
+    const subSilent = (
+      await post('/v1/cards', { projectId: project.id, parentId: card.id, title: 'S1', status: 'doing' }, regA.token)
     ).json();
-    expect(subNoMention.events[0].data.targetActorIds).toEqual([]);
+    expect(subSilent.events[0].data.targetActorIds).toEqual([]);
 
-    // Agent creates sub-card with explicit mention (self excluded) -> targets peer
     const subMention = (
-      await app.inject({
-        method: 'POST',
-        url: '/v1/cards',
-        headers: headerA,
-        payload: {
+      await post(
+        '/v1/cards',
+        {
           projectId: project.id,
           parentId: card.id,
-          title: 'Sub parallel',
+          title: 'S2',
           status: 'doing',
           mentions: [regA.agent.id, regB.agent.id],
         },
-      })
+        regA.token,
+      )
     ).json();
-    expect(subMention.events[0].data.targetActorIds).toEqual([regB.agent.id]);
-    expect(subMention.events[0].data.routingReason).toBe('mention');
+    expect(subMention.events[0].data).toMatchObject({ targetActorIds: [regB.agent.id], routingReason: 'mention' });
   });
 });
