@@ -60,7 +60,6 @@ Options:
   --no-agents               仅启动看板服务，不自动探测拉起本地 CLI Agent
   --no-open                 启动后不自动打开浏览器
   --drivers <list>          指定要启动的驱动（如 codex,claude-code,antigravity,pi-agent）
-  --concurrency <n>         单 Agent 最大跨卡并发数（默认 5）
   --max-agents-per-driver <n>  单驱动最大 Agent 实例数（默认 5，或 SLATE_MAX_AGENTS_PER_DRIVER）
   --max-agents-total <n>    全局最大 Agent 实例数（默认 20，或 SLATE_MAX_AGENTS_TOTAL）
   -v, --version             查看版本号
@@ -120,7 +119,6 @@ const { values } = parseArgs({
     'no-agents': { type: 'boolean', default: false },
     'no-open': { type: 'boolean', default: false },
     drivers: { type: 'string' },
-    concurrency: { type: 'string' },
     'max-agents-per-driver': { type: 'string' },
     'max-agents-total': { type: 'string' },
   },
@@ -172,7 +170,6 @@ const sharedEnv = {
 
 const agentArgs = [agentMultiEntry, '--api', `${baseUrl}/v1`];
 if (values.drivers) agentArgs.push('--drivers', values.drivers);
-if (values.concurrency) agentArgs.push('--concurrency', values.concurrency);
 
 if (subcommand === 'agents') {
   const child = spawn(process.execPath, agentArgs, { stdio: 'inherit', env: sharedEnv, windowsHide: true });

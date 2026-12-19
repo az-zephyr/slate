@@ -15,18 +15,7 @@ import { buildPrompt, findExistingParticipantWorktree } from './prompt.js';
 import { CardSessions, type SessionBinding } from './sessions.js';
 import { type PreparedWorkspace, prepareCardWorkspace } from './workspace.js';
 
-const DEFAULT_MAX_CONCURRENCY = 5;
-const MAX_ALLOWED_CONCURRENCY = 16;
 export const CARD_FETCH_EVENT_LIMIT = 50;
-
-export function parseMaxConcurrency(raw: string | number | undefined): number {
-  if (raw === undefined || raw === '') return DEFAULT_MAX_CONCURRENCY;
-  const parsed = typeof raw === 'number' ? raw : Number(raw.trim());
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_ALLOWED_CONCURRENCY) {
-    throw new Error(`并发数必须是 1～${MAX_ALLOWED_CONCURRENCY} 之间的整数`);
-  }
-  return parsed;
-}
 
 export type Job = { event: CardEvent; phase: 'queued' | 'running' | 'recover' | 'done' };
 export interface LoopState {
@@ -68,7 +57,6 @@ export class AgentLoop {
     return this.active.size;
   }
 
-  private readonly maxConcurrency: number;
   private readonly active = new Map<string, ActiveCardRun>();
   private readonly activeWorkDirs = new Set<string>();
   private readonly deferredWorkDirs = new Map<string, string>();
@@ -88,13 +76,11 @@ export class AgentLoop {
       sessionsFile: string;
       recordsDir: string;
       cardId?: string;
-      maxConcurrency?: number;
       workspacePreparer?: (options: Parameters<typeof prepareCardWorkspace>[0]) => Promise<PreparedWorkspace>;
       onAuthChanged?: () => void;
       log?: (msg: string) => void;
     },
   ) {
-    this.maxConcurrency = parseMaxConcurrency(options.maxConcurrency);
     this.sessions = new CardSessions(options.sessionsFile, msg => this.log(msg));
   }
 
@@ -198,7 +184,7 @@ export class AgentLoop {
   }
 
   private dispatch() {
-    while (this.active.size < this.maxConcurrency && !this.stopped && !this.loginBlocked) {
+    while (!this.stopped && !this.loginBlocked) {
       const nextJob = this.findNextRunnableJob();
       if (!nextJob) break;
       const cardId = nextJob.event.cardId;

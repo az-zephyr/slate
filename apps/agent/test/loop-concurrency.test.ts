@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { CardDetail, CardEvent, Project } from '@slate/contracts';
 import { describe, expect, it } from 'vitest';
 import type { CliDriver } from '../src/drivers/index.js';
-import { AgentLoop, parseMaxConcurrency } from '../src/loop.js';
+import { AgentLoop } from '../src/loop.js';
 
 describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
   it('coalesces multiple queued events for the same card into one execution round and cancels queued jobs on stop', async () => {
@@ -233,20 +233,7 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
     }
   });
 
-  it('validates maxConcurrency bounds cleanly', () => {
-    expect(parseMaxConcurrency(undefined)).toBe(5);
-    expect(parseMaxConcurrency('')).toBe(5);
-    expect(parseMaxConcurrency(' 4 ')).toBe(4);
-    expect(parseMaxConcurrency(1)).toBe(1);
-    expect(parseMaxConcurrency(16)).toBe(16);
-    expect(() => parseMaxConcurrency(0)).toThrow(/1～16/);
-    expect(() => parseMaxConcurrency(-2)).toThrow(/1～16/);
-    expect(() => parseMaxConcurrency(17)).toThrow(/1～16/);
-    expect(() => parseMaxConcurrency(2.5)).toThrow(/1～16/);
-    expect(() => parseMaxConcurrency('abc')).toThrow(/1～16/);
-  });
-
-  it('runs distinct cards in parallel up to maxConcurrency while keeping same-card runs serial and aborting per card', async () => {
+  it('runs distinct cards in parallel without a concurrency cap while keeping same-card runs serial and aborting per card', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-agent-concurrency-'));
     try {
       const agentId = '11111111-1111-4111-8111-111111111111';
@@ -413,7 +400,6 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
           cursorFile: path.join(tmp, 'cursor.json'),
           sessionsFile: path.join(tmp, 'sessions.json'),
           recordsDir: path.join(tmp, 'records'),
-          maxConcurrency: 2,
           workspacePreparer: async ({ cardId }) => ({
             workDir: path.join(tmp, cardId),
             branch: null,
@@ -434,23 +420,23 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
       const cStarted = ensureStartPromise(cardC);
       const a2Started = ensureStartPromise(`${cardA}#2`);
 
-      // Dispatch first page: A and B start concurrently; C waits for a slot
+      // Dispatch first page: A, B, and C all start concurrently
       await loop.tick();
-      await Promise.all([a1Started, bStarted]);
-      expect(loop.activeCount).toBe(2);
+      await Promise.all([a1Started, bStarted, cStarted]);
+      expect(loop.activeCount).toBe(3);
       expect(loop.busy).toBe(true);
-      expect(maxObservedParallel).toBe(2);
-      expect(startedOrder).toEqual([`${cardA}#1`, cardB]);
+      expect(maxObservedParallel).toBe(3);
+      expect(startedOrder).toEqual([`${cardA}#1`, cardB, cardC]);
 
       // Follow-up comment on A arrives while A is busy -> must NOT run concurrently on cardA
       cards.get(cardA)!.events = [evA1, evA2];
       await loop.tick();
       await new Promise(resolve => setTimeout(resolve, 25));
-      expect(startedOrder).toEqual([`${cardA}#1`, cardB]);
+      expect(startedOrder).toEqual([`${cardA}#1`, cardB, cardC]);
 
-      // Abort cardB only -> cardA stays running, freed slot picks up cardC
+      // Abort cardB only -> cardA and cardC stay running
       loop.abortCard(cardB);
-      await cStarted;
+      await new Promise(resolve => setTimeout(resolve, 25));
       expect(loop.activeCount).toBe(2);
       expect(comments.some(c => c.cardId === cardB && c.text.includes('已停止本轮执行'))).toBe(true);
 
@@ -465,7 +451,7 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
       await new Promise(resolve => setTimeout(resolve, 30));
       expect(loop.activeCount).toBe(0);
       expect(loop.busy).toBe(false);
-      expect(maxObservedParallel).toBe(2);
+      expect(maxObservedParallel).toBe(3);
 
       await loop.stop();
     } finally {
@@ -633,7 +619,6 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
           cursorFile: path.join(tmp, 'cursor.json'),
           sessionsFile: path.join(tmp, 'sessions.json'),
           recordsDir: path.join(tmp, 'records'),
-          maxConcurrency: 2,
           workspacePreparer: async ({ cardId }) => ({
             workDir: cardId === cardC ? otherDir : sharedDir,
             branch: null,

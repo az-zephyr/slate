@@ -3,7 +3,6 @@ import { type DriverType, driverTypeSchema } from '@slate/contracts';
 import { runAgentProcess } from './cli.js';
 import { DRIVER_SPECS, detectInstalledDrivers } from './drivers/index.js';
 import { discoverValidCredentials, loadCredential } from './local.js';
-import { parseMaxConcurrency } from './loop.js';
 
 const rawArgs = process.argv.slice(2);
 const cleanArgs = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
@@ -15,7 +14,6 @@ const { values } = parseArgs({
     api: { type: 'string' },
     project: { type: 'string' },
     credential: { type: 'string' },
-    concurrency: { type: 'string' },
     detect: { type: 'boolean', default: false },
     optional: { type: 'boolean', default: false },
     report: { type: 'boolean', default: false },
@@ -33,7 +31,6 @@ if (values.detect) {
   process.exit(0);
 }
 
-const maxConcurrency = parseMaxConcurrency(values.concurrency ?? process.env.SLATE_AGENT_CONCURRENCY);
 const stop = new AbortController();
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => stop.abort());
@@ -45,7 +42,6 @@ if (values.credential) {
     driver: cred.driver,
     apiBase: values.api ?? cred.apiBase,
     credentialFile: values.credential,
-    maxConcurrency,
     signal: stop.signal,
   }).catch(reason => {
     const msg = reason instanceof Error ? reason.message : String(reason);
@@ -124,7 +120,6 @@ await Promise.all(
       apiBase: values.api,
       credentialFile: target.kind === 'existing' ? target.file : undefined,
       projectId: target.kind === 'register' ? values.project : undefined,
-      maxConcurrency,
       signal: stop.signal,
       onReady: () => reportOnce(target.driver, { event: 'started' }),
     }).catch(reason => {
