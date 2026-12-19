@@ -159,8 +159,17 @@ export function findExistingParticipantWorktree(
 ): { workDir: string; branch: string } | null {
   if (workspace.branch) return null;
   const self = findSelfParticipant(participants, identity.agentId, identity.agentName);
-  if (!self?.branch || !isExistingDir(self.workDir)) return null;
-  return { workDir: self.workDir, branch: self.branch };
+  if (self?.branch && isExistingDir(self.workDir)) {
+    return { workDir: self.workDir, branch: self.branch };
+  }
+  let latest: { workDir: string; branch: string; updatedAt: string } | null = null;
+  for (const participant of participants) {
+    if (participant === self || !participant.branch || !isExistingDir(participant.workDir)) continue;
+    if (!latest || participant.updatedAt > latest.updatedAt) {
+      latest = { workDir: participant.workDir, branch: participant.branch, updatedAt: participant.updatedAt };
+    }
+  }
+  return latest ? { workDir: latest.workDir, branch: latest.branch } : null;
 }
 
 function formatTriggerEventText(

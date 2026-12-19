@@ -10,10 +10,11 @@ import { buildPrompt } from '../src/prompt.js';
 import { prepareCardWorkspace } from '../src/workspace.js';
 
 const agentId = '11111111-1111-4111-8111-111111111111';
+const agentBId = '22222222-2222-4222-8222-222222222222';
 const cardId = '33333333-3333-4333-8333-333333333331';
 const projectId = '44444444-4444-4444-8444-444444444444';
-const [cardShort, actorShort] = [cardId.slice(0, 8), agentId.slice(0, 8)] as const;
-const branch = `slate/${cardShort}/codex-${actorShort}`;
+const cardShort = cardId.slice(0, 8);
+const branch = `slate/${cardShort}`;
 const now = new Date().toISOString();
 
 const pBase = { id: projectId, name: '测试', description: '', defaultAgentId: agentId, createdAt: now };
@@ -65,13 +66,13 @@ describe('Workspace & On-Demand Worktree', () => {
     git('-C', repoDir, 'commit', '-m', 'init');
     const credFile = path.join(tmp, 'cred.json');
     writeFileSync(credFile, '{}', { mode: 0o600 });
-    const actorDir = (base: string) => path.join(base, '.slate-actors', cardShort, actorShort);
-    const wtDir = path.join(repoDir, '.slate-worktrees', cardShort, actorShort);
+    const actorDir = (base: string) => path.join(base, '.slate-actors', cardShort);
+    const wtDir = path.join(repoDir, '.slate-worktrees', cardShort);
     const baseOpts = { cardId, agentId, driver: 'codex' as const, credentialFile: credFile, localDir, sandboxDir };
     const cases: Array<[Project['parallelMode'], string, string, string | null, string | null, boolean]> = [
       ['auto', repoDir, actorDir(repoDir), null, repoDir, true],
       ['auto', plainDir, actorDir(plainDir), null, plainDir, false],
-      ['auto', '', path.join(sandboxDir, 'cards', cardId, 'actors', agentId), null, null, false],
+      ['auto', '', path.join(sandboxDir, 'cards', cardId), null, null, false],
       ['shared', repoDir, repoDir, null, repoDir, true],
       ['worktree', repoDir, wtDir, branch, repoDir, true],
     ];
@@ -92,9 +93,19 @@ describe('Workspace & On-Demand Worktree', () => {
         }
       }
 
+      // A second agent on the same card reuses the exact same per-card worktree & branch
+      const agentBWt = await prepareCardWorkspace({
+        ...baseOpts,
+        agentId: agentBId,
+        driver: 'claude-code',
+        project: proj('worktree', repoDir),
+        runId: 'wt-agent-b',
+      });
+      expect(agentBWt).toMatchObject({ workDir: wtDir, branch, projectRoot: repoDir, gitAvailable: true });
+
       // Explicit worktree mode fails loudly instead of silently falling back to an empty actor dir
       const blockedCardId = '99999999-3333-4333-8333-333333333399';
-      const blockedTarget = path.join(repoDir, '.slate-worktrees', blockedCardId.slice(0, 8), actorShort);
+      const blockedTarget = path.join(repoDir, '.slate-worktrees', blockedCardId.slice(0, 8));
       mkdirSync(path.dirname(blockedTarget), { recursive: true });
       writeFileSync(blockedTarget, 'blocking file');
       await expect(
@@ -105,26 +116,48 @@ describe('Workspace & On-Demand Worktree', () => {
           runId: 'blocked-wt',
         }),
       ).rejects.toThrow(/创建独立 Git worktree 失败/);
+
+      // Non-worktree directory (e.g. legacy parent dir without .git) is rejected cleanly
+      const legacyDirCardId = '88888888-3333-4333-8333-333333333388';
+      const legacyParent = path.join(repoDir, '.slate-worktrees', legacyDirCardId.slice(0, 8));
+      mkdirSync(path.join(legacyParent, '11111111'), { recursive: true });
+      await expect(
+        prepareCardWorkspace({
+          ...baseOpts,
+          cardId: legacyDirCardId,
+          project: proj('worktree', repoDir),
+          runId: 'legacy-dir-wt',
+        }),
+      ).rejects.toThrow(/不是有效的 Git worktree/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  it('guides slate worktree in buildPrompt, suppresses in shared mode, and handles resume/missing worktree', () => {
+  it('guides slate worktree in buildPrompt, suppresses in shared mode, and handles resume/handoff/missing worktree', () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-prompt-'));
     const repoDir = path.join(tmp, 'repo');
-    const actorDir = path.join(repoDir, '.slate-actors', cardShort, actorShort);
-    const wtDir = path.join(repoDir, '.slate-worktrees', cardShort, actorShort);
+    const actorDir = path.join(repoDir, '.slate-actors', cardShort);
+    const wtDir = path.join(repoDir, '.slate-worktrees', cardShort);
     mkdirSync(wtDir, { recursive: true });
-    const promptFor = (mode: Project['parallelMode'], participants: CardParticipant[] = [], workDir = actorDir) =>
-      buildPrompt({
+    const promptFor = (
+      mode: Project['parallelMode'],
+      participants: CardParticipant[] = [],
+      workDir = actorDir,
+      identity: { agentId: string; agentName: string; driver: 'codex' | 'claude-code' } = {
+        agentId,
         agentName: 'Codex',
         driver: 'codex',
+      },
+    ) =>
+      buildPrompt({
+        agentName: identity.agentName,
+        driver: identity.driver,
         card: mkCard(participants),
         event: ev,
         workspace: mkWs(repoDir, workDir),
         project: proj(mode, repoDir),
-        agentId,
+        agentId: identity.agentId,
       });
     try {
       const autoPrompt = promptFor('auto');
@@ -139,6 +172,24 @@ describe('Workspace & On-Demand Worktree', () => {
       const p = mkActor(wtDir);
       expect(promptFor('auto', [p])).toContain(`本卡已有独立 Git worktree：${wtDir}（分支：${branch}）`);
       expect(promptFor('auto', [p])).not.toContain('支持 `slate worktree`');
+
+      // Another agent joining the card inherits the worktree created by agent A
+      const handoffPrompt = promptFor('auto', [p], actorDir, {
+        agentId: agentBId,
+        agentName: 'Claude',
+        driver: 'claude-code',
+      });
+      expect(handoffPrompt).toContain(`本卡已有独立 Git worktree：${wtDir}（分支：${branch}）`);
+      expect(handoffPrompt).not.toContain('支持 `slate worktree`');
+
+      // Legacy per-actor worktree recorded on card_participants remains compatible
+      const legacyWtDir = path.join(repoDir, '.slate-worktrees', cardShort, agentId.slice(0, 8));
+      const legacyBranch = `slate/${cardShort}/codex-${agentId.slice(0, 8)}`;
+      mkdirSync(legacyWtDir, { recursive: true });
+      const legacyActor: CardParticipant = { ...p, workDir: legacyWtDir, branch: legacyBranch };
+      expect(promptFor('auto', [legacyActor])).toContain(
+        `本卡已有独立 Git worktree：${legacyWtDir}（分支：${legacyBranch}）`,
+      );
 
       rmSync(wtDir, { recursive: true, force: true });
       expect(promptFor('auto', [p])).not.toContain('本卡已有独立 Git worktree');
@@ -449,10 +500,11 @@ describe('Workspace & On-Demand Worktree', () => {
       expect(existsSync(plainShared.skillPath)).toBe(true);
 
       // pi-agent writes .pi/skills/slate-card + AGENTS.md in auto mode and keeps git status clean in shared mode
+      const piCardId = '77777777-3333-4333-8333-333333333377';
       const piAgentId = '22222222-2222-4222-8222-222222222222';
       const piAuto = await prepareCardWorkspace({
         project: proj('auto', repoDir),
-        cardId,
+        cardId: piCardId,
         agentId: piAgentId,
         driver: 'pi-agent',
         credentialFile: credFile,

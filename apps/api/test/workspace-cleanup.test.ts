@@ -34,7 +34,7 @@ describe('Card archive workspace cleanup', () => {
     }
   });
 
-  it('safely removes clean worktrees, actor dirs, sandbox, bins, and runtimes on archive while preserving dirty worktrees and other cards', async () => {
+  it('safely removes clean per-card worktrees, actor dirs, sandbox, bins, and runtimes on archive while preserving dirty worktrees and other cards', async () => {
     const db = await createTestDatabase('archive-cleanup');
     const tmp = mkdtempSync(path.join(tmpdir(), 'slate-archive-cleanup-'));
     const repoDir = path.join(tmp, 'repo');
@@ -65,11 +65,25 @@ describe('Card archive workspace cleanup', () => {
       })
     ).json();
 
-    const card = (
+    const cleanCard = (
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: 'To Archive' },
+        payload: { projectId: project.id, title: 'Clean Per-Card Archive' },
+      })
+    ).json();
+    const dirtyCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: 'Dirty Per-Card Archive' },
+      })
+    ).json();
+    const legacyCard = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: 'Legacy Per-Actor Archive' },
       })
     ).json();
     const otherCard = (
@@ -80,36 +94,45 @@ describe('Card archive workspace cleanup', () => {
       })
     ).json();
 
-    const cardShort = (card.id as string).slice(0, 8);
+    const cleanShort = (cleanCard.id as string).slice(0, 8);
+    const dirtyShort = (dirtyCard.id as string).slice(0, 8);
+    const legacyShort = (legacyCard.id as string).slice(0, 8);
     const otherShort = (otherCard.id as string).slice(0, 8);
     const agentA = '11111111-1111-4111-8111-111111111111';
     const agentB = '22222222-2222-4222-8222-222222222222';
 
-    // 1. Clean worktree (with gitignored node_modules) -> MUST be removed
-    const cleanWt = path.join(repoDir, '.slate-worktrees', cardShort, agentA.slice(0, 8));
+    // 1. New per-card clean worktree (.slate-worktrees/<cardShort>, with gitignored node_modules) -> MUST be removed
+    const cleanWt = path.join(repoDir, '.slate-worktrees', cleanShort);
     mkdirSync(path.dirname(cleanWt), { recursive: true });
-    git(repoDir, ['worktree', 'add', '-b', `slate/${cardShort}/codex-11111111`, cleanWt, 'HEAD']);
+    git(repoDir, ['worktree', 'add', '-b', `slate/${cleanShort}`, cleanWt, 'HEAD']);
     mkdirSync(path.join(cleanWt, 'node_modules', 'pkg'), { recursive: true });
     writeFileSync(path.join(cleanWt, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1;\n');
 
-    // 2. Dirty worktree (with uncommitted file) -> MUST be preserved
-    const dirtyWt = path.join(repoDir, '.slate-worktrees', cardShort, agentB.slice(0, 8));
-    git(repoDir, ['worktree', 'add', '-b', `slate/${cardShort}/claude-22222222`, dirtyWt, 'HEAD']);
+    // 2. New per-card dirty worktree (.slate-worktrees/<cardShort>, with uncommitted file) -> MUST be preserved
+    const dirtyWt = path.join(repoDir, '.slate-worktrees', dirtyShort);
+    git(repoDir, ['worktree', 'add', '-b', `slate/${dirtyShort}`, dirtyWt, 'HEAD']);
     writeFileSync(path.join(dirtyWt, 'uncommitted.txt'), 'do not lose me\n');
 
-    // 3. Another card's worktree -> MUST be preserved
-    const otherWt = path.join(repoDir, '.slate-worktrees', otherShort, agentA.slice(0, 8));
-    mkdirSync(path.dirname(otherWt), { recursive: true });
-    git(repoDir, ['worktree', 'add', '-b', `slate/${otherShort}/codex-11111111`, otherWt, 'HEAD']);
+    // 3. Legacy per-actor worktrees (.slate-worktrees/<cardShort>/<actorShort>): clean removed, dirty preserved
+    const legacyCleanWt = path.join(repoDir, '.slate-worktrees', legacyShort, agentA.slice(0, 8));
+    mkdirSync(path.dirname(legacyCleanWt), { recursive: true });
+    git(repoDir, ['worktree', 'add', '-b', `slate/${legacyShort}/codex-11111111`, legacyCleanWt, 'HEAD']);
+    const legacyDirtyWt = path.join(repoDir, '.slate-worktrees', legacyShort, agentB.slice(0, 8));
+    git(repoDir, ['worktree', 'add', '-b', `slate/${legacyShort}/claude-22222222`, legacyDirtyWt, 'HEAD']);
+    writeFileSync(path.join(legacyDirtyWt, 'uncommitted.txt'), 'legacy uncommitted\n');
 
-    // 4. .slate-actors, sandbox, bins, runtimes for target card & other card
-    const actorDir = path.join(repoDir, '.slate-actors', cardShort, agentA.slice(0, 8));
-    const otherActorDir = path.join(repoDir, '.slate-actors', otherShort, agentA.slice(0, 8));
-    const sandboxDir = path.join(sandboxRoot, 'cards', card.id, 'actors', agentA);
-    const otherSandboxDir = path.join(sandboxRoot, 'cards', otherCard.id, 'actors', agentA);
-    const binDir = path.join(localDir, 'bins', `${agentA}-${card.id}`);
+    // 4. Another card's per-card worktree -> MUST be preserved
+    const otherWt = path.join(repoDir, '.slate-worktrees', otherShort);
+    git(repoDir, ['worktree', 'add', '-b', `slate/${otherShort}`, otherWt, 'HEAD']);
+
+    // 5. .slate-actors, sandbox, bins, runtimes for target card & other card
+    const actorDir = path.join(repoDir, '.slate-actors', cleanShort);
+    const otherActorDir = path.join(repoDir, '.slate-actors', otherShort);
+    const sandboxDir = path.join(sandboxRoot, 'cards', cleanCard.id);
+    const otherSandboxDir = path.join(sandboxRoot, 'cards', otherCard.id);
+    const binDir = path.join(localDir, 'bins', `${agentA}-${cleanCard.id}`);
     const otherBinDir = path.join(localDir, 'bins', `${agentA}-${otherCard.id}`);
-    const runtimeFile = path.join(localDir, 'runtimes', `${agentA}-${card.id}.json`);
+    const runtimeFile = path.join(localDir, 'runtimes', `${agentA}-${cleanCard.id}.json`);
     const otherRuntimeFile = path.join(localDir, 'runtimes', `${agentA}-${otherCard.id}.json`);
 
     for (const dir of [actorDir, otherActorDir, sandboxDir, otherSandboxDir, binDir, otherBinDir]) {
@@ -120,25 +143,32 @@ describe('Card archive workspace cleanup', () => {
     writeFileSync(runtimeFile, '{}');
     writeFileSync(otherRuntimeFile, '{}');
 
-    // Archive the card
-    const res = await app.inject({
-      method: 'POST',
-      url: `/v1/cards/${card.id}/archive`,
-      payload: { archived: true },
-    });
-    expect(res.statusCode).toBe(200);
+    // Archive clean, dirty, and legacy cards
+    for (const id of [cleanCard.id, dirtyCard.id, legacyCard.id]) {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/v1/cards/${id}/archive`,
+        payload: { archived: true },
+      });
+      expect(res.statusCode).toBe(200);
+    }
 
-    // Clean worktree + actor + sandbox + bins + runtimes removed
+    // Clean per-card worktree + actor + sandbox + bins + runtimes removed
     expect(existsSync(cleanWt)).toBe(false);
-    expect(existsSync(path.join(repoDir, '.slate-actors', cardShort))).toBe(false);
-    expect(existsSync(path.join(sandboxRoot, 'cards', card.id))).toBe(false);
+    expect(existsSync(actorDir)).toBe(false);
+    expect(existsSync(sandboxDir)).toBe(false);
     expect(existsSync(binDir)).toBe(false);
     expect(existsSync(runtimeFile)).toBe(false);
 
-    // Dirty worktree and its uncommitted file preserved; committed branch preserved
+    // Dirty per-card worktree preserved; committed branch preserved
     expect(existsSync(path.join(dirtyWt, 'uncommitted.txt'))).toBe(true);
     const branches = git(repoDir, ['branch', '--list']);
-    expect(branches).toContain(`slate/${cardShort}/codex-11111111`);
+    expect(branches).toContain(`slate/${cleanShort}`);
+    expect(branches).toContain(`slate/${dirtyShort}`);
+
+    // Legacy per-actor cleanup: clean removed, dirty preserved
+    expect(existsSync(legacyCleanWt)).toBe(false);
+    expect(existsSync(path.join(legacyDirtyWt, 'uncommitted.txt'))).toBe(true);
 
     // Other card's directories untouched
     expect(existsSync(otherWt)).toBe(true);

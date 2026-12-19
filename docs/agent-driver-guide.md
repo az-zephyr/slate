@@ -16,7 +16,7 @@
 1. **仅调用官方未修改 CLI**：严禁读取、提取、解析或转发本机 OAuth Token / Refresh Token 等私密凭据，不得将本地 CLI 包装为对外裸模型代理。登录态检查应优先调用 CLI 自带状态命令或只检查凭据文件存在性与 `mtime/size` 指纹。
 2. **禁止硬编码本机路径**：探测可执行文件一律使用 `apps/agent/src/drivers/types.ts` 提供的 `findExecutable()`，允许通过 `<DRIVER>_BIN` 环境变量覆盖，并兼顾 macOS / Linux / Windows（`.cmd` / `.exe`）。
 3. **保持各驱动独立自洽**：不抽继承基类、不引入隐式目录扫描或动态插件机制。各 CLI 在参数拼接、鉴权协议、流式 JSON 状态机与退出归因上的差异全部内聚在各自的 `apps/agent/src/drivers/<driver>.ts` 中；无业务分支的底层原语复用 `drivers/types.ts`。
-4. **驱动 ID 命名约束**：必须为小写安全 slug，匹配 `/^[a-z0-9][a-z0-9_-]{0,63}$/`（如 `pi-agent`、`gemini-cli`、`opencode`）。该 ID 会直接用于 Git 分支名（`slate/<cardShort>/<driver>-<actorShort>`）、本机凭据文件名（`agent-<driver>-<agentId>.json`）以及 SQLite `015_relax_driver_check.sql` 的结构校验。
+4. **驱动 ID 命名约束**：必须为小写安全 slug，匹配 `/^[a-z0-9][a-z0-9_-]{0,63}$/`（如 `pi-agent`、`gemini-cli`、`opencode`）。该 ID 会直接用于本机凭据文件名（`agent-<driver>-<agentId>.json`）以及 SQLite `015_relax_driver_check.sql` 的结构校验。
 5. **数据库零迁移**：自 `015_relax_driver_check.sql` 起，`agents.driver` 与 `card_agent_runs.driver` 已放宽为上述 slug 结构约束，精确白名单单一收敛在 `@slate/contracts`，**新增驱动无需再写 SQL 迁移**。
 
 ---

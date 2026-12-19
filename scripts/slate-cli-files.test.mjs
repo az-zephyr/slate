@@ -264,8 +264,8 @@ test('slate worktree creates/reuses git worktrees idempotently, reports processi
     return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
   };
 
-  const workDir = path.join(repoDir, '.slate-worktrees', '33333333', '11111111');
-  const branch = 'slate/33333333/codex-11111111';
+  const workDir = path.join(repoDir, '.slate-worktrees', '33333333');
+  const branch = 'slate/33333333';
   const fallbackFix = await setupRuntimeFixture(t, { cardId, projectId });
   assert.match((await runCli(fallbackFix.configFile, ['worktree', '--unknown'])).err, /不支持的 worktree 参数/);
   const created = await runCli(fallbackFix.configFile, ['worktree'], fetcher);
@@ -280,7 +280,9 @@ test('slate worktree creates/reuses git worktrees idempotently, reports processi
     activityText: `已创建独立分支 ${branch}`,
   });
 
-  const runtimeExtra = { agentId, driver: 'codex', parallelMode: 'auto', projectRoot: repoDir };
+  // A different agent on the same card reuses the exact same worktree & branch
+  const secondAgentId = '22222222-2222-4222-8222-222222222222';
+  const runtimeExtra = { agentId: secondAgentId, driver: 'claude-code', parallelMode: 'auto', projectRoot: repoDir };
   const fullFix = await setupRuntimeFixture(t, { cardId, projectId, runtimeExtra });
   reqs.length = 0;
   const reused = await runCli(fullFix.configFile, ['worktree'], fetcher);

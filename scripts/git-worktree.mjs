@@ -73,9 +73,9 @@ export async function ensureGitInfoExclude(dir, patterns) {
   return true;
 }
 
-export function resolveCardWorktreeTarget(repoDir, { cardId, agentId, driver }) {
-  const [c, a] = [String(cardId).slice(0, 8), String(agentId).slice(0, 8)];
-  return { worktreeDir: path.join(repoDir, '.slate-worktrees', c, a), branch: `slate/${c}/${driver}-${a}` };
+export function resolveCardWorktreeTarget(repoDir, { cardId }) {
+  const c = String(cardId).slice(0, 8);
+  return { worktreeDir: path.join(repoDir, '.slate-worktrees', c), branch: `slate/${c}` };
 }
 
 export async function ensureWorktree(repoDir, worktreeDir, branch) {
@@ -84,7 +84,14 @@ export async function ensureWorktree(repoDir, worktreeDir, branch) {
     await ensureGitInfoExclude(repoDir, ['.slate-worktrees/']);
   }
   try {
-    if ((await stat(worktreeDir)).isDirectory()) return { ok: true, created: false, workDir: worktreeDir, branch };
+    if ((await stat(worktreeDir)).isDirectory()) {
+      try {
+        await stat(path.join(worktreeDir, '.git'));
+        return { ok: true, created: false, workDir: worktreeDir, branch };
+      } catch {
+        return { ok: false, created: false, error: `目标路径已存在但不是有效的 Git worktree：${worktreeDir}` };
+      }
+    }
     return { ok: false, created: false, error: `目标路径已存在但不是目录：${worktreeDir}` };
   } catch {
     /* create below */

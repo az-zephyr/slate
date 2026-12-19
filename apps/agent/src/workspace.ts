@@ -73,7 +73,6 @@ export async function prepareCardWorkspace(options: {
   const baseLocalDir = options.localDir ?? local;
   const baseSandboxDir = options.sandboxDir ?? sandboxDefault;
   const cardShort = cardId.slice(0, 8);
-  const actorShort = agentId.slice(0, 8);
   const hasRoot = Boolean(project.rootPath?.trim());
 
   let workDir: string;
@@ -89,7 +88,7 @@ export async function prepareCardWorkspace(options: {
     gitAvailable = isGitRepoWithCommit(resolvedRoot);
     const mode = project.parallelMode;
     if (mode === 'worktree' && gitAvailable) {
-      const target = resolveCardWorktreeTarget(resolvedRoot, { cardId, agentId, driver });
+      const target = resolveCardWorktreeTarget(resolvedRoot, { cardId });
       const wt = await ensureWorktree(resolvedRoot, target.worktreeDir, target.branch);
       if (!wt.ok) {
         throw new Error(`创建独立 Git worktree 失败：${wt.error}`);
@@ -101,11 +100,11 @@ export async function prepareCardWorkspace(options: {
       workDir = resolvedRoot;
       isSandboxOrIsolated = false;
     } else {
-      workDir = path.join(resolvedRoot, '.slate-actors', cardShort, actorShort);
+      workDir = path.join(resolvedRoot, '.slate-actors', cardShort);
       await mkdir(workDir, { recursive: true });
     }
   } else {
-    workDir = path.join(baseSandboxDir, 'cards', cardId, 'actors', agentId);
+    workDir = path.join(baseSandboxDir, 'cards', cardId);
     await mkdir(workDir, { recursive: true });
   }
 

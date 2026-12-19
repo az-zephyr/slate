@@ -47,14 +47,33 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
+async function tryRemoveCleanWorktree(repoDir: string, worktreeDir: string): Promise<'removed' | 'skipped'> {
+  let statusOut: string;
+  try {
+    statusOut = await execGit(['-C', worktreeDir, 'status', '--porcelain']);
+  } catch {
+    return 'skipped';
+  }
+  if (statusOut.trim().length > 0) {
+    return 'skipped';
+  }
+  try {
+    await execGit(['-C', repoDir, 'worktree', 'remove', '--force', worktreeDir]);
+    return 'removed';
+  } catch {
+    return 'skipped';
+  }
+}
+
 async function cleanupCardWorktrees(
   repoDir: string,
   cardShort: string,
 ): Promise<{ removedWorktrees: number; skippedDirtyWorktrees: number }> {
-  const cardWorktreeParent = path.join(repoDir, '.slate-worktrees', cardShort);
-  let entries: Dirent[];
+  const cardWorktreeDir = path.join(repoDir, '.slate-worktrees', cardShort);
   try {
-    entries = await readdir(cardWorktreeParent, { withFileTypes: true });
+    if (!(await stat(cardWorktreeDir)).isDirectory()) {
+      return { removedWorktrees: 0, skippedDirtyWorktrees: 0 };
+    }
   } catch {
     return { removedWorktrees: 0, skippedDirtyWorktrees: 0 };
   }
@@ -62,32 +81,38 @@ async function cleanupCardWorktrees(
   let removedWorktrees = 0;
   let skippedDirtyWorktrees = 0;
 
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const worktreeDir = path.join(cardWorktreeParent, entry.name);
-    let statusOut: string;
-    try {
-      statusOut = await execGit(['-C', worktreeDir, 'status', '--porcelain']);
-    } catch {
-      skippedDirtyWorktrees += 1;
-      continue;
-    }
-    if (statusOut.trim().length > 0) {
-      skippedDirtyWorktrees += 1;
-      continue;
-    }
-    try {
-      await execGit(['-C', repoDir, 'worktree', 'remove', '--force', worktreeDir]);
+  if (await pathExists(path.join(cardWorktreeDir, '.git'))) {
+    // Per-card worktree layout: .slate-worktrees/<cardShort>
+    const outcome = await tryRemoveCleanWorktree(repoDir, cardWorktreeDir);
+    if (outcome === 'removed') {
       removedWorktrees += 1;
-    } catch {
+    } else {
       skippedDirtyWorktrees += 1;
     }
+  } else {
+    // Legacy per-actor layout: .slate-worktrees/<cardShort>/<actorShort>
+    let entries: Dirent[];
+    try {
+      entries = await readdir(cardWorktreeDir, { withFileTypes: true });
+    } catch {
+      return { removedWorktrees: 0, skippedDirtyWorktrees: 0 };
+    }
+
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const outcome = await tryRemoveCleanWorktree(repoDir, path.join(cardWorktreeDir, entry.name));
+      if (outcome === 'removed') {
+        removedWorktrees += 1;
+      } else {
+        skippedDirtyWorktrees += 1;
+      }
+    }
+    await rmdir(cardWorktreeDir).catch(() => {});
   }
 
   if (removedWorktrees > 0) {
     await execGit(['-C', repoDir, 'worktree', 'prune']).catch(() => {});
   }
-  await rmdir(cardWorktreeParent).catch(() => {});
 
   return { removedWorktrees, skippedDirtyWorktrees };
 }
@@ -114,7 +139,7 @@ export async function cleanupCardWorkspaceFiles(options: {
   let removedWorktrees = 0;
   let skippedDirtyWorktrees = 0;
 
-  // 1. Project-scoped worktrees (.slate-worktrees/<cardShort>/*) & isolated actor dirs (.slate-actors/<cardShort>)
+  // 1. Project-scoped worktrees (.slate-worktrees/<cardShort> or legacy <cardShort>/*) & isolated actor dirs (.slate-actors/<cardShort>)
   const rawRoot = options.projectRootPath?.trim();
   if (rawRoot) {
     const resolvedRoot = resolveUserPath(rawRoot);

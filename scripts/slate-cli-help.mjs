@@ -96,7 +96,7 @@ const COMMAND_HELP = {
   ].join('\n'),
   worktree: [
     '用法：slate worktree [cardId]',
-    '说明：当项目绑定了含提交历史的 Git 仓库且隔离模式非 shared 时，为当前 Agent 创建或复用独立 Git worktree 与专属分支（slate/<cardShort>/<driver>-<actorShort>），并自动上报给协作者状态。',
+    '说明：当项目绑定了含提交历史的 Git 仓库且隔离模式非 shared 时，为当前卡片创建或复用独立 Git worktree 与专属分支（slate/<cardShort>），并自动上报给协作者状态。',
     '示例：slate worktree',
   ].join('\n'),
 };

@@ -6,7 +6,7 @@ export function isGitRepoWithCommit(dir: string): boolean;
 export function ensureGitInfoExclude(dir: string, patterns: string[]): Promise<boolean>;
 export function resolveCardWorktreeTarget(
   repoDir: string,
-  target: { cardId: string; agentId: string; driver: string },
+  target: { cardId: string },
 ): { worktreeDir: string; branch: string };
 export function ensureWorktree(
   repoDir: string,

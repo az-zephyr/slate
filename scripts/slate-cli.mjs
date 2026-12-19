@@ -492,7 +492,7 @@ export function createSlateCommand(request, defaults) {
       if (!targetCardId) throw new Error('请提供 cardId（用法：slate worktree [cardId]）');
       const currentWorkDir = defaults.workDir ?? process.cwd();
 
-      let { projectRoot: rawRootPath, parallelMode, agentId, driver } = defaults;
+      let { projectRoot: rawRootPath, parallelMode } = defaults;
       if ((rawRootPath === undefined || (rawRootPath && parallelMode === undefined)) && defaults.projectId) {
         const project = await request(`/projects/${defaults.projectId}`);
         rawRootPath ??= project?.rootPath ?? null;
@@ -529,20 +529,7 @@ export function createSlateCommand(request, defaults) {
         };
       }
 
-      if (!agentId || !driver) {
-        const me = await request('/agents/me');
-        agentId ??= me?.id;
-        driver ??= me?.driver;
-      }
-      if (!agentId || !driver) {
-        throw new Error('缺少 agentId 或 driver，无法生成 worktree 分支名称');
-      }
-
-      const { worktreeDir, branch } = resolveCardWorktreeTarget(projectRoot, {
-        cardId: targetCardId,
-        agentId,
-        driver,
-      });
+      const { worktreeDir, branch } = resolveCardWorktreeTarget(projectRoot, { cardId: targetCardId });
       const result = await ensureWorktree(projectRoot, worktreeDir, branch);
       if (!result.ok) throw new Error(result.error);
 
