@@ -65,7 +65,7 @@ const COMMAND_HELP = {
   ].join('\n'),
   comment: [
     "用法：slate comment [cardId] <<'JSON' ... JSON",
-    '说明：在卡片评论区发表完成总结、进展汇报、审查意见、附图说明或普通回复（用户主阅读区；text 与 attachmentIds 至少提供其一）。回复特定评论可传 replyTo（支持序号如 "#42" 或完整评论 UUID）；传入 mentions（目标 agentId 数组）可显式唤醒其他在线 Agent（自动排除自身，不传 mentions 不触发同伴）。',
+    '说明：时间线短评与结论交流（长篇分析优先用 slate output；text 与 attachmentIds 至少提供其一）。回复特定评论可传 replyTo（支持序号如 "#42" 或完整评论 UUID）；传入 mentions（目标 agentId 数组）可显式唤醒其他在线 Agent（自动排除自身，不传 mentions 不触发同伴）。',
     '字段：text?, attachmentIds?, replyTo?, mentions?, relatesTo?',
     "示例：slate comment <<'JSON'",
     '{"text":"请协助复核本分支改动","mentions":["<agentId>"],"replyTo":"#42"}',
@@ -133,7 +133,7 @@ export function formatUsage(readOnly = false) {
     '  create   新建任务卡片或拆分子卡',
     '  update   编辑卡片内容或通过 checklistOps 增量更新清单（支持 expectedVersion 乐观锁）',
     '  status   切换状态（todo|doing|review）',
-    '  comment  发表完成总结、进展汇报、审查意见或附图说明（用户主阅读区）',
+    '  comment  发表时间线短评与结论交流（长篇分析优先用 output）',
     '  output   挂载或移除卡片产出物（托管报告 content、--file 上传文件、仓库路径/分支或外链）',
     '  ask      在卡片决策区发起结构化人工决策（不自动发评论，不中断当前进程）',
     '  upload   托管本机图片或普通文件（供卡片附件或评论附件引用；任务交付物请用 output）',

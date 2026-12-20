@@ -411,7 +411,7 @@ export function buildPrompt(options: {
   const triggerBlock = formatTriggerSection(card, triggerEvents, eventsById);
 
   const referenceHint =
-    '评论编号（#数字）用于 replyTo，且界面会自动将正文中的 #数字 渲染为可跳转引用。面向用户引用评论时，先摘录原话或概括观点，再按需附带 #数字 便于跳转，避免只写编号。提及 Git 提交时说明具体改动。';
+    '正文中的 #数字 会渲染为评论跳转链接（亦可用于 replyTo）；面向用户引用评论或提交时需带出要点，避免只写编号。';
   const singleTriggerCommentSeq =
     triggerEvents.length === 1 && triggerEvents[0]!.type === 'comment' ? triggerEvents[0]!.serverSeq : null;
 

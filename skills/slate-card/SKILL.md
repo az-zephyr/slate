@@ -18,7 +18,7 @@ description: Collaborate on Slate Kanban cards using the local `slate` CLI. Only
 | `slate create` | 新建任务卡片或为当前卡**拆分子卡**（传 `parentId`、可选 `defaultAgentId` / `mentions` / `attachmentIds`；传 `mentions` 可显式唤醒对应在线 Agent） | `slate create <<'JSON' ... JSON` |
 | `slate update [cardId]` | 编辑卡片 `title`、`body`、`priority`、`tags`、`checklist` / `checklistOps`、`expectedVersion`（乐观锁防并发踩踏），系统自动生成审计记录 | `slate update <<'JSON' ... JSON` |
 | `slate status <todo\|doing\|review> [cardId]` | 切换工作状态（`done` 由人验收） | `slate status doing` / `slate status review` |
-| `slate comment [cardId]` | 在卡片评论区发表总结、进展、讨论、审查意见或附图说明（`text` 与 `attachmentIds` 至少传其一；回复特定评论可传 `replyTo`；传 `mentions: ["<agentId>"]` 可显式唤醒其他在线 Agent，自动排除自身且不传 `mentions` 不隐式唤醒） | `slate comment <<'JSON' {"text":"..."} JSON` |
+| `slate comment [cardId]` | 在卡片评论区发表简短结论、进展、讨论、审查意见或附图说明（`text` 与 `attachmentIds` 至少传其一；回复特定评论可传 `replyTo`；传 `mentions: ["<agentId>"]` 可显式唤醒其他在线 Agent，自动排除自身且不传 `mentions` 不隐式唤醒） | `slate comment <<'JSON' {"text":"..."} JSON` |
 | `slate output [cardId]` | 挂载或移除卡片产出物：支持 `filename` + `content` 托管 Markdown 报告、`--file <路径>` 上传图片/文档/制品、仓库 `path`/`branch`/外链 `url`，以及 `--delete <outputId>` 移除产出 | `slate output --file ./report.md --filename "调研报告.md"` |
 | `slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mime>]` | 托管本机图片或普通文件；默认返回未绑定 `id` 供 `slate comment` / `slate create` 的 `attachmentIds` 引用，加 `--bind-card` 直接挂到卡片附件区 | `slate upload ./result.png` |
 | `slate ask [cardId]` | 在卡片决策区发起结构化待确认决策并记录 `decision_created` 审计事件（不自动发评论，不中断当前进程；`options` 可省略作开放式提问） | `slate ask <<'JSON' {"question":"...","options":[...]} JSON` |
@@ -84,6 +84,6 @@ slate status review
 3. **卡片各区职责**：
    - **`body` 与 `checklist`**：`body` 承载任务目标、背景约束与验收标准；`checklist` 承载可勾选的独立动作项。
    - **`slate ask`**：在决策区创建结构化待确认项（写入 `decision_created` 事件，不会发评论，也不中止当前进程）；用户拍板后写入 `decision_resolved` 事件并唤醒提问 Agent。
-   - **`slate output`**：挂载独立交付物（托管 Markdown `content`、`--file` 上传制品、仓库路径/分支或外链）；支持 `--delete <outputId>` 移除。
-   - **`slate comment`**：面向用户的卡片评论时间线（支持 `replyTo` 回复特定楼层或 `attachmentIds` 附图）。
+   - **`slate output`**：承载完整分析、多方案对比、长清单、表格或独立交付物（托管 Markdown `content`、`--file` 上传制品、仓库路径/分支或外链）；支持 `--delete <outputId>` 移除。
+   - **`slate comment`**：时间线短评与结论交流区（支持 `replyTo` 回复特定楼层或 `attachmentIds` 附图）；界面会自动折叠超长评论，历史上下文也会在 600 字处截断。正文或产出中已承载的详尽内容无需在评论区跨区复述，评论交代核心结论与指引即可。
 4. **状态权限红线**：Agent 可流转 `todo` / `doing` / `review`，`done` 仅由人验收标记；已处于 `done` 的卡片禁止 Agent 直接改状态（可发表评论）。
