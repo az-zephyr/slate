@@ -21,7 +21,7 @@ import {
 
 export function codexArgs(workDir: string, sessionId?: string, opts?: { skipPermissions?: boolean }) {
   const permissionArgs = opts?.skipPermissions ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--approve-for-me'];
-  const args = ['exec', '--ignore-user-config'];
+  const args = ['exec'];
   if (process.env.CODEX_MODEL) {
     args.push('-m', process.env.CODEX_MODEL);
   }
