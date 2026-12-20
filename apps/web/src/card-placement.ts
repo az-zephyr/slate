@@ -1,5 +1,16 @@
 export type Point = { x: number; y: number };
+export type Size = { width: number; height: number };
+export type Rect = { left: number; top: number; width: number; height: number };
 
 export function placeCard(point: Point, available: number): Point {
   return { x: Math.max(0, Math.min(available, point.x)), y: Math.max(0, point.y) };
+}
+
+export function getGrabOffset(pointer: Point, slotRect: Rect, previewSize: Size): Point {
+  const rx = slotRect.width > 0 ? Math.max(0.15, Math.min(0.85, (pointer.x - slotRect.left) / slotRect.width)) : 0.5;
+  const ry = slotRect.height > 0 ? Math.max(0.15, Math.min(0.85, (pointer.y - slotRect.top) / slotRect.height)) : 0.5;
+  return {
+    x: Math.round(rx * previewSize.width),
+    y: Math.round(ry * previewSize.height),
+  };
 }

@@ -40,6 +40,7 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
     try {
       const defaultCodex = codexArgs('/tmp/work', 'sess-1');
       expect(defaultCodex).toEqual(expect.arrayContaining(['--approve-for-me', 'resume', 'sess-1']));
+      expect(defaultCodex).not.toContain('--ignore-user-config');
       expect(defaultCodex).not.toContain('-m');
       expect(defaultCodex.some(arg => arg.startsWith('model_reasoning_effort='))).toBe(false);
 
