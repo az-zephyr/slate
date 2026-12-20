@@ -669,6 +669,47 @@ body {
   border-radius: 16px;
 }
 
+/* Sticky-note dispenser (card slot) matching paper grain, adhesive top strip & soft shadow */
+.card-slot-sheet {
+  border-color: var(--col-lane-border);
+  background: var(--paper-grain), linear-gradient(180deg, var(--note-top) 8px, var(--note-bg) 8px);
+}
+
+.card-slot-sheet.top {
+  border-color: var(--edge-highlight);
+  box-shadow: var(--note-shadow);
+}
+
+.card-slot:hover .card-slot-sheet.top,
+.card-slot:focus-visible .card-slot-sheet.top {
+  border-color: var(--citrus-border);
+  box-shadow:
+    var(--note-shadow-hover),
+    0 0 0 2px var(--citrus-soft);
+}
+
+.slot-preview:not([hidden]) {
+  border-color: var(--citrus-border);
+  background: var(--paper-grain), linear-gradient(180deg, var(--note-top) 10px, var(--note-bg) 10px);
+  box-shadow:
+    var(--note-shadow-hover),
+    0 0 0 2px var(--citrus-soft);
+}
+
+.slot-preview-tape {
+  background: var(--tape-bg, rgba(255, 250, 240, 0.56));
+  border-color: var(--tape-border, rgba(120, 100, 75, 0.14));
+}
+
+:root[data-theme="dark"] .card-slot-sheet {
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="dark"] .slot-preview-tape {
+  background: rgba(255, 245, 225, 0.14);
+  border-color: rgba(255, 245, 225, 0.12);
+}
+
 .kanban-col {
   border-radius: 16px;
   padding: 12px;
@@ -928,10 +969,14 @@ body {
 .kanban-card.draft-card:focus-visible,
 .kanban-card.draft-card:active:not(.dragging) {
   --elevation: var(--note-shadow-hover);
-  --halo: var(--accent-soft);
-  border-color: var(--accent);
+  --halo: var(--citrus-soft);
+  border-color: var(--citrus-border);
+  background: var(--paper-grain), linear-gradient(180deg, var(--note-top) 10px, var(--note-bg) 10px);
   transform: none;
   z-index: 6;
+}
+.kanban-card.draft-card.has-color {
+  background: var(--paper-grain), linear-gradient(180deg, var(--note-top) 10px, var(--note-bg) 10px);
 }
 .kanban-card.dragging {
   --elevation: var(--note-shadow-hover);
@@ -1868,7 +1913,7 @@ body {
 
 .doc-section,
 .agent-card,
-.draft-card,
+.draft-card:not(.kanban-card),
 .proposal-box,
 .diff-col,
 .revision-row,

@@ -12,12 +12,15 @@ export function CardSlot({
 }) {
   const { t } = useI18n();
   const start = useRef<Point | null>(null);
-  const ghost = useRef<HTMLSpanElement>(null);
+  const ghost = useRef<HTMLDivElement>(null);
   const label = t('board.cardSlot');
+  const shortLabel = t('board.cardSlotShort');
+
   function cancel() {
     start.current = null;
-    ghost.current!.hidden = true;
+    if (ghost.current) ghost.current.hidden = true;
   }
+
   return (
     <>
       <button
@@ -69,14 +72,29 @@ export function CardSlot({
           )
             return;
           const width = el.querySelector('.card-wall-grid')?.firstElementChild?.getBoundingClientRect().width ?? 0;
-          onDrop(placeCard({ x: x - box.left - 24, y: y - box.top - 20 }, box.width - width));
+          onDrop(placeCard({ x: x - box.left - 28, y: y - box.top - 22 }, box.width - width));
         }}
       >
-        <Plus size={24} />
+        <span className="card-slot-sheet back" aria-hidden="true" />
+        <span className="card-slot-sheet mid" aria-hidden="true" />
+        <span className="card-slot-sheet top" aria-hidden="true">
+          <span className="card-slot-badge">
+            <Plus size={14} strokeWidth={2.5} />
+          </span>
+          <span className="card-slot-label">{shortLabel}</span>
+          <span className="card-slot-lines">
+            <span />
+            <span />
+          </span>
+        </span>
       </button>
-      <span hidden ref={ghost} className="slot-preview" aria-hidden="true">
-        <Plus />
-      </span>
+
+      <div hidden ref={ghost} className="slot-preview" aria-hidden="true">
+        <span className="slot-preview-tape" />
+        <span className="slot-preview-title" />
+        <span className="slot-preview-line" />
+        <span className="slot-preview-line short" />
+      </div>
     </>
   );
 }
