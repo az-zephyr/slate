@@ -7,6 +7,7 @@ import {
   formatChecklistMutationError,
   getCommentRoutingHint,
   getEffectiveDefaultAgent,
+  isAgentBusyOnCard,
   isAgentEligibleForProject,
   isVersionConflictError,
 } from '../src/card-drawer/utils.ts';
@@ -24,11 +25,51 @@ function makeAgent(overrides = {}) {
     loginMessage: null,
     hostLabel: null,
     lastSeenAt: null,
-    activeCards: [],
+    activeCards: overrides.activeCards ?? [],
     loginRequest: null,
     createdAt: '2026-12-03T00:00:00.000Z',
   };
 }
+
+test('isAgentBusyOnCard only returns true when active on the target card', () => {
+  const idle = makeAgent({ activeCards: [] });
+  const busyElsewhere = makeAgent({
+    activeCards: [
+      {
+        cardId: 'card-other',
+        title: 'Other',
+        activityText: 'working',
+        workDir: null,
+        branch: null,
+        leaseUntil: '2026-12-20T05:00:00.000Z',
+      },
+    ],
+  });
+  const busyHereAndElsewhere = makeAgent({
+    activeCards: [
+      {
+        cardId: 'card-other',
+        title: 'Other',
+        activityText: 'working',
+        workDir: null,
+        branch: null,
+        leaseUntil: '2026-12-20T05:00:00.000Z',
+      },
+      {
+        cardId: 'card-current',
+        title: 'Current',
+        activityText: 'editing',
+        workDir: null,
+        branch: null,
+        leaseUntil: '2026-12-20T05:00:00.000Z',
+      },
+    ],
+  });
+
+  assert.equal(isAgentBusyOnCard(idle, 'card-current'), false);
+  assert.equal(isAgentBusyOnCard(busyElsewhere, 'card-current'), false);
+  assert.equal(isAgentBusyOnCard(busyHereAndElsewhere, 'card-current'), true);
+});
 
 test('filterMentionCandidates excludes disabled agents and matches name or driver case-insensitively', () => {
   const codex = makeAgent({ id: 'a-codex', name: 'Codex', driver: 'codex', enabled: true });

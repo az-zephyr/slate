@@ -835,6 +835,7 @@ export function CardDrawer({
               <CardCommentsSection
                 key={`comments-${card.id}`}
                 ref={commentsRef}
+                cardId={card.id}
                 projectId={card.projectId}
                 comments={comments}
                 agents={agents}

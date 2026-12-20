@@ -32,7 +32,7 @@ import {
 import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { useI18n } from '../i18n';
 import { formatQuotedCommentText } from './comment-display-utils';
-import { filterMentionCandidates, getCommentRoutingHint, isAgentEligibleForProject } from './utils';
+import { filterMentionCandidates, getCommentRoutingHint, isAgentBusyOnCard, isAgentEligibleForProject } from './utils';
 
 export interface CardCommentComposerHandle {
   jumpToComposer: () => void;
@@ -64,6 +64,7 @@ export type CommentDrafts = Record<string, CommentDraft>;
 
 interface CardCommentComposerProps {
   ref?: Ref<CardCommentComposerHandle>;
+  cardId: string;
   projectId: string;
   projectAgents: AgentInfo[];
   agentById: ReadonlyMap<string, AgentInfo>;
@@ -85,6 +86,7 @@ let commentUploadSeq = 0;
  */
 export function CardCommentComposer({
   ref,
+  cardId,
   projectId,
   projectAgents,
   agentById,
@@ -466,7 +468,7 @@ export function CardCommentComposer({
                 )}
                 <span className="muted xs">
                   {a.online
-                    ? a.activeCards.length
+                    ? isAgentBusyOnCard(a, cardId)
                       ? t('card.comments.agentBusy')
                       : t('card.comments.agentIdle')
                     : t('common.offline')}
