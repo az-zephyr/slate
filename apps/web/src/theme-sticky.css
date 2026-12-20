@@ -289,9 +289,6 @@
 body {
   background-color: var(--bg);
   color: var(--ink);
-  transition:
-    background-color 0.25s var(--ease-out),
-    color 0.25s var(--ease-out);
 }
 
 .app-shell {
@@ -840,10 +837,8 @@ body {
   transform: rotate(var(--tilt));
   /* Cards mount in the destination column on drop. Keep the tilt independent. */
   animation: noteSettle 240ms ease-out;
-  transition:
-    transform 180ms var(--ease-out),
-    box-shadow 180ms var(--ease-out),
-    border-color 160ms ease;
+  /* Avoid animating theme shadows on every card at once. */
+  transition: transform 180ms var(--ease-out);
 }
 
 .kanban-card.tilt-1 {
@@ -1042,6 +1037,7 @@ body {
 }
 
 .kanban-card .tag-chip {
+  transition: none;
   background: rgba(255, 255, 255, 0.48);
   border: 1px solid rgba(0, 0, 0, 0.06);
   color: var(--ink-secondary);
