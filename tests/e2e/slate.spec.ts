@@ -15,19 +15,22 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   await expect(projectTrigger).toBeVisible();
   await expect(projectTrigger).toContainText('默认项目');
 
-  // Open unified lightweight create card composer and create a card with Codex as default agent
+  // Click New Task -> creates an inline blank card directly on the card wall (no modal dialog)
   await page.getByRole('button', { name: '新建任务' }).click();
-  const createModal = page.getByRole('dialog', { name: '新建任务卡片' });
-  await expect(createModal).toBeVisible();
-  await createModal.getByRole('textbox', { name: '任务标题' }).fill('搭建 V2 协同看板');
-  await createModal.getByRole('combobox', { name: '卡片默认 Agent' }).click();
-  await page.getByRole('listbox', { name: '卡片默认 Agent' }).getByRole('option', { name: 'Codex' }).click();
-  await createModal.getByRole('button', { name: /创建卡片/ }).click();
+  await expect(page.getByRole('dialog', { name: '新建任务卡片' })).toHaveCount(0);
+  const draftCard = page.getByRole('form', { name: '新建任务卡片' });
+  await expect(draftCard).toBeVisible();
+  await draftCard.getByRole('textbox', { name: '任务标题' }).fill('搭建 V2 协同看板');
+  await draftCard.getByRole('button', { name: /创建卡片/ }).click();
+  await expect(draftCard).toHaveCount(0);
 
-  // Card drawer opens automatically in open state (avoid strict-mode conflict with board card <h3>)
+  // Open the newly created card from the wall and set Codex as its default agent
+  await page.getByRole('heading', { name: '搭建 V2 协同看板' }).click();
   const drawer = page.getByRole('dialog', { name: '任务卡片详情' });
   await expect(drawer.getByRole('heading', { name: '搭建 V2 协同看板' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('未完成');
+  await drawer.getByRole('combobox', { name: '卡片默认 Agent' }).click();
+  await page.getByRole('listbox', { name: '卡片默认 Agent' }).getByRole('option', { name: 'Codex' }).click();
   await expect(drawer.getByRole('combobox', { name: '卡片默认 Agent' })).toContainText('默认：Codex');
   await expect(page).toHaveURL(/#card=[0-9a-f-]{36}$/);
 

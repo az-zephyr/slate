@@ -13,6 +13,7 @@ import {
   EMPTY_WALL_SIGNALS,
   filterAndSortWallCards,
   getUnreadAgentCommentCount,
+  hasActiveWallSignals,
   parseSeenAgentComments,
   SEARCH_DEBOUNCE_MS,
   SEEN_AGENT_COMMENTS_STORAGE_KEY,
@@ -20,7 +21,6 @@ import {
   syncSeenAgentComments,
 } from './board-state';
 import { CardDrawer } from './CardDrawer';
-import { CreateCardModal } from './CreateCardModal';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { useI18n } from './i18n';
 import { KanbanBoard } from './KanbanBoard';
@@ -57,9 +57,9 @@ export function App() {
     }
   });
 
-  // Full modals
-  const [createCardOpen, setCreateCardOpen] = useState(false);
-  const [createInitialStatus, setCreateInitialStatus] = useState<CardStatus>('open');
+  // Inline blank draft card on wall & project modal
+  const [creatingDraftCard, setCreatingDraftCard] = useState(false);
+  const [draftFocusTick, setDraftFocusTick] = useState(0);
   const [projectModal, setProjectModal] = useState<'create' | 'edit' | null>(null);
 
   const {
@@ -142,37 +142,45 @@ export function App() {
     history.replaceState(null, '', buildCardUrl(location.pathname, location.search, id));
   }, []);
 
-  function openCreateCardModal(status: CardStatus = 'open') {
-    setCreateInitialStatus(status);
-    setCreateCardOpen(true);
-  }
+  const handleSelectProject = useCallback(
+    (projectId: string) => {
+      setCreatingDraftCard(false);
+      selectProject(projectId);
+    },
+    [selectProject],
+  );
 
-  async function handleCardsCreated(createdList: { id: string; defaultAgentId: string | null }[], notice?: string) {
-    setCreateCardOpen(false);
-    await loadAll();
-    const activeSearch = debouncedSearch || search.trim();
-    const hasFilter = Boolean(activeSearch || filterAgentId);
-    if (hasFilter) {
+  const handleChangeWallView = useCallback((view: CardWallView) => {
+    setWallView(view);
+    if (view !== 'open') setCreatingDraftCard(false);
+  }, []);
+
+  const openInlineDraftCard = useCallback(() => {
+    if (!currentProject) return;
+    setWallView('open');
+    setCreatingDraftCard(true);
+    setDraftFocusTick(tick => tick + 1);
+  }, [currentProject]);
+
+  const handleDraftCardCreated = useCallback(
+    async (created: { id: string; defaultAgentId: string | null }) => {
+      setCreatingDraftCard(false);
+      await loadAll();
+      const activeSearch = debouncedSearch || search.trim();
       const hiddenLikely =
-        Boolean(activeSearch) || createdList.some(c => filterAgentId && c.defaultAgentId !== filterAgentId);
+        Boolean(activeSearch) ||
+        Boolean(filterAgentId && created.defaultAgentId !== filterAgentId) ||
+        hasActiveWallSignals(signalFilters);
       if (hiddenLikely) {
         showToast({
-          message: notice || t('app.cardsCreatedHidden', { count: createdList.length }),
-          actionLabel: t('app.clearFiltersToView'),
-          onAction: clearFilters,
+          message: t('app.cardsCreatedHidden', { count: 1 }),
+          actionLabel: t('app.openCreatedCard'),
+          onAction: () => openCard(created.id),
         });
-        return;
       }
-    }
-    if (notice) {
-      showToast({ message: notice });
-    }
-    if (createdList.length === 1) {
-      openCard(createdList[0]!.id);
-    } else if (createdList.length > 1) {
-      showToast({ message: t('app.cardsCreated', { count: createdList.length }) });
-    }
-  }
+    },
+    [loadAll, debouncedSearch, search, filterAgentId, signalFilters, showToast, t, openCard],
+  );
 
   const handleProjectSaved = useCallback(
     (createdProjectId?: string) => {
@@ -334,7 +342,7 @@ export function App() {
           filterAgentId={filterAgentId}
           includeArchived={includeArchived}
           assistantOpen={assistantOpen}
-          onSelectProject={selectProject}
+          onSelectProject={handleSelectProject}
           onCreateProject={() => setProjectModal('create')}
           onEditProject={() => setProjectModal('edit')}
           onSearchChange={setSearch}
@@ -347,7 +355,7 @@ export function App() {
           }}
           onOpenAgents={() => setAgentDrawerOpen(true)}
           onToggleAssistant={() => setAssistantOpen(v => !v)}
-          onCreateCard={() => openCreateCardModal('open')}
+          onCreateCard={openInlineDraftCard}
         />
 
         {error && (
@@ -415,13 +423,17 @@ export function App() {
             initialLoading={initialLoading}
             hasActiveFilter={hasActiveFilter}
             selectedCardId={selectedCardId}
+            creatingDraftCard={creatingDraftCard}
+            draftFocusTick={draftFocusTick}
             currentProject={currentProject}
             agents={agents}
             defaultAgent={defaultAgent}
-            onChangeWallView={setWallView}
+            onChangeWallView={handleChangeWallView}
             onToggleSignalFilter={toggleSignalFilter}
             onClearWallSignals={clearWallSignals}
             onClearAllFilters={clearFilters}
+            onCancelDraftCard={() => setCreatingDraftCard(false)}
+            onDraftCardCreated={handleDraftCardCreated}
             onOpenCard={openCard}
             onToggleStatus={moveCard}
             onStartCard={startCard}
@@ -511,16 +523,6 @@ export function App() {
           </button>
         </div>
       )}
-
-      {/* Unified Lightweight Create Card Composer */}
-      <CreateCardModal
-        open={createCardOpen}
-        initialStatus={createInitialStatus}
-        project={currentProject}
-        agents={agents}
-        onClose={() => setCreateCardOpen(false)}
-        onCreated={handleCardsCreated}
-      />
 
       {/* Project Create/Edit Modal */}
       <ProjectModal

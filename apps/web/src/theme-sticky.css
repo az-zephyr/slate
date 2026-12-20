@@ -923,6 +923,16 @@ body {
   transform: translateY(-2px);
   z-index: 6;
 }
+.kanban-card.draft-card,
+.kanban-card.draft-card:hover,
+.kanban-card.draft-card:focus-visible,
+.kanban-card.draft-card:active:not(.dragging) {
+  --elevation: var(--note-shadow-hover);
+  --halo: var(--accent-soft);
+  border-color: var(--accent);
+  transform: none;
+  z-index: 6;
+}
 .kanban-card.dragging {
   --elevation: var(--note-shadow-hover);
   opacity: 0.58;

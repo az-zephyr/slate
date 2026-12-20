@@ -88,6 +88,7 @@ export const en: Record<MessageKey, string> = {
   'statusBar.total': '{count} tasks',
 
   'app.cardsCreatedHidden': 'Created {count} cards (may be hidden by active filters)',
+  'app.openCreatedCard': 'Open card',
   'app.cardCreatedHidden': 'Card created (may be hidden by active filters)',
   'app.clearFiltersToView': 'Clear filters',
   'app.openCardToView': 'Open card',
@@ -355,6 +356,7 @@ export const en: Record<MessageKey, string> = {
   'createCard.titlePlaceholder': 'Task title…',
   'createCard.bodyOptionalLabel': 'Description (optional)',
   'createCard.bodyPlaceholder': 'Add context, acceptance criteria, or paste screenshots / logs…',
+  'createCard.inlineBodyPlaceholder': 'Add notes (optional)…',
   'createCard.propertiesAria': 'Card properties',
   'createCard.initialColumn': 'Initial column',
   'createCard.priority': 'Priority',

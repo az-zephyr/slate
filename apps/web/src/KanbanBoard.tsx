@@ -21,6 +21,7 @@ import {
   hasActiveWallSignals,
 } from './board-state';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
+import { InlineDraftCard } from './InlineDraftCard';
 import { getCardStatusLabel, getPriorityLabel, useI18n } from './i18n';
 import { MovableCard } from './MovableCard';
 import { getCardTiltVariant } from './theme';
@@ -36,6 +37,8 @@ export interface KanbanBoardProps {
   initialLoading: boolean;
   hasActiveFilter: boolean;
   selectedCardId: string | null;
+  creatingDraftCard: boolean;
+  draftFocusTick: number;
   currentProject: Project | null;
   agents: AgentInfo[];
   defaultAgent: AgentInfo | null;
@@ -43,6 +46,8 @@ export interface KanbanBoardProps {
   onToggleSignalFilter: (key: keyof CardWallSignalFilters) => void;
   onClearWallSignals: () => void;
   onClearAllFilters: () => void;
+  onCancelDraftCard: () => void;
+  onDraftCardCreated: (created: { id: string; defaultAgentId: string | null }) => Promise<void>;
   onOpenCard: (cardId: string) => void;
   onToggleStatus: (cardId: string, status: CardStatus) => Promise<void>;
   onStartCard: (cardId: string) => Promise<void>;
@@ -317,6 +322,8 @@ export const KanbanBoard = memo(function KanbanBoard({
   initialLoading,
   hasActiveFilter,
   selectedCardId,
+  creatingDraftCard,
+  draftFocusTick,
   currentProject,
   agents,
   defaultAgent,
@@ -324,6 +331,8 @@ export const KanbanBoard = memo(function KanbanBoard({
   onToggleSignalFilter,
   onClearWallSignals,
   onClearAllFilters,
+  onCancelDraftCard,
+  onDraftCardCreated,
   onOpenCard,
   onToggleStatus,
   onStartCard,
@@ -354,6 +363,7 @@ export const KanbanBoard = memo(function KanbanBoard({
   );
 
   const wallSignalsActive = hasActiveWallSignals(signalFilters);
+  const showDraftCard = creatingDraftCard && wallView === 'open';
   const showEmptyFiltered = cards.length === 0 && (wallSignalsActive || hasActiveFilter);
 
   return (
@@ -438,7 +448,7 @@ export const KanbanBoard = memo(function KanbanBoard({
             </div>
           ))}
         </div>
-      ) : cards.length === 0 ? (
+      ) : cards.length === 0 && !showDraftCard ? (
         <div className="wall-empty-state">
           <p className="wall-empty-text">
             {showEmptyFiltered
@@ -459,6 +469,16 @@ export const KanbanBoard = memo(function KanbanBoard({
         </div>
       ) : (
         <div className="card-wall-grid" style={{ position: 'relative', userSelect: 'none' }}>
+          {showDraftCard && (
+            <InlineDraftCard
+              key={currentProject?.id ?? 'none'}
+              project={currentProject}
+              agents={agents}
+              focusTick={draftFocusTick}
+              onCancel={onCancelDraftCard}
+              onCreated={onDraftCardCreated}
+            />
+          )}
           {cards.map(card => {
             const cardDefaultAgent = card.defaultAgentId ? (agentById.get(card.defaultAgentId) ?? null) : null;
             const effectiveAgent = currentProject

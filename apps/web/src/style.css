@@ -1573,6 +1573,72 @@ textarea {
   align-items: start;
 }
 
+.kanban-card.draft-card {
+  cursor: default;
+  user-select: text;
+}
+.draft-card-content {
+  gap: 8px;
+}
+.draft-card-title {
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.42;
+  color: var(--ink);
+  outline: none;
+}
+.draft-card-title::placeholder {
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+.draft-card-body {
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  outline: none;
+  resize: none;
+  min-height: 54px;
+  max-height: 160px;
+}
+.draft-card-body::placeholder {
+  color: var(--ink-muted);
+}
+.draft-card-error {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--danger);
+  background: var(--danger-soft);
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+}
+.draft-card-foot {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.draft-card-foot-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.draft-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .wall-empty-state {
   display: flex;
   flex-direction: column;

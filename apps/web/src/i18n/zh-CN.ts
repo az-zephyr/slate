@@ -86,6 +86,7 @@ export const zhCN = {
   'statusBar.total': '共 {count} 项任务',
 
   'app.cardsCreatedHidden': '已创建 {count} 张卡片（可能被当前筛选隐藏）',
+  'app.openCreatedCard': '打开查看',
   'app.cardCreatedHidden': '已创建卡片（可能被当前筛选隐藏）',
   'app.clearFiltersToView': '清空筛选查看',
   'app.openCardToView': '打开查看',
@@ -348,6 +349,7 @@ export const zhCN = {
   'createCard.titlePlaceholder': '任务标题…',
   'createCard.bodyOptionalLabel': '任务文档（可选）',
   'createCard.bodyPlaceholder': '补充背景、验收要点，或直接粘贴截图 / 日志…',
+  'createCard.inlineBodyPlaceholder': '补充说明（可选）…',
   'createCard.propertiesAria': '卡片属性',
   'createCard.initialColumn': '初始列',
   'createCard.priority': '优先级',
