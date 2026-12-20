@@ -8,14 +8,13 @@ import { useI18n } from './i18n';
 export interface InlineDraftCardProps {
   project: Project | null;
   agents: AgentInfo[];
-  focusTick: number;
   onCancel: () => void;
   onCreated: (created: { id: string; defaultAgentId: string | null }) => Promise<void>;
 }
 
 const BODY_MAX_HEIGHT_PX = 160;
 
-export function InlineDraftCard({ project, agents, focusTick, onCancel, onCreated }: InlineDraftCardProps) {
+export function InlineDraftCard({ project, agents, onCancel, onCreated }: InlineDraftCardProps) {
   const { t } = useI18n();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -38,12 +37,11 @@ export function InlineDraftCard({ project, agents, focusTick, onCancel, onCreate
   const canCreate = Boolean(project && trimmedTitle);
 
   useEffect(() => {
-    if (focusTick <= 0) return;
     const input = titleInputRef.current;
     if (!input) return;
     input.focus();
     input.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [focusTick]);
+  }, []);
 
   async function submitCard() {
     if (!project || submitting || !trimmedTitle) return;

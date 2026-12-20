@@ -77,7 +77,7 @@ export const en: Record<MessageKey, string> = {
   'topbar.agentsOnline': '{count} agents online',
   'topbar.assistantTooltip': 'Workspace Assistant (Ctrl/⌘ + K)',
   'topbar.assistantLabel': 'Assistant',
-  'topbar.newCard': 'New Task',
+  'board.cardSlot': 'Drag onto the board to create a card or click to add at the top',
 
   'statusBar.ariaLabel': 'Workspace and board status bar',
   'statusBar.pendingDecisions': '{count} pending · Click to review',

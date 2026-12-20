@@ -12,7 +12,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { DriverGlyph } from './BrandMarks';
 import {
   type CardWallSignalCounts,
@@ -20,7 +20,9 @@ import {
   type CardWallView,
   hasActiveWallSignals,
 } from './board-state';
+import { CardSlot } from './CardSlot';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
+import type { Point } from './card-placement';
 import { InlineDraftCard } from './InlineDraftCard';
 import { getCardStatusLabel, getPriorityLabel, useI18n } from './i18n';
 import { MovableCard } from './MovableCard';
@@ -37,8 +39,6 @@ export interface KanbanBoardProps {
   initialLoading: boolean;
   hasActiveFilter: boolean;
   selectedCardId: string | null;
-  creatingDraftCard: boolean;
-  draftFocusTick: number;
   currentProject: Project | null;
   agents: AgentInfo[];
   defaultAgent: AgentInfo | null;
@@ -46,7 +46,6 @@ export interface KanbanBoardProps {
   onToggleSignalFilter: (key: keyof CardWallSignalFilters) => void;
   onClearWallSignals: () => void;
   onClearAllFilters: () => void;
-  onCancelDraftCard: () => void;
   onDraftCardCreated: (created: { id: string; defaultAgentId: string | null }) => Promise<void>;
   onOpenCard: (cardId: string) => void;
   onToggleStatus: (cardId: string, status: CardStatus) => Promise<void>;
@@ -322,8 +321,6 @@ export const KanbanBoard = memo(function KanbanBoard({
   initialLoading,
   hasActiveFilter,
   selectedCardId,
-  creatingDraftCard,
-  draftFocusTick,
   currentProject,
   agents,
   defaultAgent,
@@ -331,7 +328,6 @@ export const KanbanBoard = memo(function KanbanBoard({
   onToggleSignalFilter,
   onClearWallSignals,
   onClearAllFilters,
-  onCancelDraftCard,
   onDraftCardCreated,
   onOpenCard,
   onToggleStatus,
@@ -363,146 +359,182 @@ export const KanbanBoard = memo(function KanbanBoard({
   );
 
   const wallSignalsActive = hasActiveWallSignals(signalFilters);
-  const showDraftCard = creatingDraftCard && wallView === 'open';
+  const [draft, setDraft] = useState<{ point: Point | null } | null>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const showDraftCard = !!draft && wallView === 'open';
   const showEmptyFiltered = cards.length === 0 && (wallSignalsActive || hasActiveFilter);
 
   return (
-    <section className="card-wall-shell" aria-busy={initialLoading} aria-label={t('board.wallAriaLabel')}>
-      <div className="card-wall-toolbar">
-        <div className="wall-view-tabs" role="tablist" aria-label={t('board.wallAriaLabel')}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={wallView === 'open'}
-            className={`wall-view-tab ${wallView === 'open' ? 'active' : ''}`}
-            onClick={() => onChangeWallView('open')}
-          >
-            <span className="status-dot tiny open" aria-hidden="true" />
-            <span>{getCardStatusLabel(t, 'open')}</span>
-            <span className="wall-tab-count">{openCount}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={wallView === 'done'}
-            className={`wall-view-tab ${wallView === 'done' ? 'active' : ''}`}
-            onClick={() => onChangeWallView('done')}
-          >
-            <span className="status-dot tiny done" aria-hidden="true" />
-            <span>{getCardStatusLabel(t, 'done')}</span>
-            <span className="wall-tab-count">{doneCount}</span>
-          </button>
-        </div>
+    <div className="wall-frame">
+      <section className="card-wall-shell" aria-busy={initialLoading} aria-label={t('board.wallAriaLabel')}>
+        <div className="card-wall-toolbar">
+          <div className="wall-view-tabs" role="tablist" aria-label={t('board.wallAriaLabel')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={wallView === 'open'}
+              className={`wall-view-tab ${wallView === 'open' ? 'active' : ''}`}
+              onClick={() => onChangeWallView('open')}
+            >
+              <span className="status-dot tiny open" aria-hidden="true" />
+              <span>{getCardStatusLabel(t, 'open')}</span>
+              <span className="wall-tab-count">{openCount}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={wallView === 'done'}
+              className={`wall-view-tab ${wallView === 'done' ? 'active' : ''}`}
+              onClick={() => {
+                setDraft(null);
+                onChangeWallView('done');
+              }}
+            >
+              <span className="status-dot tiny done" aria-hidden="true" />
+              <span>{getCardStatusLabel(t, 'done')}</span>
+              <span className="wall-tab-count">{doneCount}</span>
+            </button>
+          </div>
 
-        <div className="wall-toolbar-right">
-          <div className="wall-signal-chips">
-            <button
-              type="button"
-              aria-pressed={signalFilters.running}
-              className={`wall-signal-chip ${signalFilters.running ? 'active' : ''} ${signalCounts.running > 0 ? 'has-count' : 'is-zero'}`}
-              onClick={() => onToggleSignalFilter('running')}
-            >
-              <span
-                className={`wall-signal-dot running ${signalCounts.running > 0 ? 'pulse' : ''}`}
-                aria-hidden="true"
-              />
-              <span>{t('board.signalRunning')}</span>
-              <span className="wall-signal-count">{signalCounts.running}</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={signalFilters.pendingDecision}
-              className={`wall-signal-chip decision ${signalFilters.pendingDecision ? 'active' : ''} ${signalCounts.pendingDecision > 0 ? 'has-alert' : 'is-zero'}`}
-              onClick={() => onToggleSignalFilter('pendingDecision')}
-            >
-              <span className="wall-signal-dot decision" aria-hidden="true" />
-              <span>{t('board.signalPendingDecision')}</span>
-              <span className="wall-signal-count">{signalCounts.pendingDecision}</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={signalFilters.unread}
-              className={`wall-signal-chip unread ${signalFilters.unread ? 'active' : ''} ${signalCounts.unread > 0 ? 'has-count' : 'is-zero'}`}
-              onClick={() => onToggleSignalFilter('unread')}
-            >
-              <span className="wall-signal-dot unread" aria-hidden="true" />
-              <span>{t('board.signalUnread')}</span>
-              <span className="wall-signal-count">{signalCounts.unread}</span>
-            </button>
-            {wallSignalsActive && (
-              <button type="button" className="wall-signal-clear" onClick={onClearWallSignals}>
-                <X size={12} /> {t('board.clearWallFilters')}
+          <div className="wall-toolbar-right">
+            <div className="wall-signal-chips">
+              <button
+                type="button"
+                aria-pressed={signalFilters.running}
+                className={`wall-signal-chip ${signalFilters.running ? 'active' : ''} ${signalCounts.running > 0 ? 'has-count' : 'is-zero'}`}
+                onClick={() => onToggleSignalFilter('running')}
+              >
+                <span
+                  className={`wall-signal-dot running ${signalCounts.running > 0 ? 'pulse' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{t('board.signalRunning')}</span>
+                <span className="wall-signal-count">{signalCounts.running}</span>
               </button>
-            )}
+              <button
+                type="button"
+                aria-pressed={signalFilters.pendingDecision}
+                className={`wall-signal-chip decision ${signalFilters.pendingDecision ? 'active' : ''} ${signalCounts.pendingDecision > 0 ? 'has-alert' : 'is-zero'}`}
+                onClick={() => onToggleSignalFilter('pendingDecision')}
+              >
+                <span className="wall-signal-dot decision" aria-hidden="true" />
+                <span>{t('board.signalPendingDecision')}</span>
+                <span className="wall-signal-count">{signalCounts.pendingDecision}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={signalFilters.unread}
+                className={`wall-signal-chip unread ${signalFilters.unread ? 'active' : ''} ${signalCounts.unread > 0 ? 'has-count' : 'is-zero'}`}
+                onClick={() => onToggleSignalFilter('unread')}
+              >
+                <span className="wall-signal-dot unread" aria-hidden="true" />
+                <span>{t('board.signalUnread')}</span>
+                <span className="wall-signal-count">{signalCounts.unread}</span>
+              </button>
+              {wallSignalsActive && (
+                <button type="button" className="wall-signal-clear" onClick={onClearWallSignals}>
+                  <X size={12} /> {t('board.clearWallFilters')}
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      {initialLoading ? (
-        <div className="card-wall-grid">
-          {['s1', 's2', 's3', 's4', 's5', 's6'].map(id => (
-            <div key={id} className="kanban-card-skeleton" aria-hidden="true">
-              <span className="skeleton-line w-75" />
-              <span className="skeleton-line w-100" />
-              <span className="skeleton-line w-45" />
+        <div className="wall-surface" ref={surface}>
+          {initialLoading ? (
+            <div className="card-wall-grid">
+              {['s1', 's2', 's3', 's4', 's5', 's6'].map(id => (
+                <div key={id} className="kanban-card-skeleton" aria-hidden="true">
+                  <span className="skeleton-line w-75" />
+                  <span className="skeleton-line w-100" />
+                  <span className="skeleton-line w-45" />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      ) : cards.length === 0 && !showDraftCard ? (
-        <div className="wall-empty-state">
-          <p className="wall-empty-text">
-            {showEmptyFiltered
-              ? t('board.emptyFilteredWall')
-              : wallView === 'open'
-                ? t('board.emptyOpenWall')
-                : t('board.emptyDoneWall')}
-          </p>
-          {wallSignalsActive ? (
-            <button type="button" className="btn ghost sm" onClick={onClearWallSignals}>
-              <RotateCcw size={13} /> {t('board.clearWallFilters')}
-            </button>
-          ) : hasActiveFilter ? (
-            <button type="button" className="btn ghost sm" onClick={onClearAllFilters}>
-              <RotateCcw size={13} /> {t('app.clearFilters')}
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <div className="card-wall-grid" style={{ position: 'relative', userSelect: 'none' }}>
-          {showDraftCard && (
-            <InlineDraftCard
-              key={currentProject?.id ?? 'none'}
-              project={currentProject}
-              agents={agents}
-              focusTick={draftFocusTick}
-              onCancel={onCancelDraftCard}
-              onCreated={onDraftCardCreated}
-            />
+          ) : cards.length === 0 && !showDraftCard ? (
+            <div className="wall-empty-state">
+              <p className="wall-empty-text">
+                {showEmptyFiltered
+                  ? t('board.emptyFilteredWall')
+                  : wallView === 'open'
+                    ? t('board.emptyOpenWall')
+                    : t('board.emptyDoneWall')}
+              </p>
+              {wallSignalsActive ? (
+                <button type="button" className="btn ghost sm" onClick={onClearWallSignals}>
+                  <RotateCcw size={13} /> {t('board.clearWallFilters')}
+                </button>
+              ) : hasActiveFilter ? (
+                <button type="button" className="btn ghost sm" onClick={onClearAllFilters}>
+                  <RotateCcw size={13} /> {t('app.clearFilters')}
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <div className="card-wall-grid" style={{ position: 'relative', userSelect: 'none' }}>
+              {showDraftCard && (
+                <div
+                  className="draft-position"
+                  style={
+                    draft.point
+                      ? {
+                          position: 'absolute',
+                          gridColumn: '1 / 2',
+                          width: '100%',
+                          top: draft.point.y,
+                          transform: `translateX(min(${draft.point.x}px, 100cqw - 100%))`,
+                        }
+                      : undefined
+                  }
+                >
+                  <InlineDraftCard
+                    key={currentProject?.id ?? 'none'}
+                    project={currentProject}
+                    agents={agents}
+                    onCancel={() => setDraft(null)}
+                    onCreated={async created => {
+                      if (draft.point) {
+                        try {
+                          localStorage.setItem(`slate.placement.open.${created.id}`, JSON.stringify(draft.point));
+                        } catch (error) {
+                          console.warn(error);
+                        }
+                      }
+                      setDraft(null);
+                      await onDraftCardCreated(created);
+                    }}
+                  />
+                </div>
+              )}
+              {cards.map(card => {
+                const cardDefaultAgent = card.defaultAgentId ? (agentById.get(card.defaultAgentId) ?? null) : null;
+                const effectiveAgent = currentProject
+                  ? getEffectiveDefaultAgent(cardDefaultAgent, defaultAgent, currentProject.id)
+                  : null;
+                return (
+                  <MovableCard key={card.id} storageKey={`slate.placement.${wallView}.${card.id}`}>
+                    <KanbanCard
+                      card={card}
+                      unreadAgentComments={unreadAgentCommentCounts?.[card.id] ?? 0}
+                      selected={selectedCardId === card.id}
+                      cardDefaultAgent={cardDefaultAgent}
+                      workspaceDefaultAgentId={defaultAgent?.id ?? null}
+                      effectiveAgent={effectiveAgent}
+                      onOpen={onOpenCard}
+                      onStart={handleStart}
+                      onStop={handleStop}
+                      onToggleStatus={handleToggleStatus}
+                    />
+                  </MovableCard>
+                );
+              })}
+            </div>
           )}
-          {cards.map(card => {
-            const cardDefaultAgent = card.defaultAgentId ? (agentById.get(card.defaultAgentId) ?? null) : null;
-            const effectiveAgent = currentProject
-              ? getEffectiveDefaultAgent(cardDefaultAgent, defaultAgent, currentProject.id)
-              : null;
-            return (
-              <MovableCard key={card.id} storageKey={`slate.placement.${wallView}.${card.id}`}>
-                <KanbanCard
-                  card={card}
-                  unreadAgentComments={unreadAgentCommentCounts?.[card.id] ?? 0}
-                  selected={selectedCardId === card.id}
-                  cardDefaultAgent={cardDefaultAgent}
-                  workspaceDefaultAgentId={defaultAgent?.id ?? null}
-                  effectiveAgent={effectiveAgent}
-                  onOpen={onOpenCard}
-                  onStart={handleStart}
-                  onStop={handleStop}
-                  onToggleStatus={handleToggleStatus}
-                />
-              </MovableCard>
-            );
-          })}
         </div>
+      </section>
+      {wallView === 'open' && !draft && currentProject && !initialLoading && (
+        <CardSlot surface={surface} onDrop={point => setDraft({ point })} />
       )}
-    </section>
+    </div>
   );
 });

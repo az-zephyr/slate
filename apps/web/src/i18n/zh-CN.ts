@@ -75,7 +75,7 @@ export const zhCN = {
   'topbar.agentsOnline': '{count} 个 Agent 在线',
   'topbar.assistantTooltip': '空间助手 (Ctrl/⌘ + K)',
   'topbar.assistantLabel': '助手',
-  'topbar.newCard': '新建任务',
+  'board.cardSlot': '拖到看板上新建卡片，或点击在首位添加',
 
   'statusBar.ariaLabel': '工作空间与看板状态栏',
   'statusBar.pendingDecisions': '{count} 项待确认 · 点击处理',

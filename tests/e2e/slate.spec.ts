@@ -15,17 +15,23 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   await expect(projectTrigger).toBeVisible();
   await expect(projectTrigger).toContainText('默认项目');
 
-  // Click New Task -> creates an inline blank card directly on the card wall (no modal dialog)
-  await page.getByRole('button', { name: '新建任务' }).click();
+  // Release a blank card onto the wall, then submit the inline draft.
+  const slot = page.getByRole('button', { name: /拖到看板/ });
+  await slot.dragTo(page.locator('.wall-surface'), { targetPosition: { x: 480, y: 210 } });
   await expect(page.getByRole('dialog', { name: '新建任务卡片' })).toHaveCount(0);
   const draftCard = page.getByRole('form', { name: '新建任务卡片' });
-  await expect(draftCard).toBeVisible();
+  await expect(draftCard.getByRole('textbox', { name: '任务标题' })).toBeFocused();
+  const origin = await page.locator('.draft-position').boundingBox();
   await draftCard.getByRole('textbox', { name: '任务标题' }).fill('搭建 V2 协同看板');
-  await draftCard.getByRole('button', { name: /创建卡片/ }).click();
+  await draftCard.getByRole('textbox', { name: '任务标题' }).press('Enter');
   await expect(draftCard).toHaveCount(0);
 
   // Open the newly created card from the wall and set Codex as its default agent
-  await page.getByRole('heading', { name: '搭建 V2 协同看板' }).click();
+  const heading = page.getByRole('heading', { name: '搭建 V2 协同看板' });
+  await expect(heading).toBeVisible();
+  const saved = await page.locator('.card-wall-grid > div').filter({ has: heading }).boundingBox();
+  expect(saved).toMatchObject({ x: origin?.x, y: origin?.y, width: origin?.width });
+  await heading.click();
   const drawer = page.getByRole('dialog', { name: '任务卡片详情' });
   await expect(drawer.getByRole('heading', { name: '搭建 V2 协同看板' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('未完成');

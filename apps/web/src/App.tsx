@@ -58,8 +58,6 @@ export function App() {
   });
 
   // Inline blank draft card on wall & project modal
-  const [creatingDraftCard, setCreatingDraftCard] = useState(false);
-  const [draftFocusTick, setDraftFocusTick] = useState(0);
   const [projectModal, setProjectModal] = useState<'create' | 'edit' | null>(null);
 
   const {
@@ -142,29 +140,8 @@ export function App() {
     history.replaceState(null, '', buildCardUrl(location.pathname, location.search, id));
   }, []);
 
-  const handleSelectProject = useCallback(
-    (projectId: string) => {
-      setCreatingDraftCard(false);
-      selectProject(projectId);
-    },
-    [selectProject],
-  );
-
-  const handleChangeWallView = useCallback((view: CardWallView) => {
-    setWallView(view);
-    if (view !== 'open') setCreatingDraftCard(false);
-  }, []);
-
-  const openInlineDraftCard = useCallback(() => {
-    if (!currentProject) return;
-    setWallView('open');
-    setCreatingDraftCard(true);
-    setDraftFocusTick(tick => tick + 1);
-  }, [currentProject]);
-
   const handleDraftCardCreated = useCallback(
     async (created: { id: string; defaultAgentId: string | null }) => {
-      setCreatingDraftCard(false);
       await loadAll();
       const activeSearch = debouncedSearch || search.trim();
       const hiddenLikely =
@@ -342,7 +319,7 @@ export function App() {
           filterAgentId={filterAgentId}
           includeArchived={includeArchived}
           assistantOpen={assistantOpen}
-          onSelectProject={handleSelectProject}
+          onSelectProject={selectProject}
           onCreateProject={() => setProjectModal('create')}
           onEditProject={() => setProjectModal('edit')}
           onSearchChange={setSearch}
@@ -355,7 +332,6 @@ export function App() {
           }}
           onOpenAgents={() => setAgentDrawerOpen(true)}
           onToggleAssistant={() => setAssistantOpen(v => !v)}
-          onCreateCard={openInlineDraftCard}
         />
 
         {error && (
@@ -413,6 +389,7 @@ export function App() {
         {/* Workspace Split: Adaptive Card Wall + Optional Docked Project Assistant */}
         <div className="workspace-split">
           <KanbanBoard
+            key={currentProject?.id}
             cards={visibleWallCards}
             wallView={wallView}
             openCount={cardsByColumn.open.length}
@@ -423,16 +400,13 @@ export function App() {
             initialLoading={initialLoading}
             hasActiveFilter={hasActiveFilter}
             selectedCardId={selectedCardId}
-            creatingDraftCard={creatingDraftCard}
-            draftFocusTick={draftFocusTick}
             currentProject={currentProject}
             agents={agents}
             defaultAgent={defaultAgent}
-            onChangeWallView={handleChangeWallView}
+            onChangeWallView={setWallView}
             onToggleSignalFilter={toggleSignalFilter}
             onClearWallSignals={clearWallSignals}
             onClearAllFilters={clearFilters}
-            onCancelDraftCard={() => setCreatingDraftCard(false)}
             onDraftCardCreated={handleDraftCardCreated}
             onOpenCard={openCard}
             onToggleStatus={moveCard}
