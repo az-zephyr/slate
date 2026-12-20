@@ -1,9 +1,7 @@
 import { type AgentInfo, type CardStatus, driverLabels, type Priority } from '@slate/contracts';
 
 export const COLUMNS: { id: CardStatus; dotColor: string }[] = [
-  { id: 'todo', dotColor: '#2563eb' },
-  { id: 'doing', dotColor: '#ff6b35' },
-  { id: 'review', dotColor: '#eab308' },
+  { id: 'open', dotColor: '#2563eb' },
   { id: 'done', dotColor: '#06d6a0' },
 ];
 

@@ -7,7 +7,7 @@
 - `packages/contracts`（`@slate/contracts`）：前后端与接入程序共享的 Zod 校验与 TypeScript 合约。
 - `apps/api`（`@slate/api`）：Fastify + SQLite 单体 API、服务端 `@` 路由、SSE 事件流、项目助手任务编排、结构化决策与本地产出文件安全预览。
 - `apps/agent`（`@slate/agent`）：多驱动本地 CLI 接入程序（`CliDriver` 抽象、Git Worktree / 独立目录隔离、按 `agentId` 独立锁、单 Agent 跨卡并发调度（默认并发 5，支持 `--concurrency` / `SLATE_AGENT_CONCURRENCY`，同卡串行、同工作目录互斥）、心跳、执行期 401 鉴权追踪、项目助手执行与 SSE 唤醒）。
-- `apps/web`（`@slate/web`）：四列拖拽看板、AI 建卡与手动建卡弹窗、停靠式项目助手面板、单栏活文档 + Issue 评论区与待确认决策抽屉、独立只读审计弹窗与本机 Agent 管理面板。
+- `apps/web`（`@slate/web`）：二态（未完成 / 已完成）自适应卡片墙与多 Agent 协作信号筛选（运行中 / 待拍板 / 未读）、AI 建卡与手动建卡弹窗、停靠式项目助手面板、单栏活文档 + Issue 评论区与待确认决策抽屉、独立只读审计弹窗与本机 Agent 管理面板。
 - `scripts/slate-cli.mjs` & `skills/slate-card/SKILL.md`：供本地 CLI 调用的统一 `slate` 工具与协作说明。
 
 ## 数据模型（`001`–`015` 迁移）
@@ -17,7 +17,7 @@
 | `projects` | 项目、绑定真实本机目录 `root_path`、项目默认 Agent `default_agent_id` 与工作区隔离策略 `parallel_mode` |
 | `agents` | 已注册的本地 CLI Agent（`codex / claude-code / antigravity / pi-agent`，`015_relax_driver_check.sql` 起以小写安全 slug 结构约束兜底）、Bearer 凭据哈希、`auth_mode`、心跳在线态与登录态 |
 | `agent_login_requests` | 仅用于 `device_flow` 类驱动（如 Codex）的设备授权登录流程 |
-| `cards` | 人机共编的任务卡片：标题、Markdown `body`、`status (todo/doing/review/done)`、优先级、可选预设颜色 `color (red/orange/yellow/green/blue/purple/gray)`（`010_card_color.sql`）、标签、`checklist`、`outputs`、卡片默认 Agent `default_agent_id`（`004_card_default_agent.sql`）、父子关系与归档 |
+| `cards` | 人机共编的任务卡片：标题、Markdown `body`、`status (open/done)`（`017_simplify_card_status.sql` 收敛为人类二态生命周期标记）、优先级、可选预设颜色 `color (red/orange/yellow/green/blue/purple/gray)`（`010_card_color.sql`）、标签、`checklist`、`outputs`、卡片默认 Agent `default_agent_id`（`004_card_default_agent.sql`）、父子关系与归档 |
 | `card_revisions` | 每次卡片内容编辑自动保存的只读 `before_snapshot / after_snapshot` 审计快照 |
 | `card_participants` | 单卡多 Agent 实时参与情况、工作目录/分支、120s 可续租的处理租约 `processing_until`，以及上轮执行终态 `last_outcome / last_outcome_event_id / last_outcome_summary`（`007_participant_last_outcome.sql`、`014_drop_participant_state.sql` 移除冗余 `state` 列） |
 | `event_counter / card_events` | 全局单调 `server_seq` 事件流，持久化服务端解析出的 `mentions`、`targetActorIds` 与 `routingReason` |
@@ -41,9 +41,9 @@
 
 ## 核心协同规则
 
-1. **权限、并发防踩踏与只读审计**：人与 Agent 均可建卡/拆子卡、编辑正文/清单/标签、上传附件、挂载产出并自由流转 `todo / doing / review`；`done` 仅由人验收标记。每次编辑均写入 `card_revisions` 只读审计快照（不做虚假回退）；`PATCH /v1/cards/:id` 支持可选 `expectedVersion` 乐观锁（冲突返回 `409` 与自愈提示）与 `checklistOps`（`add / update / remove`）局部增量更新，防止人机共编或多 Agent 同卡并行互相覆盖。`GET /v1/cards/:id` 支持 `?includeRevisions=false&eventLimit=N` 裁剪，`slate read` 与卡片初始 Prompt 默认跳过全量 `revisions` 快照并截断最近事件，更早时间线通过 `slate events` 按游标分页拉取。
-2. **状态冲突自感知与 CLI 自愈闭环**：若卡片已处于目标状态（例如并行伙伴已推到 `review`），`POST /v1/cards/:id/status` 返回 `{ changed: false, currentStatus, lastStatusChange, recentOutputs, hint }`，由 Agent 自主决定用 `slate comment` 或 `slate output` 补充信息；`slate` CLI 完整展开 Zod 参数校验明细、冲突详情与各子命令 `--help`，并补齐 `slate agents` 只读协作者查询与 `slate upload` 附件上传。
-3. **两层默认 Agent 与服务端路由**：支持「项目默认 Agent → 卡片默认 Agent（`cards.default_agent_id`，为空时跟随项目默认）」两层配置。人类新建 `todo` 卡片时不立即唤醒 Agent；点击待办卡「执行」或将卡片从 `todo` 移入 `doing` 时，自动唤醒该卡的有效默认 Agent；点击抽屉内「AI 规划」或在新建弹窗下拉选择「创建并让 AI 规划」（`POST /v1/cards/:id/clarify`）会写入独立系统事件 `card_clarify_requested`（`011_card_clarify_event.sql`，仅记录于审计日志、不污染评论区）并唤醒有效默认 Agent 只读规划卡片、保持当前状态不变；将卡片移回 `todo` 时，自动停止该卡正在运行的 Agent；协作者上轮执行以 `failed` / `no_write` / `stopped` 结束且卡片未归档/未完成时，可在协作者状态条点击「重试」（`POST /v1/cards/:id/agents/:agentId/retry`），写入独立事件 `agent_retry_requested`（`016_agent_retry_event.sql`，不污染评论区）定向唤醒该 Agent 重跑。卡内评论由服务端原子解析 `targetActorIds`（显式 `@mentions` > 回复目标 > 卡片默认 Agent > 单参与者 > 项目默认 Agent），并通过 SSE `wake` 推送给对应接入进程；Agent 忙碌期间收到的同卡多条排队事件会自动合并为 1 轮处理。
+1. **权限、并发防踩踏与只读审计**：人与 Agent 均可建卡/拆子卡、编辑正文/清单/标签、上传附件与挂载产出；`status (open / done)` 仅作为人类生命周期标记，由人手动切换且不触发任何 Agent 启停（Agent 不修改卡片状态，CLI 已移除 `slate status`）。每次编辑均写入 `card_revisions` 只读审计快照（不做虚假回退）；`PATCH /v1/cards/:id` 支持可选 `expectedVersion` 乐观锁（冲突返回 `409` 与自愈提示）与 `checklistOps`（`add / update / remove`）局部增量更新，防止人机共编或多 Agent 同卡并行互相覆盖。`GET /v1/cards/:id` 支持 `?includeRevisions=false&eventLimit=N` 裁剪，`slate read` 与卡片初始 Prompt 默认跳过全量 `revisions` 快照并截断最近事件，更早时间线通过 `slate events` 按游标分页拉取。
+2. **CLI 自愈闭环**：`slate` CLI 完整展开 Zod 参数校验明细、冲突详情与各子命令 `--help`，并提供 `slate agents` 只读协作者查询与 `slate upload` 附件上传。
+3. **两层默认 Agent、显式启停与服务端路由**：支持「项目默认 Agent → 卡片默认 Agent（`cards.default_agent_id`，为空时跟随项目默认）」两层配置。新建卡片默认静默创建（传 `autoStart: true` 或 `@mentions` 时显式唤醒）；点击卡片「执行」（`POST /v1/cards/:id/start`）写入 `agent_start_requested`（`017_simplify_card_status.sql`）并显式唤醒有效默认 Agent；停止通过显式 `POST /v1/cards/:id/agents/:agentId/stop` 触发（卡面支持单停或停止全部，标记「已完成」不会停止运行中的 Agent）；点击抽屉内「AI 规划」（`POST /v1/cards/:id/clarify`）写入独立系统事件 `card_clarify_requested`（`011_card_clarify_event.sql`，仅记录于审计日志、不污染评论区）并唤醒有效默认 Agent 只读规划卡片；协作者上轮执行以 `failed` / `no_write` / `stopped` 结束且卡片未归档/未完成时，可在协作者状态条点击「重试」（`POST /v1/cards/:id/agents/:agentId/retry`），写入独立事件 `agent_retry_requested`（`016_agent_retry_event.sql`）定向唤醒该 Agent 重跑。卡内评论由服务端原子解析 `targetActorIds`（显式 `@mentions` > 回复目标 > 卡片默认 Agent > 单参与者 > 项目默认 Agent），并通过 SSE `wake` 推送给对应接入进程；Agent 忙碌期间收到的同卡多条排队事件会自动合并为 1 轮处理。
    - 卡片评论按主评论分组，外层主评论按原有发表顺序倒序排列（最新在前，不受子回复影响顶楼），楼内回复按时间倒序平铺（最新在前），默认显示最新两条并在回复区底部提供「共 N 条回复，点击查看 / 收起」；单条长评论统一按约 6 行折叠。前端沿 `replyTo` 确定所属主楼，提交和唤醒仍使用直接回复对象。楼内的「回复 @昵称」仅用于定位原回复，不写入正文或 `mentions`。
 4. **结构化人机拍板（`slate ask`）**：Agent 遇到需要人工拍板的分支时可创建 `card_decisions` 待确认项，并写入独立审计事件 `decision_created`（不向评论区重复发问，响应返回客观状态 `hint`，不中断当前进程；`clearProcessing` 同步认领决策写入不误判 `no_write`），看板与状态栏高亮聚合待确认数，协作者列表直接由未决 `card_decisions` 推导「等待你确认决策」展示；人在卡片抽屉一键选择或回复后，写入独立审计与唤醒事件 `decision_resolved`（`013_decision_resolved_event.sql`，不向评论区追加自动评论）并定向唤醒提问 Agent 继续推进，已拍板的决策记录集中在决策区折叠展示。
 5. **项目助手与 AI 建卡（只读看板 CLI + 无交互权限）**：通过 `project_assistant_runs` 复用本机 CLI 能力整理建卡草稿或提出看板整理提案（新建/更新/归档卡片）。驱动层统一开启 `skipPermissions: true`（避免各 CLI 沙箱阻断本机 `127.0.0.1` 回环与非交互只读命令），同时仅注入只读模式 `slate` CLI（仅开放 `list / read / events / agents`，硬拦截所有看板写命令），并在 Prompt 中约束仅起草卡片/提案、不直接修改本地文件；所有看板写入动作必须经由人确认 `proposals` 后才会应用。

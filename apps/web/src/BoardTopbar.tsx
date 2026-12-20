@@ -1,5 +1,5 @@
 import type { AgentInfo, Project } from '@slate/contracts';
-import { Plus, Search, SquareTerminal, X } from 'lucide-react';
+import { Search, SquareTerminal, X } from 'lucide-react';
 import { FilterPopover } from './FilterPopover';
 import { useI18n } from './i18n';
 import { ProjectMenu } from './ProjectMenu';
@@ -23,7 +23,6 @@ export interface BoardTopbarProps {
   onResetFilters: () => void;
   onOpenAgents: () => void;
   onToggleAssistant: () => void;
-  onCreateCard: () => void;
 }
 
 export function BoardTopbar({
@@ -45,7 +44,6 @@ export function BoardTopbar({
   onResetFilters,
   onOpenAgents,
   onToggleAssistant,
-  onCreateCard,
 }: BoardTopbarProps) {
   const { t } = useI18n();
   const onlineAgents = agents.filter(a => a.online);
@@ -157,9 +155,6 @@ export function BoardTopbar({
           >
             <SquareTerminal size={14} />
             <span className="assistant-trigger-label">{t('topbar.assistantLabel')}</span>
-          </button>
-          <button type="button" className="btn primary small" onClick={onCreateCard}>
-            <Plus size={15} /> {t('topbar.newCard')}
           </button>
         </div>
       </div>

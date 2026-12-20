@@ -1,3 +1,5 @@
+import type { CardStatus, CardSummary } from '@slate/contracts';
+
 export const SEARCH_DEBOUNCE_MS = 220;
 export const SELECTED_PROJECT_STORAGE_KEY = 'slate.selectedProjectId';
 export const SEEN_AGENT_COMMENTS_STORAGE_KEY = 'slate.seenAgentComments';
@@ -165,4 +167,77 @@ export function getUnreadAgentCommentCount(card: CardAgentCommentCursor, state: 
   const agentCount = parseNonNegativeInt(card.agentCommentCount);
   const seenCount = entry?.count ?? 0;
   return Math.max(1, agentCount - seenCount);
+}
+
+export type CardWallView = CardStatus;
+
+export interface CardWallSignalFilters {
+  running: boolean;
+  pendingDecision: boolean;
+  unread: boolean;
+}
+
+export interface CardWallSignalCounts {
+  running: number;
+  pendingDecision: number;
+  unread: number;
+}
+
+export const EMPTY_WALL_SIGNALS: CardWallSignalFilters = {
+  running: false,
+  pendingDecision: false,
+  unread: false,
+};
+
+export function hasActiveWallSignals(signals: CardWallSignalFilters): boolean {
+  return signals.running || signals.pendingDecision || signals.unread;
+}
+
+export function hasRunningParticipants(card: Pick<CardSummary, 'participants'>): boolean {
+  return card.participants.some(p => p.processing);
+}
+
+export function sortWallCards(cards: readonly CardSummary[], view: CardWallView): CardSummary[] {
+  return [...cards].sort((a, b) => {
+    if (view === 'done') {
+      const aTime = a.completedAt ?? a.updatedAt;
+      const bTime = b.completedAt ?? b.updatedAt;
+      const diff = bTime.localeCompare(aTime);
+      if (diff !== 0) return diff;
+    }
+    const createdDiff = b.createdAt.localeCompare(a.createdAt);
+    if (createdDiff !== 0) return createdDiff;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export function countWallSignals(
+  cards: readonly CardSummary[],
+  unreadCounts: Readonly<Record<string, number>>,
+): CardWallSignalCounts {
+  let running = 0;
+  let pendingDecision = 0;
+  let unread = 0;
+  for (const card of cards) {
+    if (hasRunningParticipants(card)) running += 1;
+    if (card.pendingDecisionCount > 0) pendingDecision += 1;
+    if ((unreadCounts[card.id] ?? 0) > 0) unread += 1;
+  }
+  return { running, pendingDecision, unread };
+}
+
+export function filterAndSortWallCards(
+  cards: readonly CardSummary[],
+  view: CardWallView,
+  signals: CardWallSignalFilters,
+  unreadCounts: Readonly<Record<string, number>>,
+): CardSummary[] {
+  const matched = cards.filter(card => {
+    if (card.status !== view) return false;
+    if (signals.running && !hasRunningParticipants(card)) return false;
+    if (signals.pendingDecision && card.pendingDecisionCount <= 0) return false;
+    if (signals.unread && (unreadCounts[card.id] ?? 0) <= 0) return false;
+    return true;
+  });
+  return sortWallCards(matched, view);
 }

@@ -199,16 +199,17 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
     ).json();
     expect(filtered.map((c: { id: string }) => c.id)).toContain(card.id);
 
-    // 3. Moving todo -> doing wakes card default agent (Claude) instead of project default (Codex)
-    await app.inject({
+    // 3. Explicit POST /start wakes card default agent (Claude) instead of project default (Codex)
+    const startRes = await app.inject({
       method: 'POST',
-      url: `/v1/cards/${card.id}/status`,
-      payload: { status: 'doing' },
+      url: `/v1/cards/${card.id}/start`,
+      payload: {},
     });
+    expect(startRes.statusCode).toBe(201);
     const afterStart = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
-    const statusEv = afterStart.events.find((ev: { type: string }) => ev.type === 'status_changed');
-    expect(statusEv.data.targetActorIds).toEqual([regClaude.agent.id]);
-    expect(statusEv.data.routingReason).toBe('default_agent');
+    const startEv = afterStart.events.find((ev: { type: string }) => ev.type === 'agent_start_requested');
+    expect(startEv.data.targetActorIds).toEqual([regClaude.agent.id]);
+    expect(startEv.data.routingReason).toBe('start');
 
     // 4. Even after another agent participates, unmentioned comment still routes to card default agent (Claude)
     await app.inject({
@@ -395,7 +396,7 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: '执行中移回待办测试', status: 'doing' },
+        payload: { projectId: project.id, title: '状态与运行解耦测试', autoStart: true },
       })
     ).json();
 
@@ -407,30 +408,45 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       payload: { eventId: card.events[0].id, activityText: '正在写代码' },
     });
 
-    // Human moves card back to todo -> automatically pauses participant and emits agent_stop_requested
-    const moveRes = await app.inject({
+    // While running, starting the same agent again returns 409
+    const busyStart = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/start`,
+      payload: {},
+    });
+    expect(busyStart.statusCode).toBe(409);
+
+    // Human marks card done -> strictly a human marker, MUST NOT stop running agent
+    const doneRes = await app.inject({
       method: 'POST',
       url: `/v1/cards/${card.id}/status`,
-      payload: { status: 'todo' },
+      payload: { status: 'done' },
     });
-    expect(moveRes.statusCode).toBe(200);
+    expect(doneRes.statusCode).toBe(200);
 
     const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
-    expect(detail.status).toBe('todo');
+    expect(detail.status).toBe('done');
     expect('state' in detail.participants[0]).toBe(false);
-    expect(detail.participants[0].lastOutcome).toBe('stopped');
-    expect(detail.participants[0].lastOutcomeSummary).toBe('卡片已移回待办，已自动停止');
-    expect(detail.participants[0].processing).toBe(false);
+    expect(detail.participants[0].processing).toBe(true);
+    expect(detail.events.filter((e: { type: string }) => e.type === 'agent_stop_requested')).toHaveLength(0);
 
-    const stopEv = detail.events.find((e: { type: string }) => e.type === 'agent_stop_requested');
-    expect(stopEv).toBeTruthy();
-    expect(stopEv.data.targetActorIds).toEqual([reg.agent.id]);
-    expect(stopEv.data.reason).toBe('moved_to_todo');
+    // Starting on a done card is rejected with 400
+    const startDoneRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/start`,
+      payload: {},
+    });
+    expect(startDoneRes.statusCode).toBe(400);
 
-    // Moving an already-idle card from review -> todo does not emit an extra stop event
-    await app.inject({ method: 'POST', url: `/v1/cards/${card.id}/status`, payload: { status: 'review' } });
-    await app.inject({ method: 'POST', url: `/v1/cards/${card.id}/status`, payload: { status: 'todo' } });
+    // Explicit stop stops the running agent cleanly
+    const stopRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/agents/${reg.agent.id}/stop`,
+    });
+    expect(stopRes.statusCode).toBe(201);
     const detail2 = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    expect(detail2.participants[0].processing).toBe(false);
+    expect(detail2.participants[0].lastOutcome).toBe('stopped');
     expect(detail2.events.filter((e: { type: string }) => e.type === 'agent_stop_requested')).toHaveLength(1);
   });
 
@@ -602,7 +618,7 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: '运行中待删卡', status: 'doing' },
+        payload: { projectId: project.id, title: '运行中待删卡', autoStart: true },
       })
     ).json();
 
@@ -719,7 +735,7 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: 'Web 看板与接入程序分离', status: 'todo' },
+        payload: { projectId: project.id, title: 'Web 看板与接入程序分离', status: 'open' },
       })
     ).json();
 
@@ -739,7 +755,7 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
     expect(ev.data.routingReason).toBe('default_agent');
 
     const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
-    expect(detail.status).toBe('todo');
+    expect(detail.status).toBe('open');
     expect(detail.commentCount).toBe(0);
 
     // Agents cannot invoke clarify endpoint
@@ -774,7 +790,7 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: '执行失败重试', status: 'doing' },
+        payload: { projectId: project.id, title: '执行失败重试', autoStart: true },
       })
     ).json();
 

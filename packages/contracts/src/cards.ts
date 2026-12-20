@@ -37,14 +37,14 @@ export const cardCreateSchema = z
     defaultAgentId: z.string().uuid().nullable().optional(),
     title: shortText,
     body: longText.default(''),
-    status: cardStatusSchema.default('todo'),
+    status: cardStatusSchema.default('open'),
     priority: prioritySchema.default('medium'),
     color: cardColorSchema.nullable().optional(),
     tags: z.array(tagSchema).max(20).default([]),
     checklist: checklistSchema.default([]),
     mentions: z.array(z.string().uuid()).max(10).default([]),
     attachmentIds: z.array(z.string().uuid()).max(CARD_MAX_ATTACHMENTS).default([]),
-    skipDefaultAgent: z.boolean().default(false),
+    autoStart: z.boolean().default(false),
   })
   .strict();
 export type CardCreateInput = z.infer<typeof cardCreateSchema>;
@@ -125,6 +125,14 @@ export const cardClarifySchema = z
   })
   .strict();
 export type CardClarifyInput = z.infer<typeof cardClarifySchema>;
+
+export const cardStartSchema = z
+  .object({
+    agentId: z.string().uuid().optional(),
+    note: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+export type CardStartInput = z.infer<typeof cardStartSchema>;
 
 const commentReplyRefSchema = z.union([
   z.string().uuid(),
@@ -241,7 +249,15 @@ export interface CardRevision {
   createdAt: string;
 }
 
-export type RoutingReason = 'mention' | 'reply' | 'sole_participant' | 'default_agent' | 'stop' | 'retry' | 'none';
+export type RoutingReason =
+  | 'mention'
+  | 'reply'
+  | 'sole_participant'
+  | 'default_agent'
+  | 'start'
+  | 'stop'
+  | 'retry'
+  | 'none';
 
 export type CardEventType =
   | 'card_created'
@@ -250,6 +266,7 @@ export type CardEventType =
   | 'status_changed'
   | 'output_added'
   | 'revision_reverted'
+  | 'agent_start_requested'
   | 'agent_stop_requested'
   | 'agent_retry_requested'
   | 'card_clarify_requested'

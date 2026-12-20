@@ -247,7 +247,7 @@ export class AgentLoop {
         ![
           'card_created',
           'comment',
-          'status_changed',
+          'agent_start_requested',
           'agent_retry_requested',
           'card_clarify_requested',
           'decision_resolved',

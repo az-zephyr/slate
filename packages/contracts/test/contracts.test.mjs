@@ -88,7 +88,7 @@ test('cardCreateSchema and cardUpdateSchema reject duplicate checklist IDs and u
   assert.equal(createOk.success, true);
   if (createOk.success) {
     assert.equal(createOk.data.title, '新任务');
-    assert.equal(createOk.data.status, 'todo');
+    assert.equal(createOk.data.status, 'open');
     assert.equal(createOk.data.priority, 'medium');
     assert.equal(createOk.data.checklist.length, 2);
   }
@@ -353,8 +353,8 @@ test('assistantRunResultSchema enforces unique proposal IDs and cardRef IDs', ()
   const dupRefs = assistantRunResultSchema.safeParse({
     reply: '分析完成',
     cardRefs: [
-      { cardId: VALID_UUID_1, title: '卡片 A', status: 'doing' },
-      { cardId: VALID_UUID_1, title: '卡片 A 重复', status: 'doing' },
+      { cardId: VALID_UUID_1, title: '卡片 A', status: 'open' },
+      { cardId: VALID_UUID_1, title: '卡片 A 重复', status: 'open' },
     ],
   });
   assert.equal(dupRefs.success, false);
@@ -367,7 +367,7 @@ test('assistantRunResultSchema enforces unique proposal IDs and cardRef IDs', ()
     result: {
       reply: '已整理',
       cardRefs: [
-        { cardId: VALID_UUID_1, title: '卡片 A', status: 'doing' },
+        { cardId: VALID_UUID_1, title: '卡片 A', status: 'open' },
         { cardId: VALID_UUID_2, title: '卡片 B', status: 'done' },
       ],
       proposals: [
@@ -410,8 +410,9 @@ test('project, agent, comment, status, and processing schemas enforce strict con
   assert.equal(agentRegisterSchema.safeParse({ name: 'Codex', driver: 'invalid-driver' }).success, false);
   assert.equal(agentUpdateSchema.safeParse({ enabled: false, projectId: VALID_UUID_1 }).success, true);
 
-  assert.equal(cardStatusChangeSchema.safeParse({ status: 'review', position: 0, note: '已完成' }).success, true);
-  assert.equal(cardStatusChangeSchema.safeParse({ status: 'review', position: -1 }).success, false);
+  assert.equal(cardStatusChangeSchema.safeParse({ status: 'done', position: 0, note: '已完成' }).success, true);
+  assert.equal(cardStatusChangeSchema.safeParse({ status: 'done', position: -1 }).success, false);
+  assert.equal(cardStatusChangeSchema.safeParse({ status: 'review' }).success, false);
 
   assert.equal(commentCreateSchema.safeParse({ text: '   ' }).success, false);
   const okComment = commentCreateSchema.safeParse({ text: ' 请验收 ', mentions: [VALID_UUID_1] });

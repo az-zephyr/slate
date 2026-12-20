@@ -13,8 +13,7 @@ import { formatApiError, formatUsage, resolveHelp } from './slate-cli-help.mjs';
 
 export { formatApiError, formatUsage };
 
-const ALLOWED_STATUSES = new Set(['todo', 'doing', 'review']);
-const LIST_STATUSES = new Set(['todo', 'doing', 'review', 'done']);
+const LIST_STATUSES = new Set(['open', 'done']);
 const READ_ONLY_COMMANDS = new Set(['list', 'read', 'show', 'events', 'agents']);
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const DEFAULT_READ_EVENT_LIMIT = 30;
@@ -275,7 +274,7 @@ export function createSlateCommand(request, defaults) {
         if (!val) throw new Error(`参数 ${flag} 缺少值`);
         if (flag === '--status') {
           if (!LIST_STATUSES.has(val)) {
-            throw new Error('list --status 仅支持 todo|doing|review|done');
+            throw new Error('list --status 仅支持 open|done');
           }
           qs.set('status', val);
         } else if (flag === '--search') qs.set('search', val);
@@ -407,20 +406,6 @@ export function createSlateCommand(request, defaults) {
         throw new Error('update 需要从 stdin 传入 JSON 对象');
       }
       return compactCardMutation(await request(`/cards/${cardId}`, { method: 'PATCH', body: inputObj }));
-    }
-
-    if (command === 'status') {
-      const nextStatus = argv[0];
-      const cardId = argv[1] ?? defaults.cardId;
-      if (!nextStatus || !ALLOWED_STATUSES.has(nextStatus)) {
-        throw new Error('status 用法：slate status <todo|doing|review> [cardId]（可从 stdin 附 {"note":"..."}）');
-      }
-      if (!cardId) throw new Error('请提供 cardId');
-      const note = inputObj && typeof inputObj.note === 'string' ? inputObj.note : undefined;
-      return request(`/cards/${cardId}/status`, {
-        method: 'POST',
-        body: { status: nextStatus, ...(note ? { note } : {}) },
-      });
     }
 
     if (command === 'comment') {
@@ -597,7 +582,7 @@ export function createSlateCommand(request, defaults) {
     }
 
     throw new Error(
-      `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, status, comment, output, ask, upload, worktree（运行 slate --help 查看说明）`,
+      `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, comment, output, ask, upload, worktree（运行 slate --help 查看说明）`,
     );
   };
 }
@@ -654,7 +639,7 @@ export async function main(
         return 0;
       }
       throw new Error(
-        `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, status, comment, output, ask, upload, worktree（运行 slate --help 查看说明）`,
+        `未知 slate 子命令：${command}。可用命令：list, read, events, agents, create, update, comment, output, ask, upload, worktree（运行 slate --help 查看说明）`,
       );
     }
 

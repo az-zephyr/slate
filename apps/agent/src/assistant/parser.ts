@@ -1,5 +1,4 @@
 import type {
-  AgentAllowedStatus,
   AssistantCardDraft,
   AssistantCardRef,
   AssistantProposalAction,
@@ -10,8 +9,7 @@ import type {
 } from '@slate/contracts';
 
 const VALID_PRIORITIES = new Set<Priority>(['high', 'medium', 'low']);
-const VALID_AGENT_STATUSES = new Set<AgentAllowedStatus>(['todo', 'doing', 'review']);
-const VALID_STATUSES = new Set<CardStatus>(['todo', 'doing', 'review', 'done']);
+const VALID_STATUSES = new Set<CardStatus>(['open', 'done']);
 const FENCE_START_RE = /```(?:slate-json|json)\b/i;
 
 export function extractVisibleStreamState(raw: string): {
@@ -104,10 +102,7 @@ function sanitizeDraft(
   if (!title) return null;
 
   const body = typeof obj.body === 'string' ? obj.body.trim().slice(0, 50000) : '';
-  const status: AgentAllowedStatus =
-    typeof obj.status === 'string' && VALID_AGENT_STATUSES.has(obj.status as AgentAllowedStatus)
-      ? (obj.status as AgentAllowedStatus)
-      : 'todo';
+  const status: CardStatus = 'open';
   const priority: Priority =
     typeof obj.priority === 'string' && VALID_PRIORITIES.has(obj.priority as Priority)
       ? (obj.priority as Priority)
@@ -272,7 +267,7 @@ function sanitizeProposals(
         summary: (summary || `新建卡片《${draft.title}》`).slice(0, 200),
         draft,
         mentions,
-        skipDefaultAgent: Boolean(obj.skipDefaultAgent),
+        autoStart: Boolean(obj.autoStart),
       });
     }
   }

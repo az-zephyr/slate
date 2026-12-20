@@ -7,7 +7,7 @@ import test from 'node:test';
 import { createSlateCommand, formatApiError, loadRuntime, main } from './slate-cli.mjs';
 import { createBufferWriter, setupRuntimeFixture } from './slate-cli-test-helpers.mjs';
 
-test('slate CLI supports full card editing, filtering, events, and status commands', async () => {
+test('slate CLI supports full card editing, filtering, events, and rejects removed status command', async () => {
   const calls = [];
   const cmd = createSlateCommand(
     async (suffix, opts = {}) => {
@@ -17,14 +17,13 @@ test('slate CLI supports full card editing, filtering, events, and status comman
     { cardId: 'card-1', projectId: 'proj-1' },
   );
 
-  await cmd('list', ['--status', 'doing', '--search', '登录', '--tag', '后端', '--parent', 'card-0']);
+  await cmd('list', ['--status', 'open', '--search', '登录', '--tag', '后端', '--parent', 'card-0']);
   await cmd('read', []);
   await cmd('show', ['card-8']);
   await cmd('events', []);
   await cmd('events', ['42', '50', 'card-9']);
   await cmd('create', [], { title: '子任务', parentId: 'card-1' });
   await cmd('update', [], { body: '新正文', tags: ['前端'] });
-  await cmd('status', ['review'], { note: '已完成' });
   await cmd('comment', [], { text: '补充说明' });
   await cmd('output', [], { label: '页面组件', path: 'src/App.tsx' });
   await cmd('ask', [], { question: '选哪个方案？', options: ['页内弹窗', '跳转页面'] });
@@ -39,7 +38,7 @@ test('slate CLI supports full card editing, filtering, events, and status comman
 
   assert.equal(
     calls[0].suffix,
-    '/cards?projectId=proj-1&status=doing&search=%E7%99%BB%E5%BD%95&tag=%E5%90%8E%E7%AB%AF&parentId=card-0',
+    '/cards?projectId=proj-1&status=open&search=%E7%99%BB%E5%BD%95&tag=%E5%90%8E%E7%AB%AF&parentId=card-0',
   );
   assert.equal(calls[1].suffix, '/cards/card-1?includeRevisions=false&eventLimit=30');
   assert.equal(calls[2].suffix, '/cards/card-8?includeRevisions=false&eventLimit=30');
@@ -49,15 +48,13 @@ test('slate CLI supports full card editing, filtering, events, and status comman
   assert.equal(calls[5].body.projectId, 'proj-1');
   assert.equal(calls[6].method, 'PATCH');
   assert.equal(calls[6].body.body, '新正文');
-  assert.equal(calls[7].suffix, '/cards/card-1/status');
-  assert.equal(calls[7].body.status, 'review');
-  assert.equal(calls[8].suffix, '/cards/card-1/comments');
-  assert.equal(calls[9].suffix, '/cards/card-1/outputs');
-  assert.equal(calls[10].suffix, '/cards/card-1/decisions');
-  assert.equal(calls[10].body.options[0].label, '页内弹窗');
-  assert.equal(calls[10].body.options[0].recommended, true);
-  assert.equal(calls[11].suffix, '/cards/card-2/decisions');
-  assert.deepEqual(calls[11].body, {
+  assert.equal(calls[7].suffix, '/cards/card-1/comments');
+  assert.equal(calls[8].suffix, '/cards/card-1/outputs');
+  assert.equal(calls[9].suffix, '/cards/card-1/decisions');
+  assert.equal(calls[9].body.options[0].label, '页内弹窗');
+  assert.equal(calls[9].body.options[0].recommended, true);
+  assert.equal(calls[10].suffix, '/cards/card-2/decisions');
+  assert.deepEqual(calls[10].body, {
     question: '是否切换存储策略？',
     context: '需要确认迁移窗口',
     options: [
@@ -66,7 +63,7 @@ test('slate CLI supports full card editing, filtering, events, and status comman
     ],
   });
 
-  await assert.rejects(() => cmd('status', ['done']), /todo\|doing\|review/);
+  await assert.rejects(() => cmd('status', ['done']), /未知 slate 子命令/);
   await assert.rejects(() => cmd('list', ['--status']), /缺少值/);
   await assert.rejects(() => cmd('list', ['--unknown', '1']), /不支持的 list 参数/);
   await assert.rejects(() => cmd('events', ['-1']), /events 参数格式/);
@@ -98,19 +95,14 @@ test('slate list validates --status values and allows done status', async () => 
     { cardId: 'card-1', projectId: 'proj-1' },
   );
 
-  for (const status of ['todo', 'doing', 'review', 'done']) {
+  for (const status of ['open', 'done']) {
     await cmd('list', ['--status', status]);
   }
-  assert.deepEqual(calls, [
-    '/cards?projectId=proj-1&status=todo',
-    '/cards?projectId=proj-1&status=doing',
-    '/cards?projectId=proj-1&status=review',
-    '/cards?projectId=proj-1&status=done',
-  ]);
+  assert.deepEqual(calls, ['/cards?projectId=proj-1&status=open', '/cards?projectId=proj-1&status=done']);
 
-  await assert.rejects(() => cmd('list', ['--status', 'archived']), /list --status 仅支持 todo\|doing\|review\|done/);
-  await assert.rejects(() => cmd('list', ['--status', 'invalid']), /list --status 仅支持 todo\|doing\|review\|done/);
-  assert.equal(calls.length, 4);
+  await assert.rejects(() => cmd('list', ['--status', 'doing']), /list --status 仅支持 open\|done/);
+  await assert.rejects(() => cmd('list', ['--status', 'invalid']), /list --status 仅支持 open\|done/);
+  assert.equal(calls.length, 2);
 });
 
 test('slate ask validates options shape, label, count, and id uniqueness locally', async () => {
@@ -277,7 +269,7 @@ test('main prints usage for help and executes authenticated GET/POST requests', 
   assert.equal(requests[1].init.headers['content-type'], 'application/json');
   assert.deepEqual(JSON.parse(requests[1].init.body), { text: '来自 CLI 的进展汇报' });
 
-  // status should skip stdin when running on an interactive TTY
+  // read should skip stdin when running on an interactive TTY
   const stdoutTty = createBufferWriter();
   const stderrTty = createBufferWriter();
   const ttyStdin = {
@@ -290,10 +282,9 @@ test('main prints usage for help and executes authenticated GET/POST requests', 
       };
     },
   };
-  const ttyCode = await main(fixture.configFile, ['status', 'doing'], ttyStdin, stdoutTty, stderrTty, fetcher);
+  const ttyCode = await main(fixture.configFile, ['read'], ttyStdin, stdoutTty, stderrTty, fetcher);
   assert.equal(ttyCode, 0);
   assert.equal(stderrTty.output(), '');
-  assert.deepEqual(JSON.parse(requests[2].init.body), { status: 'doing' });
 });
 
 test('main validates stdin errors, redacts Bearer token in API errors, and appends network error codes', async t => {

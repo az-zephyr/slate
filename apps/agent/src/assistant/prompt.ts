@@ -4,10 +4,8 @@ import { resolveUserPath } from '../local.js';
 export const ASSISTANT_INLINE_CARD_LIMIT = 30;
 
 const STATUS_DISPLAY_ORDER: Record<CardStatus, number> = {
-  doing: 0,
-  review: 1,
-  todo: 2,
-  done: 3,
+  open: 0,
+  done: 1,
 };
 
 function formatAssistantAttachments(attachments: CardAttachment[] | undefined): string[] {
@@ -23,14 +21,14 @@ function formatAssistantAttachments(attachments: CardAttachment[] | undefined): 
 }
 
 function summarizeBoardOverview(cards: CardSummary[]): string {
-  const counts: Record<CardStatus, number> = { todo: 0, doing: 0, review: 0, done: 0 };
+  const counts: Record<CardStatus, number> = { open: 0, done: 0 };
   let pendingDecisions = 0;
   for (const c of cards) {
     counts[c.status] += 1;
     pendingDecisions += c.pendingDecisionCount;
   }
   const decisionSuffix = pendingDecisions > 0 ? `，待确认决策 ${pendingDecisions} 项` : '';
-  return `共 ${cards.length} 张（todo ${counts.todo} / doing ${counts.doing} / review ${counts.review} / done ${counts.done}${decisionSuffix}）`;
+  return `共 ${cards.length} 张（未完成 ${counts.open} / 已完成 ${counts.done}${decisionSuffix}）`;
 }
 
 function selectPriorityCards(cards: CardSummary[], limit: number): CardSummary[] {
@@ -174,7 +172,7 @@ export function buildAssistantPrompt(
             {
               title: '清晰具体的任务标题',
               body: '背景目标与边界约束（不重复 checklist）',
-              status: 'todo',
+              status: 'open',
               priority: 'medium',
               tags: ['前端'],
               checklist: ['具体可勾选动作一', '具体可勾选动作二'],
@@ -202,7 +200,7 @@ export function buildAssistantPrompt(
     '```slate-json',
     JSON.stringify(
       {
-        cardRefs: [{ cardId: '真实卡片UUID', title: '卡片标题', status: 'doing', note: '简短标注' }],
+        cardRefs: [{ cardId: '真实卡片UUID', title: '卡片标题', status: 'open', note: '简短标注' }],
         proposals: [
           {
             id: 'p1',
@@ -226,7 +224,7 @@ export function buildAssistantPrompt(
             draft: {
               title: '子卡标题',
               body: '目标与边界约束（不重复 checklist）',
-              status: 'todo',
+              status: 'open',
               priority: 'medium',
               tags: ['前端'],
               checklist: ['具体可勾选动作一'],
@@ -234,7 +232,7 @@ export function buildAssistantPrompt(
               parentId: null,
             },
             mentions: [],
-            skipDefaultAgent: false,
+            autoStart: false,
           },
         ],
       },

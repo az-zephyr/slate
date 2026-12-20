@@ -11,13 +11,12 @@ description: Collaborate on Slate Kanban cards using the local `slate` CLI. Only
 
 | 命令 | 说明 | 示例 |
 | --- | --- | --- |
-| `slate list [--status ...] [--search ...] [--tag ...] [--parent ...] [--limit N] [--offset N]` | 查看当前项目下的精简任务卡片索引与状态分布（默认前 30 条） | `slate list --status doing --tag 后端` |
+| `slate list [--status ...] [--search ...] [--tag ...] [--parent ...] [--limit N] [--offset N]` | 查看当前项目下的精简任务卡片索引与状态分布（默认前 30 条） | `slate list --status open --tag 后端` |
 | `slate read [cardId] [--events N] [--with-revisions]` | 读取卡片快照：正文、清单、附件（含本机 `localPath`）、产出、待确认决策、并行参与者与最近事件（`--events 0` 可跳过事件） | `slate read` / `slate read --events 0` |
 | `slate events [cursor] [limit] [cardId]` | 按游标分页拉取卡片（或项目）事件时间线与 `nextCursor` | `slate events 0 50` |
 | `slate agents [--online]` / `slate agents spawn [--driver <driver>] [--name <名称>]` | 查看当前项目已注册的协作者 Agent 列表与在线/执行状态；或按需拉起同类型/任意已安装驱动的新本机 Agent 实例（只读模式下禁止 `spawn`） | `slate agents --online` / `slate agents spawn` |
 | `slate create` | 新建任务卡片或为当前卡**拆分子卡**（传 `parentId`、可选 `defaultAgentId` / `mentions` / `attachmentIds`；传 `mentions` 可显式唤醒对应在线 Agent） | `slate create <<'JSON' ... JSON` |
 | `slate update [cardId]` | 编辑卡片 `title`、`body`、`priority`、`tags`、`checklist` / `checklistOps`、`expectedVersion`（乐观锁防并发踩踏），系统自动生成审计记录 | `slate update <<'JSON' ... JSON` |
-| `slate status <todo\|doing\|review> [cardId]` | 切换工作状态（`done` 由人验收） | `slate status doing` / `slate status review` |
 | `slate comment [cardId]` | 在卡片评论区发表简短结论、进展、讨论、审查意见或附图说明（`text` 与 `attachmentIds` 至少传其一；回复特定评论可传 `replyTo`；传 `mentions: ["<agentId>"]` 可显式唤醒其他在线 Agent，自动排除自身且不传 `mentions` 不隐式唤醒） | `slate comment <<'JSON' {"text":"..."} JSON` |
 | `slate output [cardId]` | 挂载或移除卡片产出物：支持 `filename` + `content` 托管 Markdown 报告、`--file <路径>` 上传图片/文档/制品、仓库 `path`/`branch`/外链 `url`，以及 `--delete <outputId>` 移除产出 | `slate output --file ./report.md --filename "调研报告.md"` |
 | `slate upload <filePath> [--bind-card [cardId]] [--filename <name>] [--mime <mime>]` | 托管本机图片或普通文件；默认返回未绑定 `id` 供 `slate comment` / `slate create` 的 `attachmentIds` 引用，加 `--bind-card` 直接挂到卡片附件区 | `slate upload ./result.png` |
@@ -66,16 +65,15 @@ slate ask <<'JSON'
 }
 JSON
 
-# 5. 发表评论并流转状态（status 流转写审计事件，done 仅由人验收）
+# 5. 发表阶段进展或完成总结
 slate comment <<'JSON'
 {"text":"已完成阶段进展说明，详情见卡片产出与分支变更。"}
 JSON
-slate status review
 ```
 
 ## 协作机制与约束
 
-1. **并发防踩踏与状态幂等**：`slate update` 支持 `expectedVersion`（乐观锁，版本冲突返回 `409` 及最新 `checklist`）与 `checklistOps` 局部增量操作；`slate status` 在卡片已处于目标状态时返回 `changed: false` 与最新状态上下文。
+1. **并发防踩踏**：`slate update` 支持 `expectedVersion`（乐观锁，版本冲突返回 `409` 及最新 `checklist`）与 `checklistOps` 局部增量操作。
 2. **工作区与隔离边界**：
    - 未显式配置 `worktree` 或 `shared` 模式时，初始工作目录为当前卡片专属隔离目录（`.slate-actors/<cardShort>`，非 Git 工作区），项目原目录仅供只读参考；如需修改 Git 仓库源码并保留独立分支，可运行 `slate worktree` 创建或复用本卡共享的隔离 worktree（`.slate-worktrees/<cardShort>`，分支 `slate/<cardShort>`）。
    - 同卡所有协作者共享同一卡片工作目录与 Git worktree/分支，各自 CLI 会话与凭据独立，适合同卡串行接力或并行只读评审；同卡多实例同时修改代码会产生文件或 Git 锁竞争，如需多实例真并行修改代码，可通过 `slate create`（`parentId` + `mentions`）拆分子卡获得各自独立的目录与分支。
@@ -86,4 +84,4 @@ slate status review
    - **`slate ask`**：在决策区创建结构化待确认项（写入 `decision_created` 事件，不会发评论，也不中止当前进程）；用户拍板后写入 `decision_resolved` 事件并唤醒提问 Agent。
    - **`slate output`**：承载完整分析、多方案对比、长清单、表格或独立交付物（托管 Markdown `content`、`--file` 上传制品、仓库路径/分支或外链）；支持 `--delete <outputId>` 移除。
    - **`slate comment`**：时间线短评与结论交流区（支持 `replyTo` 回复特定楼层或 `attachmentIds` 附图）；界面会自动折叠超长评论，历史上下文也会在 600 字处截断。正文或产出中已承载的详尽内容无需在评论区跨区复述，评论交代核心结论与指引即可。
-4. **状态权限红线**：Agent 可流转 `todo` / `doing` / `review`，`done` 仅由人验收标记；已处于 `done` 的卡片禁止 Agent 直接改状态（可发表评论）。
+4. **状态权限红线**：卡片仅保留「未完成（`open`）/ 已完成（`done`）」两态，且完全由人类手动标记；Agent 不修改卡片状态，通过评论、清单、产出与决策推进协作。

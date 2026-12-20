@@ -128,28 +128,28 @@ describe('Cards CRUD, Validation & Queries API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: projectA.id, title: '卡片 A', skipDefaultAgent: true },
+        payload: { projectId: projectA.id, title: '卡片 A' },
       })
     ).json();
     const cardB = (
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: projectA.id, parentId: cardA.id, title: '卡片 B', skipDefaultAgent: true },
+        payload: { projectId: projectA.id, parentId: cardA.id, title: '卡片 B' },
       })
     ).json();
     const cardC = (
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: projectA.id, parentId: cardB.id, title: '卡片 C', skipDefaultAgent: true },
+        payload: { projectId: projectA.id, parentId: cardB.id, title: '卡片 C' },
       })
     ).json();
     const cardOtherProj = (
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: projectB.id, title: '项目 B 卡片', skipDefaultAgent: true },
+        payload: { projectId: projectB.id, title: '项目 B 卡片' },
       })
     ).json();
 
@@ -184,7 +184,7 @@ describe('Cards CRUD, Validation & Queries API', () => {
       await app.inject({ method: 'PATCH', url: `/v1/cards/${cardC.id}`, payload: { parentId: cardA.id } })
     ).json();
     expect(reparented.parentId).toBe(cardA.id);
-    expect(reparented.parent).toEqual({ id: cardA.id, title: '卡片 A', status: 'todo' });
+    expect(reparented.parent).toEqual({ id: cardA.id, title: '卡片 A', status: 'open' });
     const detached = (
       await app.inject({ method: 'PATCH', url: `/v1/cards/${cardC.id}`, payload: { parentId: null } })
     ).json();
@@ -531,7 +531,7 @@ describe('Cards CRUD, Validation & Queries API', () => {
       await app.inject({
         method: 'POST',
         url: `/v1/cards/${parentCard.id}/status`,
-        payload: { status: 'doing' },
+        payload: { status: 'done' },
       })
     ).json();
     expect(moved.changed).toBe(true);
@@ -541,7 +541,7 @@ describe('Cards CRUD, Validation & Queries API', () => {
       await app.inject({
         method: 'POST',
         url: `/v1/cards/${parentCard.id}/status`,
-        payload: { status: 'doing' },
+        payload: { status: 'done' },
       })
     ).json();
     expect(noop.changed).toBe(false);

@@ -1,4 +1,4 @@
-import type { CardStatus, CardSummary } from '@slate/contracts';
+import type { CardColor, CardStatus, CardSummary } from '@slate/contracts';
 import { RotateCcw, SearchX, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentDrawer } from './AgentDrawer';
@@ -7,7 +7,13 @@ import { BoardStatusBar } from './BoardStatusBar';
 import { BoardTopbar } from './BoardTopbar';
 import {
   buildCardUrl,
+  type CardWallSignalFilters,
+  type CardWallView,
+  countWallSignals,
+  EMPTY_WALL_SIGNALS,
+  filterAndSortWallCards,
   getUnreadAgentCommentCount,
+  hasActiveWallSignals,
   parseSeenAgentComments,
   SEARCH_DEBOUNCE_MS,
   SEEN_AGENT_COMMENTS_STORAGE_KEY,
@@ -15,10 +21,9 @@ import {
   syncSeenAgentComments,
 } from './board-state';
 import { CardDrawer } from './CardDrawer';
-import { CreateCardModal } from './CreateCardModal';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { useI18n } from './i18n';
-import { BOARD_COLUMNS, KanbanBoard, type QuickCardCreatedInfo } from './KanbanBoard';
+import { KanbanBoard } from './KanbanBoard';
 import { ProjectAssistantPanel } from './ProjectAssistantPanel';
 import { ProjectModal } from './ProjectModal';
 import { useBoardData } from './useBoardData';
@@ -40,6 +45,8 @@ export function App() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterAgentId, setFilterAgentId] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [wallView, setWallView] = useState<CardWallView>('open');
+  const [signalFilters, setSignalFilters] = useState<CardWallSignalFilters>(EMPTY_WALL_SIGNALS);
   const [toast, setToast] = useState<FloatingToastState | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
   const [seenAgentComments, setSeenAgentComments] = useState<SeenAgentCommentsState | null>(() => {
@@ -50,9 +57,7 @@ export function App() {
     }
   });
 
-  // Full modals
-  const [createCardOpen, setCreateCardOpen] = useState(false);
-  const [createInitialStatus, setCreateInitialStatus] = useState<CardStatus>('todo');
+  // Inline blank draft card on wall & project modal
   const [projectModal, setProjectModal] = useState<'create' | 'edit' | null>(null);
 
   const {
@@ -87,6 +92,15 @@ export function App() {
     setSearch('');
     setDebouncedSearch('');
     setFilterAgentId('');
+    setSignalFilters(EMPTY_WALL_SIGNALS);
+  }, []);
+
+  const toggleSignalFilter = useCallback((key: keyof CardWallSignalFilters) => {
+    setSignalFilters(prev => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const clearWallSignals = useCallback(() => {
+    setSignalFilters(EMPTY_WALL_SIGNALS);
   }, []);
 
   useEffect(() => {
@@ -126,53 +140,23 @@ export function App() {
     history.replaceState(null, '', buildCardUrl(location.pathname, location.search, id));
   }, []);
 
-  function openCreateCardModal(status: CardStatus = 'todo') {
-    setCreateInitialStatus(status);
-    setCreateCardOpen(true);
-  }
-
-  async function handleCardsCreated(createdList: { id: string; defaultAgentId: string | null }[], notice?: string) {
-    setCreateCardOpen(false);
-    await loadAll();
-    const activeSearch = debouncedSearch || search.trim();
-    const hasFilter = Boolean(activeSearch || filterAgentId);
-    if (hasFilter) {
+  const handleDraftCardCreated = useCallback(
+    async (created: { id: string; defaultAgentId: string | null }) => {
+      await loadAll();
+      const activeSearch = debouncedSearch || search.trim();
       const hiddenLikely =
-        Boolean(activeSearch) || createdList.some(c => filterAgentId && c.defaultAgentId !== filterAgentId);
+        Boolean(activeSearch) ||
+        Boolean(filterAgentId && created.defaultAgentId !== filterAgentId) ||
+        hasActiveWallSignals(signalFilters);
       if (hiddenLikely) {
         showToast({
-          message: notice || t('app.cardsCreatedHidden', { count: createdList.length }),
-          actionLabel: t('app.clearFiltersToView'),
-          onAction: clearFilters,
-        });
-        return;
-      }
-    }
-    if (notice) {
-      showToast({ message: notice });
-    }
-    if (createdList.length === 1) {
-      openCard(createdList[0]!.id);
-    } else if (createdList.length > 1) {
-      showToast({ message: t('app.cardsCreated', { count: createdList.length }) });
-    }
-  }
-
-  const handleQuickCardCreated = useCallback(
-    async ({ title }: QuickCardCreatedInfo) => {
-      await loadAll();
-      const trimmedSearch = debouncedSearch.toLowerCase();
-      const hiddenBySearch = Boolean(trimmedSearch) && !title.toLowerCase().includes(trimmedSearch);
-      const hiddenByAgent = Boolean(filterAgentId);
-      if (hiddenBySearch || hiddenByAgent) {
-        showToast({
-          message: t('app.cardCreatedHidden'),
-          actionLabel: t('app.clearFiltersToView'),
-          onAction: clearFilters,
+          message: t('app.cardsCreatedHidden', { count: 1 }),
+          actionLabel: t('app.openCreatedCard'),
+          onAction: () => openCard(created.id),
         });
       }
     },
-    [loadAll, debouncedSearch, filterAgentId, showToast, clearFilters, t],
+    [loadAll, debouncedSearch, search, filterAgentId, signalFilters, showToast, t, openCard],
   );
 
   const handleProjectSaved = useCallback(
@@ -215,17 +199,23 @@ export function App() {
     }
   }
 
-  const moveCard = useCallback(
-    async (cardId: string, status: CardStatus) => {
-      const targetCard = cards.find(c => c.id === cardId);
-      if (targetCard && targetCard.status === status) return;
+  const changeCardColor = useCallback(
+    async (cardId: string, color: CardColor | null) => {
+      setCards(prev => prev.map(c => (c.id === cardId ? { ...c, color } : c)));
+      try {
+        await api(`/cards/${cardId}`, { method: 'PATCH', body: JSON.stringify({ color }) });
+        await loadAll();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t('card.updateFailed'));
+        await loadAll();
+      }
+    },
+    [setCards, loadAll, setError, t],
+  );
 
-      const startingFromTodo = targetCard?.status === 'todo' && status === 'doing';
-      const stoppingToTodo =
-        Boolean(targetCard) &&
-        targetCard!.status !== 'todo' &&
-        status === 'todo' &&
-        targetCard!.participants.some(p => p.processing);
+  const startCard = useCallback(
+    async (cardId: string) => {
+      const targetCard = cards.find(c => c.id === cardId);
       const projectId = targetCard?.projectId ?? currentProject?.id ?? '';
       const cardDefaultAgent = targetCard?.defaultAgentId
         ? (agents.find(a => a.id === targetCard.defaultAgentId) ?? null)
@@ -236,24 +226,17 @@ export function App() {
       const effectiveAgent = projectId
         ? getEffectiveDefaultAgent(cardDefaultAgent, projectDefaultAgent, projectId)
         : null;
-
-      setCards(prev => prev.map(c => (c.id === cardId ? { ...c, status } : c)));
       try {
-        await api(`/cards/${cardId}/status`, { method: 'POST', body: JSON.stringify({ status }) });
+        await api(`/cards/${cardId}/start`, { method: 'POST', body: JSON.stringify({}) });
         await loadAll();
-        if (startingFromTodo) {
-          showToast({
-            message: effectiveAgent ? t('app.cardStartedWake', { name: effectiveAgent.name }) : t('app.cardMovedDoing'),
-          });
-        } else if (stoppingToTodo) {
-          showToast({ message: t('app.cardStoppedToTodo') });
-        }
+        showToast({
+          message: effectiveAgent ? t('app.cardStartedWake', { name: effectiveAgent.name }) : t('app.cardMovedDoing'),
+        });
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('app.moveCardFailed'));
-        await loadAll();
+        setError(err instanceof Error ? err.message : t('app.startCardFailed'));
       }
     },
-    [cards, currentProject, agents, setCards, setError, loadAll, showToast, t],
+    [cards, currentProject, agents, loadAll, showToast, setError, t],
   );
 
   useEffect(() => {
@@ -281,13 +264,20 @@ export function App() {
   }, [cards, seenAgentComments, selectedCardId]);
 
   const cardsByColumn = useMemo(() => {
-    const grouped: Record<CardStatus, CardSummary[]> = { todo: [], doing: [], review: [], done: [] };
+    const grouped: Record<CardStatus, CardSummary[]> = { open: [], done: [] };
     for (const c of cards) grouped[c.status].push(c);
-    for (const col of BOARD_COLUMNS) {
-      grouped[col.id].sort((a, b) => Number(b.pendingDecisionCount > 0) - Number(a.pendingDecisionCount > 0));
-    }
     return grouped;
   }, [cards]);
+
+  const currentViewCards = cardsByColumn[wallView];
+  const signalCounts = useMemo(
+    () => countWallSignals(currentViewCards, unreadAgentCommentCounts),
+    [currentViewCards, unreadAgentCommentCounts],
+  );
+  const visibleWallCards = useMemo(
+    () => filterAndSortWallCards(cards, wallView, signalFilters, unreadAgentCommentCounts),
+    [cards, wallView, signalFilters, unreadAgentCommentCounts],
+  );
 
   const hasActiveFilter = Boolean(debouncedSearch || filterAgentId);
   const filteredAgentName = filterAgentId ? (agents.find(a => a.id === filterAgentId)?.name ?? null) : null;
@@ -320,7 +310,6 @@ export function App() {
           }}
           onOpenAgents={() => setAgentDrawerOpen(true)}
           onToggleAssistant={() => setAssistantOpen(v => !v)}
-          onCreateCard={() => openCreateCardModal('todo')}
         />
 
         {error && (
@@ -375,10 +364,16 @@ export function App() {
           </div>
         )}
 
-        {/* Workspace Split: Full-Width 4-Column Kanban + Optional Docked Project Assistant */}
+        {/* Workspace Split: Adaptive Card Wall + Optional Docked Project Assistant */}
         <div className="workspace-split">
           <KanbanBoard
-            cardsByColumn={cardsByColumn}
+            key={currentProject?.id}
+            cards={visibleWallCards}
+            wallView={wallView}
+            openCount={cardsByColumn.open.length}
+            doneCount={cardsByColumn.done.length}
+            signalFilters={signalFilters}
+            signalCounts={signalCounts}
             unreadAgentCommentCounts={unreadAgentCommentCounts}
             initialLoading={initialLoading}
             hasActiveFilter={hasActiveFilter}
@@ -386,9 +381,14 @@ export function App() {
             currentProject={currentProject}
             agents={agents}
             defaultAgent={defaultAgent}
+            onChangeWallView={setWallView}
+            onToggleSignalFilter={toggleSignalFilter}
+            onClearWallSignals={clearWallSignals}
+            onClearAllFilters={clearFilters}
+            onDraftCardCreated={handleDraftCardCreated}
             onOpenCard={openCard}
-            onMoveCard={moveCard}
-            onQuickCardCreated={handleQuickCardCreated}
+            onStartCard={startCard}
+            onChangeCardColor={changeCardColor}
           />
 
           {/* Docked Right Split Panel: Project Assistant */}
@@ -413,7 +413,6 @@ export function App() {
         agents={agents}
         defaultAgent={defaultAgent}
         cards={cards}
-        cardsByColumn={cardsByColumn}
         hasActiveFilter={hasActiveFilter}
         includeArchived={includeArchived}
         onUpdateRootPath={quickUpdateRootPath}
@@ -475,16 +474,6 @@ export function App() {
           </button>
         </div>
       )}
-
-      {/* Unified Lightweight Create Card Composer */}
-      <CreateCardModal
-        open={createCardOpen}
-        initialStatus={createInitialStatus}
-        project={currentProject}
-        agents={agents}
-        onClose={() => setCreateCardOpen(false)}
-        onCreated={handleCardsCreated}
-      />
 
       {/* Project Create/Edit Modal */}
       <ProjectModal

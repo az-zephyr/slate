@@ -280,7 +280,7 @@ describe('Agents API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: '运行中卡片', status: 'doing' },
+        payload: { projectId: project.id, title: '运行中卡片', autoStart: true },
       })
     ).json();
     await app.inject({

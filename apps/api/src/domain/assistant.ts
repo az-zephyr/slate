@@ -509,7 +509,7 @@ export async function applyAssistantProposals(
             })),
             mentions: action.mentions,
             attachmentIds: [],
-            skipDefaultAgent: action.skipDefaultAgent,
+            autoStart: action.autoStart,
           },
           publish,
         );

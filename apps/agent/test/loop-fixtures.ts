@@ -35,7 +35,7 @@ export function makeTestCard(overrides: Partial<CardDetail> = {}): CardDetail {
     title: '测试卡片',
     body,
     bodyPreview: body,
-    status: 'doing',
+    status: 'open',
     priority: 'medium',
     color: null,
     tags: [],

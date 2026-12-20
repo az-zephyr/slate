@@ -158,14 +158,14 @@ describe('Project Assistant & AI Drafting API', () => {
               draft: {
                 title: '登录态拦截与弹窗统一',
                 body: '统一 401 拦截器与登录提示。',
-                status: 'todo',
+                status: 'open',
                 priority: 'high',
                 tags: ['前端', '鉴权'],
                 checklist: ['统一 401 拦截', '补充单测'],
                 suggestedAgentIds: [regCodex.agent.id],
               },
               mentions: [regCodex.agent.id],
-              skipDefaultAgent: false,
+              autoStart: false,
             },
           ],
         },
@@ -359,14 +359,14 @@ describe('Project Assistant & AI Drafting API', () => {
       draft: {
         title: '提案新建卡片',
         body: '内容',
-        status: 'todo' as const,
+        status: 'open' as const,
         priority: 'medium' as const,
         tags: [],
         checklist: [],
         suggestedAgentIds: [],
       },
       mentions: [],
-      skipDefaultAgent: true,
+      autoStart: false,
     };
 
     // Reject cross-project archive_card BEFORE executing an earlier valid create_card

@@ -20,6 +20,7 @@ export const migrationNames = [
   '014_drop_participant_state',
   '015_relax_driver_check',
   '016_agent_retry_event',
+  '017_simplify_card_status',
 ] as const;
 
 export async function migrate(pool: Pool) {

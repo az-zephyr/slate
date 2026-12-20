@@ -2,15 +2,7 @@ import { z } from 'zod';
 import { CARD_MAX_ATTACHMENTS, type CardAttachment } from './attachments.ts';
 import type { CardSummary } from './cards.ts';
 import type { AgentInfo, Project } from './projects.ts';
-import {
-  agentAllowedStatusSchema,
-  cardStatusSchema,
-  type DriverType,
-  longText,
-  prioritySchema,
-  shortText,
-  tagSchema,
-} from './shared.ts';
+import { cardStatusSchema, type DriverType, longText, prioritySchema, shortText, tagSchema } from './shared.ts';
 
 export const assistantRunKindSchema = z.enum(['card_draft', 'assistant_chat']);
 export type AssistantRunKind = z.infer<typeof assistantRunKindSchema>;
@@ -34,7 +26,7 @@ export const assistantCardDraftSchema = z
   .object({
     title: shortText,
     body: longText.default(''),
-    status: agentAllowedStatusSchema.default('todo'),
+    status: cardStatusSchema.default('open'),
     priority: prioritySchema.default('medium'),
     tags: z.array(tagSchema).max(20).default([]),
     checklist: z.array(z.string().trim().min(1).max(500)).max(50).default([]),
@@ -64,7 +56,7 @@ export const assistantProposalActionSchema = z.discriminatedUnion('type', [
       summary: shortText,
       draft: assistantCardDraftSchema,
       mentions: z.array(z.string().uuid()).max(10).default([]),
-      skipDefaultAgent: z.boolean().default(false),
+      autoStart: z.boolean().default(false),
     })
     .strict(),
   z

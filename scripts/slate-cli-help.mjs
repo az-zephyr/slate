@@ -1,11 +1,11 @@
 const COMMAND_HELP = {
   list: [
-    '用法：slate list [--status todo|doing|review|done] [--search 关键词] [--tag 标签] [--parent 父卡ID] [--limit <1~200>] [--offset <0+>]',
+    '用法：slate list [--status open|done] [--search 关键词] [--tag 标签] [--parent 父卡ID] [--limit <1~200>] [--offset <0+>]',
     '说明：列出当前项目的精简任务卡片索引与状态分布（默认排除已归档卡片，默认返回前 30 条；查看单卡详情请用 slate read <cardId>）。',
     '选项：',
     '  --limit <1~200>  单次最多返回条数（默认 30）',
     '  --offset <0+>    翻页偏移量（默认 0）',
-    '示例：slate list --status doing --tag 后端',
+    '示例：slate list --status open --tag 后端',
     '      slate list --limit 50 --offset 50',
   ].join('\n'),
   read: [
@@ -40,7 +40,7 @@ const COMMAND_HELP = {
   create: [
     "用法：slate create <<'JSON' ... JSON",
     '说明：新建任务卡片或为当前卡拆分子卡（传 parentId）；不允许直接创建为 done 状态。传入 mentions（目标 agentId 数组）可显式唤醒对应在线 Agent。',
-    '字段：title(必填), body?, status?(todo|doing|review), priority?(high|medium|low), tags?, checklist?, parentId?, defaultAgentId?, mentions?, attachmentIds?',
+    '字段：title(必填), body?, priority?(high|medium|low), tags?, checklist?, parentId?, defaultAgentId?, mentions?, attachmentIds?',
     "示例：slate create <<'JSON'",
     '{"title":"补齐接口单测","body":"为卡片更新接口补齐并发冲突单测。","parentId":"<parentCardId>","mentions":["<agentId>"],"tags":["后端"]}',
     'JSON',
@@ -56,12 +56,6 @@ const COMMAND_HELP = {
     "示例：slate update <<'JSON'",
     '{"expectedVersion":3,"checklistOps":[{"op":"update","id":"c1","done":true}]}',
     'JSON',
-  ].join('\n'),
-  status: [
-    '用法：slate status <todo|doing|review> [cardId]',
-    '说明：流转卡片状态（done 仅由人验收）；完成汇报或验收说明请通过 slate comment 发表。',
-    '示例：slate status doing',
-    '      slate status review',
   ].join('\n'),
   comment: [
     "用法：slate comment [cardId] <<'JSON' ... JSON",
@@ -125,14 +119,13 @@ export function formatUsage(readOnly = false) {
     ].join('\n');
   }
   return [
-    '用法：slate <list|read|events|agents|create|update|status|comment|output|ask|upload|worktree> [args] < json',
+    '用法：slate <list|read|events|agents|create|update|comment|output|ask|upload|worktree> [args] < json',
     '  list     筛选当前项目任务卡片',
     '  read     读取卡片当前快照（默认不含 revisions，默认最近 30 条事件）',
     '  events   按游标增量拉取事件时间线',
     '  agents   查看项目协作者 Agent 列表与在线状态',
     '  create   新建任务卡片或拆分子卡',
     '  update   编辑卡片内容或通过 checklistOps 增量更新清单（支持 expectedVersion 乐观锁）',
-    '  status   切换状态（todo|doing|review）',
     '  comment  发表时间线短评与结论交流（长篇分析优先用 output）',
     '  output   挂载或移除卡片产出物（托管报告 content、--file 上传文件、仓库路径/分支或外链）',
     '  ask      在卡片决策区发起结构化人工决策（不自动发评论，不中断当前进程）',

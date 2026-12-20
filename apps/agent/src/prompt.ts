@@ -179,6 +179,11 @@ function formatTriggerEventText(
     return [head, ...quoteLines, ...attLines].join('\n');
   }
 
+  if (ev.type === 'agent_start_requested') {
+    const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
+    return note ? `用户请求开始执行当前卡片。\n\n用户补充说明：${note}` : '用户请求开始执行当前卡片。';
+  }
+
   if (ev.type === 'agent_retry_requested') {
     const previousOutcome = typeof ev.data.previousOutcome === 'string' ? ev.data.previousOutcome : '';
     const previousSummary = typeof ev.data.previousSummary === 'string' ? ev.data.previousSummary.trim() : '';
@@ -310,6 +315,12 @@ function formatTimelineEvent(
 
   if (ev.type === 'card_created') {
     return `- ${actor} 创建了卡片`;
+  }
+
+  if (ev.type === 'agent_start_requested') {
+    const target = typeof ev.data.agentName === 'string' ? ev.data.agentName : 'Agent';
+    const note = typeof ev.data.note === 'string' && ev.data.note.trim() ? `：${ev.data.note.trim()}` : '';
+    return `- ${actor} 请求启动 ${target}${note}`;
   }
 
   if (ev.type === 'agent_stop_requested') {

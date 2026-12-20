@@ -42,7 +42,7 @@ describe('Card Decisions & Mention Guards API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: '登录失效交互改造', status: 'doing' },
+        payload: { projectId: project.id, title: '登录失效交互改造', autoStart: true },
       })
     ).json();
 
