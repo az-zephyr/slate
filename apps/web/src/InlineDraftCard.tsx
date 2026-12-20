@@ -202,6 +202,7 @@ export function InlineDraftCard({ project, agents, focusTick = 0, onCancel, onCr
         void submitCard();
       }}
     >
+      <CardColorPopover variant="strip" value={color} onChange={setColor} disabled={submitting} />
       <div className="card-content draft-card-content">
         <div className="card-head-row">
           <input
@@ -298,8 +299,6 @@ export function InlineDraftCard({ project, agents, focusTick = 0, onCancel, onCr
             dotColor: p.dotColor,
           }))}
         />
-
-        <CardColorPopover value={color} onChange={setColor} disabled={submitting} />
 
         {eligibleAgents.length > 0 && (
           <Select

@@ -79,9 +79,16 @@ interface CardColorPopoverProps {
   onChange: (color: CardColor | null) => void;
   disabled?: boolean;
   className?: string;
+  variant?: 'icon' | 'strip';
 }
 
-export function CardColorPopover({ value, onChange, disabled = false, className = '' }: CardColorPopoverProps) {
+export function CardColorPopover({
+  value,
+  onChange,
+  disabled = false,
+  className = '',
+  variant = 'icon',
+}: CardColorPopoverProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -112,9 +119,11 @@ export function CardColorPopover({ value, onChange, disabled = false, className 
     ? t('colorPicker.tooltipSelected', { color: getCardColorLabel(t, value) })
     : t('colorPicker.tooltipEmpty');
 
+  const isStrip = variant === 'strip';
+
   return (
     <div
-      className={`color-popover-wrap ${open ? 'color-popover-open' : ''} ${className}`.trim()}
+      className={`color-popover-wrap ${isStrip ? 'is-strip' : ''} ${open ? 'color-popover-open' : ''} ${className}`.trim()}
       onClick={e => e.stopPropagation()}
       onPointerDown={e => e.stopPropagation()}
       onKeyDown={e => {
@@ -124,23 +133,34 @@ export function CardColorPopover({ value, onChange, disabled = false, className 
       <button
         ref={triggerRef}
         type="button"
-        className={`icon-btn color-popover-trigger ${open ? 'active' : 'has-tooltip'}`}
-        data-tooltip={open ? undefined : tooltip}
+        className={
+          isStrip
+            ? `card-color-strip-trigger ${open ? 'active' : ''}`
+            : `icon-btn color-popover-trigger ${open ? 'active' : 'has-tooltip'}`
+        }
+        title={isStrip ? tooltip : undefined}
+        data-tooltip={!isStrip && !open ? tooltip : undefined}
         aria-label={tooltip}
         aria-haspopup="dialog"
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen(v => !v)}
       >
-        {value ? (
-          <span className="color-trigger-dot" style={{ backgroundColor: CARD_COLOR_SWATCHES[value] }} />
-        ) : (
-          <Palette size={14} />
-        )}
+        {!isStrip &&
+          (value ? (
+            <span className="color-trigger-dot" style={{ backgroundColor: CARD_COLOR_SWATCHES[value] }} />
+          ) : (
+            <Palette size={14} />
+          ))}
       </button>
 
       {open && (
-        <div ref={panelRef} role="dialog" aria-label={t('colorPicker.dialogAria')} className="color-popover-panel">
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-label={t('colorPicker.dialogAria')}
+          className={`color-popover-panel ${isStrip ? 'is-strip-panel' : ''}`.trim()}
+        >
           <CardColorPicker
             value={value}
             disabled={disabled}

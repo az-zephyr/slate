@@ -110,6 +110,7 @@ const KanbanCard = memo(function KanbanCard({
       }}
     >
       {hasRunning && <span className="running-orbit-ring is-card" aria-hidden="true" />}
+      <CardColorPopover variant="strip" value={card.color} onChange={color => onChangeColor(card.id, color)} />
       {needsDecision && <Bookmark className="note-bookmark" size={19} aria-hidden="true" />}
       {!needsDecision && card.status === 'done' && (
         <CircleCheckBig className="note-stamp" size={18} aria-hidden="true" />
@@ -223,12 +224,6 @@ const KanbanCard = memo(function KanbanCard({
               {overflowHasRunning && <span className="pulse-dot" />}+{overflowParticipants.length}
             </span>
           )}
-
-          <CardColorPopover
-            className="card-inline-color"
-            value={card.color}
-            onChange={color => onChangeColor(card.id, color)}
-          />
 
           {canStart && (
             <button

@@ -102,6 +102,7 @@ export function MovableCard({ storageKey, children }: { storageKey: string; chil
           border: 0,
           color: 'var(--ink-muted)',
           padding: '0 12px',
+          zIndex: 4,
         }}
         onDoubleClick={() => save(null)}
         onKeyDown={e => {

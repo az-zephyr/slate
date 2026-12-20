@@ -697,10 +697,9 @@ body {
   border-color: var(--border-strong) !important;
 }
 
-:root[data-theme="dark"] .card-inline-color .color-popover-trigger:hover,
-:root[data-theme="dark"] .card-inline-color.color-popover-open .color-popover-trigger {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: var(--border-strong);
+:root[data-theme="dark"] .card-color-strip-trigger:hover,
+:root[data-theme="dark"] .card-color-strip-trigger.active {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .card-slot:hover .card-slot-sheet.top,
