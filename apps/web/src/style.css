@@ -8866,6 +8866,8 @@ textarea {
 .wall-surface {
   container-type: inline-size;
   flex: 1 0 auto;
+}
+.wall-frame:has(> .card-slot) .wall-surface {
   padding-bottom: 90px;
 }
 .draft-position {
