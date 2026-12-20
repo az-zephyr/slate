@@ -63,12 +63,12 @@ export function buildCommentRefMap(comments: readonly CardEvent[]): Map<string, 
 interface CommentThread {
   root: CardEvent;
   replies: { event: CardEvent; target: CardEvent | null }[];
-  lastActivityIndex: number;
 }
 
-// Events arrive in server order. Order top-level threads newest-first by latest
-// activity and order replies inside each thread newest-first so collapsed
-// previews show the latest two replies and expanding reveals older ones below.
+// Events arrive in server order. Order top-level threads newest-first by their
+// original root comment (child replies do not reorder top-level threads), and
+// order replies inside each thread newest-first so collapsed previews show the
+// latest two replies and expanding reveals older ones below.
 export function getCommentThreads(
   comments: readonly CardEvent[],
   showAll: boolean,
@@ -81,16 +81,15 @@ export function getCommentThreads(
   for (const [index, event] of comments.entries()) {
     const parentId = getCommentReplyToId(event);
     const parent = parentId ? byId.get(parentId) : undefined;
-    const thread = parent?.thread ?? { root: event, replies: [], lastActivityIndex: index };
+    const thread = parent?.thread ?? { root: event, replies: [] };
     if (parent) {
       const target = parent.event === thread.root ? null : parent.event;
       thread.replies.push({ event, target });
-      thread.lastActivityIndex = index;
     } else {
       threads.push(thread);
     }
     byId.set(event.id, { event, thread });
-    // Page by recent activity, keeping old roots together with new replies.
+    // Page by recent activity, keeping old roots visible when they receive new replies.
     if (
       showAll ||
       index >= comments.length - COMMENTS_PAGE_SIZE ||
@@ -103,7 +102,7 @@ export function getCommentThreads(
 
   const visibleThreads = threads
     .filter(thread => visible.has(thread))
-    .sort((a, b) => b.lastActivityIndex - a.lastActivityIndex)
+    .reverse()
     .map(({ root, replies }) => {
       const orderedReplies = [...replies].reverse();
       const preview = orderedReplies.slice(0, REPLY_PREVIEW_SIZE);

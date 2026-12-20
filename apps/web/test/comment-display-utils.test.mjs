@@ -27,16 +27,22 @@ function reply(id, replyTo) {
   return makeComment({ id, data: { replyTo } });
 }
 
-test('threads order newest-first by latest activity', () => {
-  const comments = [makeComment({ id: 'old' }), makeComment({ id: 'mid' }), makeComment({ id: 'new' })];
+test('threads order newest-first by original outer comment even when older threads get replies', () => {
+  const comments = [
+    makeComment({ id: 'old' }),
+    makeComment({ id: 'mid' }),
+    makeComment({ id: 'new' }),
+    reply('late-reply', 'old'),
+  ];
   const { visibleThreads } = getCommentThreads(comments, false, new Set(), null);
   assert.deepEqual(
     visibleThreads.map(thread => thread.root.id),
     ['new', 'mid', 'old'],
   );
+  assert.equal(visibleThreads[2].replies[0].event.id, 'late-reply');
 });
 
-test('threads flatten nested replies newest-first and preserve the exact reply target across other discussions', () => {
+test('threads flatten nested replies newest-first and preserve outer comment order across discussions', () => {
   const comments = [
     makeComment({ id: 'a' }),
     reply('b', '  a '),
@@ -47,10 +53,10 @@ test('threads flatten nested replies newest-first and preserve the exact reply t
   const { visibleThreads } = getCommentThreads(comments, false, new Set(['a']), null);
   assert.deepEqual(
     visibleThreads.map(thread => thread.root.id),
-    ['a', 'c'],
+    ['c', 'a'],
   );
   assert.deepEqual(
-    visibleThreads[0].replies.map(({ event, target }) => [event.id, target?.id ?? null]),
+    visibleThreads[1].replies.map(({ event, target }) => [event.id, target?.id ?? null]),
     [
       ['e', 'd'],
       ['d', 'b'],
@@ -76,17 +82,19 @@ test('collapsed threads preview the latest two replies newest-first and keep a l
   );
 });
 
-test('recent replies bring their complete thread to the top of the latest page without losing earlier roots', () => {
+test('recent replies keep their thread visible in its original outer-comment position without bumping it to the top', () => {
   const comments = Array.from({ length: 25 }, (_, i) => makeComment({ id: `c${i}` }));
   comments.push(reply('new', 'c0'));
   const recent = getCommentThreads(comments, false, new Set(), null);
   assert.equal(recent.hiddenCount, 5);
-  assert.equal(recent.visibleThreads[0].root.id, 'c0');
-  assert.equal(recent.visibleThreads[0].replies[0].event.id, 'new');
-  assert.equal(recent.visibleThreads[1].root.id, 'c24');
+  assert.equal(recent.visibleThreads[0].root.id, 'c24');
+  assert.equal(recent.visibleThreads.at(-1).root.id, 'c0');
+  assert.equal(recent.visibleThreads.at(-1).replies[0].event.id, 'new');
   const all = getCommentThreads(comments, true, new Set(), null);
   assert.equal(all.visibleThreads.length, 25);
   assert.equal(all.hiddenCount, 0);
+  assert.equal(all.visibleThreads[0].root.id, 'c24');
+  assert.equal(all.visibleThreads.at(-1).root.id, 'c0');
 });
 
 test('unavailable or invalid parents start a new thread and can still receive replies', () => {
