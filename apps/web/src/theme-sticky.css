@@ -663,12 +663,6 @@ body {
   gap: 18px;
 }
 
-.wall-empty-state {
-  background: var(--col-lane-bg);
-  border-color: var(--col-lane-border);
-  border-radius: 16px;
-}
-
 /* Sticky-note dispenser (card slot) matching multi-color paper grain, adhesive top strip & soft shadow */
 .card-slot-sheet {
   border-color: var(--card-tint-border, var(--col-lane-border));

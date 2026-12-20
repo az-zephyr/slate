@@ -1728,19 +1728,18 @@ textarea {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 56px 20px;
-  border-radius: var(--radius-island);
-  border: 1.5px dashed var(--border);
+  gap: 10px;
+  min-height: 260px;
+  padding: 72px 20px 48px;
   color: var(--ink-muted);
   text-align: center;
 }
 
 .wall-empty-text {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
 }
 
 .col-quick-add-btn {
