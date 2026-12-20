@@ -18,6 +18,14 @@ function applyPosition(el: HTMLDivElement, next: Point | null, floating: boolean
   if (!floating) el.style.zIndex = pos ? '1' : '';
 }
 
+function syncLayout(el: HTMLDivElement, point: Point | null, floating: boolean) {
+  el.style.left = '';
+  el.style.top = '';
+  el.dataset.originX = floating ? '0' : String(el.offsetLeft);
+  el.dataset.originY = floating ? '0' : String(el.offsetTop);
+  applyPosition(el, point, floating);
+}
+
 export function MovableCard({
   storageKey,
   point,
@@ -32,8 +40,6 @@ export function MovableCard({
   const controlled = point !== undefined;
 
   useLayoutEffect(() => {
-    const el = slot.current!;
-    const wall = el.parentElement!;
     if (controlled) {
       saved.current = point ?? null;
     } else if (storageKey) {
@@ -44,20 +50,25 @@ export function MovableCard({
         console.warn(error);
       }
     }
-    function layout() {
+  }, [storageKey, controlled, point]);
+
+  useLayoutEffect(() => {
+    const el = slot.current!;
+    const wall = el.parentElement!;
+    const relayout = () => {
       if (drag.current?.moved) return;
-      el.style.left = '';
-      el.style.top = '';
-      el.dataset.originX = floating ? '0' : String(el.offsetLeft);
-      el.dataset.originY = floating ? '0' : String(el.offsetTop);
-      applyPosition(el, saved.current, floating);
-    }
-    layout();
-    const observer = new ResizeObserver(layout);
+      syncLayout(el, saved.current, floating);
+    };
+    const observer = new ResizeObserver(relayout);
     observer.observe(wall);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [storageKey, controlled, point, floating]);
+  }, [floating]);
+
+  useLayoutEffect(() => {
+    if (drag.current?.moved || !slot.current) return;
+    syncLayout(slot.current, saved.current, floating);
+  });
 
   function save(next: Point | null) {
     saved.current = next;
