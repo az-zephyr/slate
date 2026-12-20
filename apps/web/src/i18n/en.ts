@@ -141,6 +141,7 @@ export const en: Record<MessageKey, string> = {
   'board.emptyOpenWall': 'No open tasks',
   'board.emptyDoneWall': 'No completed tasks',
   'board.emptyFilteredWall': 'No cards match the active filters',
+  'board.moveCard': 'Drag or use arrows to move. Double-click or press Home to reset.',
   'board.wallAriaLabel': 'Card wall view',
   'board.enterTitleError': 'Please enter a task title',
   'board.quickAddFailed': 'Failed to create card',
