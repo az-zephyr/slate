@@ -8911,6 +8911,11 @@ textarea {
   cursor: grabbing;
 }
 
+.card-slot:focus,
+.card-slot:focus-visible {
+  outline: none;
+}
+
 .card-slot-sheet {
   position: absolute;
   inset: 0;
