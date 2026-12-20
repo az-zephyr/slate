@@ -131,9 +131,10 @@ export async function prepareCardWorkspace(options: {
   const targetDir = path.join(workDir, relSkillDir);
   await mkdir(targetDir, { recursive: true, mode: 0o700 });
   const skillPath = path.join(targetDir, 'SKILL.md');
-  if (!existsSync(skillPath)) {
-    const skillContent = await readFile(path.join(root, 'skills/slate-card/SKILL.md'), 'utf8');
-    await writeFileIfMissing(skillPath, skillContent);
+  const skillContent = await readFile(path.join(root, 'skills/slate-card/SKILL.md'), 'utf8');
+  const existingSkill = existsSync(skillPath) ? await readFile(skillPath, 'utf8').catch(() => null) : null;
+  if (existingSkill !== skillContent) {
+    await writeFile(skillPath, skillContent, { mode: 0o600 });
   }
 
   if (isSandboxOrIsolated) {

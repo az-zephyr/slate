@@ -429,11 +429,10 @@ describe('Workspace & On-Demand Worktree', () => {
       expect(updatedExclude.match(/\.slate-worktrees\//g)?.length).toBe(1);
       expect(updatedExclude.match(/\.slate-actors\//g)?.length).toBe(1);
 
-      // Subsequent turns keep existing SKILL.md and AGENTS.md untouched (preserving content & mtime) and self-heal if removed
+      // Subsequent turns refresh outdated SKILL.md, keep up-to-date SKILL.md & AGENTS.md untouched (mtime preserved), and self-heal if removed
       const autoGuidePath = path.join(autoRes.workDir, 'AGENTS.md');
       writeFileSync(autoRes.skillPath, '# Frozen Skill Snapshot\n');
       writeFileSync(autoGuidePath, '# Frozen Guide Snapshot\n');
-      const skillMtimeBefore = statSync(autoRes.skillPath).mtimeMs;
       const guideMtimeBefore = statSync(autoGuidePath).mtimeMs;
       await prepareCardWorkspace({
         project: proj('auto', repoDir),
@@ -445,10 +444,23 @@ describe('Workspace & On-Demand Worktree', () => {
         localDir,
         sandboxDir,
       });
-      expect(readFileSync(autoRes.skillPath, 'utf8')).toBe('# Frozen Skill Snapshot\n');
+      expect(readFileSync(autoRes.skillPath, 'utf8')).toContain('slate agents spawn');
       expect(readFileSync(autoGuidePath, 'utf8')).toBe('# Frozen Guide Snapshot\n');
-      expect(statSync(autoRes.skillPath).mtimeMs).toBe(skillMtimeBefore);
       expect(statSync(autoGuidePath).mtimeMs).toBe(guideMtimeBefore);
+
+      // Up-to-date SKILL.md is not rewritten unnecessarily
+      const syncedSkillMtime = statSync(autoRes.skillPath).mtimeMs;
+      await prepareCardWorkspace({
+        project: proj('auto', repoDir),
+        cardId,
+        agentId,
+        driver: 'codex',
+        credentialFile: credFile,
+        runId: 'auto-codex-2b',
+        localDir,
+        sandboxDir,
+      });
+      expect(statSync(autoRes.skillPath).mtimeMs).toBe(syncedSkillMtime);
 
       rmSync(autoRes.skillPath);
       await prepareCardWorkspace({
