@@ -704,7 +704,7 @@ body {
     0 0 0 2px var(--citrus-soft);
 }
 
-.slot-preview:not([hidden]) {
+.slot-preview-card {
   border-color: var(--citrus-border);
   background: var(--paper-grain), linear-gradient(180deg, var(--note-top) 10px, var(--note-bg) 10px);
   box-shadow:
