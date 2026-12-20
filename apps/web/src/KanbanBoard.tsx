@@ -1,7 +1,6 @@
-import type { AgentInfo, CardStatus, CardSummary, Project } from '@slate/contracts';
+import type { AgentInfo, CardColor, CardSummary, Project } from '@slate/contracts';
 import {
   Bookmark,
-  Check,
   CheckSquare,
   CircleCheckBig,
   FileCheck2,
@@ -9,7 +8,6 @@ import {
   Paperclip,
   Play,
   RotateCcw,
-  Square,
   X,
 } from 'lucide-react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
@@ -20,6 +18,7 @@ import {
   type CardWallView,
   hasActiveWallSignals,
 } from './board-state';
+import { CardColorPopover } from './CardColorPicker';
 import { CardSlot } from './CardSlot';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import type { Point } from './card-placement';
@@ -48,9 +47,8 @@ export interface KanbanBoardProps {
   onClearAllFilters: () => void;
   onDraftCardCreated: (created: { id: string; defaultAgentId: string | null }) => Promise<void>;
   onOpenCard: (cardId: string) => void;
-  onToggleStatus: (cardId: string, status: CardStatus) => Promise<void>;
   onStartCard: (cardId: string) => Promise<void>;
-  onStopCard: (cardId: string, agentIds: string[]) => Promise<void>;
+  onChangeCardColor: (cardId: string, color: CardColor | null) => Promise<void>;
 }
 
 interface KanbanCardProps {
@@ -62,8 +60,7 @@ interface KanbanCardProps {
   effectiveAgent: AgentInfo | null;
   onOpen: (cardId: string) => void;
   onStart: (cardId: string) => void;
-  onStop: (cardId: string, agentIds: string[]) => void;
-  onToggleStatus: (cardId: string, status: CardStatus) => void;
+  onChangeColor: (cardId: string, color: CardColor | null) => void;
 }
 
 const KanbanCard = memo(function KanbanCard({
@@ -75,8 +72,7 @@ const KanbanCard = memo(function KanbanCard({
   effectiveAgent,
   onOpen,
   onStart,
-  onStop,
-  onToggleStatus,
+  onChangeColor,
 }: KanbanCardProps) {
   const { t } = useI18n();
   const runningParticipants = card.participants.filter(p => p.processing);
@@ -228,26 +224,11 @@ const KanbanCard = memo(function KanbanCard({
             </span>
           )}
 
-          {hasRunning && (
-            <button
-              type="button"
-              className="card-stop-btn"
-              aria-label={t('board.stopCardAria', { title: card.title })}
-              onClick={e => {
-                e.stopPropagation();
-                onStop(
-                  card.id,
-                  runningParticipants.map(p => p.agentId),
-                );
-              }}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-              }}
-            >
-              <Square size={10} fill="currentColor" />{' '}
-              {runningCount > 1 ? t('board.stopAllAction', { count: runningCount }) : t('board.stopAction')}
-            </button>
-          )}
+          <CardColorPopover
+            className="card-inline-color"
+            value={card.color}
+            onChange={color => onChangeColor(card.id, color)}
+          />
 
           {canStart && (
             <button
@@ -268,40 +249,6 @@ const KanbanCard = memo(function KanbanCard({
               }}
             >
               <Play size={11} fill="currentColor" /> {t('board.startAction')}
-            </button>
-          )}
-
-          {card.status === 'open' ? (
-            <button
-              type="button"
-              className="card-status-btn"
-              title={t('board.completeCardAria', { title: card.title })}
-              aria-label={t('board.completeCardAria', { title: card.title })}
-              onClick={e => {
-                e.stopPropagation();
-                onToggleStatus(card.id, 'done');
-              }}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-              }}
-            >
-              <Check size={12} /> {t('board.completeAction')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="card-status-btn"
-              title={t('board.reopenCardAria', { title: card.title })}
-              aria-label={t('board.reopenCardAria', { title: card.title })}
-              onClick={e => {
-                e.stopPropagation();
-                onToggleStatus(card.id, 'open');
-              }}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-              }}
-            >
-              <RotateCcw size={11} /> {t('board.reopenAction')}
             </button>
           )}
         </div>
@@ -330,9 +277,8 @@ export const KanbanBoard = memo(function KanbanBoard({
   onClearAllFilters,
   onDraftCardCreated,
   onOpenCard,
-  onToggleStatus,
   onStartCard,
-  onStopCard,
+  onChangeCardColor,
 }: KanbanBoardProps) {
   const { t } = useI18n();
   const agentById = useMemo(() => new Map(agents.map(a => [a.id, a])), [agents]);
@@ -344,18 +290,11 @@ export const KanbanBoard = memo(function KanbanBoard({
     [onStartCard],
   );
 
-  const handleStop = useCallback(
-    (cardId: string, agentIds: string[]) => {
-      void onStopCard(cardId, agentIds);
+  const handleChangeColor = useCallback(
+    (cardId: string, color: CardColor | null) => {
+      void onChangeCardColor(cardId, color);
     },
-    [onStopCard],
-  );
-
-  const handleToggleStatus = useCallback(
-    (cardId: string, status: CardStatus) => {
-      void onToggleStatus(cardId, status);
-    },
-    [onToggleStatus],
+    [onChangeCardColor],
   );
 
   const wallSignalsActive = hasActiveWallSignals(signalFilters);
@@ -522,8 +461,7 @@ export const KanbanBoard = memo(function KanbanBoard({
                       effectiveAgent={effectiveAgent}
                       onOpen={onOpenCard}
                       onStart={handleStart}
-                      onStop={handleStop}
-                      onToggleStatus={handleToggleStatus}
+                      onChangeColor={handleChangeColor}
                     />
                   </MovableCard>
                 );

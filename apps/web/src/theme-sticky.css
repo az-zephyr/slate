@@ -690,6 +690,19 @@ body {
   border-color: rgba(255, 245, 225, 0.12);
 }
 
+:root[data-theme="dark"] .draft-card .draft-pill-select,
+:root[data-theme="dark"] .draft-card .draft-attach-btn,
+:root[data-theme="dark"] .draft-card .color-popover-trigger {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: var(--border-strong) !important;
+}
+
+:root[data-theme="dark"] .card-inline-color .color-popover-trigger:hover,
+:root[data-theme="dark"] .card-inline-color.color-popover-open .color-popover-trigger {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--border-strong);
+}
+
 .card-slot:hover .card-slot-sheet.top,
 .card-slot:focus-visible .card-slot-sheet.top {
   border-color: var(--citrus-border);

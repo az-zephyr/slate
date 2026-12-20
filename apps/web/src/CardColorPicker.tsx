@@ -78,9 +78,10 @@ interface CardColorPopoverProps {
   value: CardColor | null;
   onChange: (color: CardColor | null) => void;
   disabled?: boolean;
+  className?: string;
 }
 
-export function CardColorPopover({ value, onChange, disabled = false }: CardColorPopoverProps) {
+export function CardColorPopover({ value, onChange, disabled = false, className = '' }: CardColorPopoverProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -112,7 +113,14 @@ export function CardColorPopover({ value, onChange, disabled = false }: CardColo
     : t('colorPicker.tooltipEmpty');
 
   return (
-    <div className="color-popover-wrap">
+    <div
+      className={`color-popover-wrap ${open ? 'color-popover-open' : ''} ${className}`.trim()}
+      onClick={e => e.stopPropagation()}
+      onPointerDown={e => e.stopPropagation()}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+      }}
+    >
       <button
         ref={triggerRef}
         type="button"
@@ -127,7 +135,7 @@ export function CardColorPopover({ value, onChange, disabled = false }: CardColo
         {value ? (
           <span className="color-trigger-dot" style={{ backgroundColor: CARD_COLOR_SWATCHES[value] }} />
         ) : (
-          <Palette size={15} />
+          <Palette size={14} />
         )}
       </button>
 

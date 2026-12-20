@@ -1,4 +1,4 @@
-import type { CardStatus, CardSummary } from '@slate/contracts';
+import type { CardColor, CardStatus, CardSummary } from '@slate/contracts';
 import { RotateCcw, SearchX, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentDrawer } from './AgentDrawer';
@@ -199,22 +199,18 @@ export function App() {
     }
   }
 
-  const moveCard = useCallback(
-    async (cardId: string, status: CardStatus) => {
-      const targetCard = cards.find(c => c.id === cardId);
-      if (targetCard && targetCard.status === status) return;
-
-      setCards(prev => prev.map(c => (c.id === cardId ? { ...c, status } : c)));
+  const changeCardColor = useCallback(
+    async (cardId: string, color: CardColor | null) => {
+      setCards(prev => prev.map(c => (c.id === cardId ? { ...c, color } : c)));
       try {
-        await api(`/cards/${cardId}/status`, { method: 'POST', body: JSON.stringify({ status }) });
+        await api(`/cards/${cardId}`, { method: 'PATCH', body: JSON.stringify({ color }) });
         await loadAll();
-        showToast({ message: status === 'done' ? t('app.cardMarkedDone') : t('app.cardReopened') });
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('app.moveCardFailed'));
+        setError(err instanceof Error ? err.message : t('card.updateFailed'));
         await loadAll();
       }
     },
-    [cards, setCards, setError, loadAll, showToast, t],
+    [setCards, loadAll, setError, t],
   );
 
   const startCard = useCallback(
@@ -241,24 +237,6 @@ export function App() {
       }
     },
     [cards, currentProject, agents, loadAll, showToast, setError, t],
-  );
-
-  const stopCard = useCallback(
-    async (cardId: string, agentIds: string[]) => {
-      if (agentIds.length === 0) return;
-      try {
-        await Promise.all(agentIds.map(agentId => api(`/cards/${cardId}/agents/${agentId}/stop`, { method: 'POST' })));
-        await loadAll();
-        showToast({
-          message:
-            agentIds.length > 1 ? t('app.cardStoppedAll', { count: agentIds.length }) : t('app.cardStoppedToTodo'),
-        });
-      } catch (err) {
-        setError(err instanceof Error ? err.message : t('app.stopCardFailed'));
-        await loadAll();
-      }
-    },
-    [loadAll, showToast, setError, t],
   );
 
   useEffect(() => {
@@ -409,9 +387,8 @@ export function App() {
             onClearAllFilters={clearFilters}
             onDraftCardCreated={handleDraftCardCreated}
             onOpenCard={openCard}
-            onToggleStatus={moveCard}
             onStartCard={startCard}
-            onStopCard={stopCard}
+            onChangeCardColor={changeCardColor}
           />
 
           {/* Docked Right Split Panel: Project Assistant */}
