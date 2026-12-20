@@ -86,10 +86,6 @@ export function CardSlot({
         onPointerMove={e => {
           const d = drag.current;
           if (!d || d.pointerId !== e.pointerId || !e.isPrimary) return;
-          if (!e.buttons) {
-            cancel();
-            return;
-          }
           if (!d.dragging) {
             if (Math.hypot(e.clientX - d.start.x, e.clientY - d.start.y) < DRAG_THRESHOLD) return;
             d.dragging = true;
