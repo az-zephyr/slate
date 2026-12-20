@@ -669,15 +669,25 @@ body {
   border-radius: 16px;
 }
 
-/* Sticky-note dispenser (card slot) matching paper grain, adhesive top strip & soft shadow */
+/* Sticky-note dispenser (card slot) matching multi-color paper grain, adhesive top strip & soft shadow */
 .card-slot-sheet {
-  border-color: var(--col-lane-border);
-  background: var(--paper-grain), linear-gradient(180deg, var(--note-top) 8px, var(--note-bg) 8px);
+  border-color: var(--card-tint-border, var(--col-lane-border));
+  background: var(--paper-grain), linear-gradient(180deg, var(--note-top) 9px, var(--note-bg) 9px);
 }
 
 .card-slot-sheet.top {
   border-color: var(--edge-highlight);
   box-shadow: var(--note-shadow);
+}
+
+.card-slot-tape {
+  background: var(--tape-bg, rgba(255, 250, 240, 0.58));
+  border-color: var(--tape-border, rgba(120, 100, 75, 0.14));
+}
+
+:root[data-theme="dark"] .card-slot-tape {
+  background: rgba(255, 245, 225, 0.14);
+  border-color: rgba(255, 245, 225, 0.12);
 }
 
 .card-slot:hover .card-slot-sheet.top,

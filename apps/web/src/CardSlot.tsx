@@ -75,16 +75,24 @@ export function CardSlot({
           onDrop(placeCard({ x: x - box.left - 28, y: y - box.top - 22 }, box.width - width));
         }}
       >
-        <span className="card-slot-sheet back" aria-hidden="true" />
-        <span className="card-slot-sheet mid" aria-hidden="true" />
+        <span className="card-slot-sheet sheet-blue color-blue" aria-hidden="true" />
+        <span className="card-slot-sheet sheet-green color-green" aria-hidden="true" />
+        <span className="card-slot-sheet sheet-yellow color-yellow" aria-hidden="true" />
         <span className="card-slot-sheet top" aria-hidden="true">
-          <span className="card-slot-badge">
-            <Plus size={14} strokeWidth={2.5} />
+          <span className="card-slot-tape" />
+          <span className="card-slot-head">
+            <span className="card-slot-badge">
+              <Plus size={13} strokeWidth={2.6} />
+            </span>
+            <span className="card-slot-label">{shortLabel}</span>
           </span>
-          <span className="card-slot-label">{shortLabel}</span>
           <span className="card-slot-lines">
             <span />
             <span />
+          </span>
+          <span className="card-slot-mini-foot">
+            <span className="card-slot-mini-tag" />
+            <span className="card-slot-mini-cta" />
           </span>
         </span>
       </button>
