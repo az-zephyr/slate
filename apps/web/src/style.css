@@ -8874,6 +8874,21 @@ textarea {
   z-index: 4;
   min-width: 0;
 }
+.card-tape-handle {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 64px;
+  height: 20px;
+  transform: translateX(-50%);
+  cursor: grab;
+  touch-action: none;
+  background: transparent;
+  z-index: 4;
+}
+.card-tape-handle:active {
+  cursor: grabbing;
+}
 /* =========================================================
    Bottom-Right Multi-Color Sticky-Note Dispenser (Card Slot)
    ========================================================= */

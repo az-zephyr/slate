@@ -407,19 +407,11 @@ export const KanbanBoard = memo(function KanbanBoard({
           ) : (
             <div className="card-wall-grid" style={{ position: 'relative', userSelect: 'none' }}>
               {showDraftCard && (
-                <div
+                <MovableCard
                   className="draft-position"
-                  style={
-                    draft.point
-                      ? {
-                          position: 'absolute',
-                          gridColumn: '1 / 2',
-                          width: '100%',
-                          top: draft.point.y,
-                          transform: `translateX(min(${draft.point.x}px, 100cqw - 100%))`,
-                        }
-                      : undefined
-                  }
+                  point={draft.point}
+                  floating={Boolean(draft.point)}
+                  onPointChange={point => setDraft(prev => (prev ? { ...prev, point } : null))}
                 >
                   <InlineDraftCard
                     key={currentProject?.id ?? 'none'}
@@ -438,7 +430,7 @@ export const KanbanBoard = memo(function KanbanBoard({
                       await onDraftCardCreated(created);
                     }}
                   />
-                </div>
+                </MovableCard>
               )}
               {cards.map(card => {
                 const cardDefaultAgent = card.defaultAgentId ? (agentById.get(card.defaultAgentId) ?? null) : null;

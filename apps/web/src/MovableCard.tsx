@@ -1,65 +1,93 @@
-import { GripHorizontal } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { type Point, placeCard } from './card-placement';
-import { useI18n } from './i18n';
 
-export function MovableCard({ storageKey, children }: { storageKey: string; children: ReactNode }) {
-  const { t } = useI18n();
+export interface MovableCardProps {
+  storageKey?: string;
+  point?: Point | null;
+  onPointChange?: (point: Point | null) => void;
+  className?: string;
+  floating?: boolean;
+  children: ReactNode;
+}
+
+function applyPosition(el: HTMLDivElement, next: Point | null, floating: boolean) {
+  const wall = el.parentElement!;
+  const pos = next && placeCard(next, wall.clientWidth - el.offsetWidth);
+  el.style.left = pos ? `${pos.x - Number(el.dataset.originX)}px` : '';
+  el.style.top = pos ? `${pos.y - Number(el.dataset.originY)}px` : '';
+  if (!floating) el.style.zIndex = pos ? '1' : '';
+}
+
+export function MovableCard({
+  storageKey,
+  point,
+  onPointChange,
+  className,
+  floating = false,
+  children,
+}: MovableCardProps) {
   const slot = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
-  const saved = useRef<Point | null>(null);
-
-  function renderPosition(point: Point | null) {
-    const el = slot.current!;
-    const wall = el.parentElement!;
-    const pos = point && placeCard(point, wall.clientWidth - el.offsetWidth);
-    el.style.left = pos ? pos.x - Number(el.dataset.originX) + 'px' : '';
-    el.style.top = pos ? pos.y - Number(el.dataset.originY) + 'px' : '';
-    el.style.zIndex = pos ? '1' : '';
-  }
+  const saved = useRef<Point | null>(point ?? null);
+  const controlled = point !== undefined;
 
   useLayoutEffect(() => {
     const el = slot.current!;
     const wall = el.parentElement!;
-    try {
-      const value = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-      saved.current = Number.isFinite(value?.x) && Number.isFinite(value?.y) ? value : null;
-    } catch (error) {
-      console.warn(error);
+    if (controlled) {
+      saved.current = point ?? null;
+    } else if (storageKey) {
+      try {
+        const value = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+        saved.current = Number.isFinite(value?.x) && Number.isFinite(value?.y) ? value : null;
+      } catch (error) {
+        console.warn(error);
+      }
     }
     function layout() {
       el.style.left = '';
       el.style.top = '';
-      el.dataset.originX = String(el.offsetLeft);
-      el.dataset.originY = String(el.offsetTop);
-      renderPosition(saved.current);
+      el.dataset.originX = floating ? '0' : String(el.offsetLeft);
+      el.dataset.originY = floating ? '0' : String(el.offsetTop);
+      applyPosition(el, saved.current, floating);
     }
     layout();
     const observer = new ResizeObserver(layout);
     observer.observe(wall);
     observer.observe(el);
     return () => observer.disconnect();
-  });
+  }, [storageKey, controlled, point, floating]);
 
-  function save(point: Point | null) {
-    saved.current = point;
-    renderPosition(point);
+  function save(next: Point | null) {
+    saved.current = next;
+    if (slot.current) applyPosition(slot.current, next, floating);
+    if (onPointChange) {
+      onPointChange(next);
+      return;
+    }
+    if (!storageKey) return;
     try {
-      if (point) localStorage.setItem(storageKey, JSON.stringify(point));
+      if (next) localStorage.setItem(storageKey, JSON.stringify(next));
       else localStorage.removeItem(storageKey);
     } catch (error) {
       console.warn(error);
     }
   }
-  const label = t('board.moveCard');
+
   return (
     <div
       ref={slot}
-      style={{ position: 'relative', minWidth: 0 }}
+      className={className}
+      style={
+        floating
+          ? { position: 'absolute', gridColumn: '1 / 2', width: '100%', minWidth: 0 }
+          : { position: 'relative', minWidth: 0 }
+      }
       onPointerDown={e => {
         const target = e.target as HTMLElement;
-        if (!e.isPrimary || e.button !== 0 || target.closest('button:not(.move-grip),a,input,textarea')) return;
-        if (e.pointerType === 'touch' && !target.closest('.move-grip')) return;
+        const onTape = Boolean(target.closest('.card-tape-handle'));
+        if (!e.isPrimary || e.button !== 0 || (!onTape && target.closest('button,a,input,textarea'))) return;
+        if (e.pointerType === 'touch' && !onTape) return;
         const box = e.currentTarget.getBoundingClientRect();
         drag.current = { id: e.pointerId, x: e.clientX - box.left, y: e.clientY - box.top, moved: false };
       }}
@@ -68,63 +96,41 @@ export function MovableCard({ storageKey, children }: { storageKey: string; chil
         if (!d || d.id !== e.pointerId || !e.buttons) return;
         const el = e.currentTarget;
         const wall = el.parentElement!.getBoundingClientRect();
-        const x = e.clientX - wall.left - d.x,
-          y = e.clientY - wall.top - d.y;
-        if (!d.moved && Math.hypot(x - el.offsetLeft, y - el.offsetTop) < 5) return;
+        const x = e.clientX - wall.left - d.x;
+        const y = e.clientY - wall.top - d.y;
+        const currentX = el.getBoundingClientRect().left - wall.left;
+        const currentY = el.getBoundingClientRect().top - wall.top;
+        if (!d.moved && Math.hypot(x - currentX, y - currentY) < 5) return;
         d.moved = true;
         el.setPointerCapture(e.pointerId);
-        renderPosition({ x, y });
-        el.style.zIndex = '3';
+        applyPosition(el, { x, y }, floating);
+        el.style.zIndex = floating ? '6' : '3';
       }}
       onPointerCancel={() => {
         drag.current = null;
-        renderPosition(saved.current);
+        if (floating && slot.current) slot.current.style.zIndex = '';
+        if (slot.current) applyPosition(slot.current, saved.current, floating);
       }}
       onPointerUp={e => {
-        if (drag.current?.moved) save({ x: e.currentTarget.offsetLeft, y: e.currentTarget.offsetTop });
+        if (drag.current?.moved) {
+          const el = e.currentTarget;
+          const wall = el.parentElement!.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          const finalPoint = placeCard({ x: box.left - wall.left, y: box.top - wall.top }, wall.width - el.offsetWidth);
+          if (floating) el.style.zIndex = '';
+          save(finalPoint);
+        }
         drag.current = null;
       }}
     >
       {children}
-      <button
-        type="button"
-        className="move-grip"
-        aria-label={label}
-        title={label}
-        style={{
-          position: 'absolute',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          top: -6,
-          cursor: 'grab',
-          touchAction: 'none',
-          background: 'transparent',
-          border: 0,
-          color: 'var(--ink-muted)',
-          padding: '0 12px',
-          zIndex: 4,
+      <div
+        className="card-tape-handle"
+        aria-hidden="true"
+        onClick={e => {
+          e.stopPropagation();
         }}
-        onDoubleClick={() => save(null)}
-        onKeyDown={e => {
-          const el = slot.current!;
-          const { offsetLeft: x, offsetTop: y } = el;
-          if (e.key === 'Home') save(null);
-          else if (e.key.startsWith('Arrow'))
-            save(
-              placeCard(
-                {
-                  x: x + 12 * (Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft')),
-                  y: y + 12 * (Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp')),
-                },
-                el.parentElement!.clientWidth - el.offsetWidth,
-              ),
-            );
-          else return;
-          e.preventDefault();
-        }}
-      >
-        <GripHorizontal size={16} />
-      </button>
+      />
     </div>
   );
 }

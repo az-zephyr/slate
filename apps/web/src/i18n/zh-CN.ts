@@ -141,7 +141,6 @@ export const zhCN = {
   'board.emptyOpenWall': '暂无未完成任务',
   'board.emptyDoneWall': '暂无已完成任务',
   'board.emptyFilteredWall': '当前筛选下没有匹配的卡片',
-  'board.moveCard': '拖动或按方向键移动，双击或按 Home 复位',
   'board.wallAriaLabel': '卡片墙视图',
   'board.enterTitleError': '请输入任务标题',
   'board.quickAddFailed': '快速建卡失败',
