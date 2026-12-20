@@ -459,7 +459,7 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
     }
   });
 
-  it('serializes cards sharing the same workDir without blocking cards in other workDirs, and stop() aborts all active cards', async () => {
+  it('runs cards sharing the same workDir concurrently without a cap, and stop() aborts all active cards', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-agent-shared-dir-'));
     try {
       const agentId = '11111111-1111-4111-8111-111111111111';
@@ -469,7 +469,6 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
       const cardC = '33333333-3333-4333-8333-333333333313';
       const now = new Date().toISOString();
       const sharedDir = path.join(tmp, 'shared-repo');
-      const otherDir = path.join(tmp, 'other-repo');
 
       const makeEvent = (id: string, seq: string, cardId: string): CardEvent => ({
         id,
@@ -620,7 +619,7 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
           sessionsFile: path.join(tmp, 'sessions.json'),
           recordsDir: path.join(tmp, 'records'),
           workspacePreparer: async ({ cardId }) => ({
-            workDir: cardId === cardC ? otherDir : sharedDir,
+            workDir: sharedDir,
             branch: null,
             binDir: tmp,
             skillPath: path.join(tmp, 'SKILL.md'),
@@ -638,21 +637,20 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
       const bStarted = waitStarted(cardB);
       const cStarted = waitStarted(cardC);
 
-      // A and B share `sharedDir`; B must defer and yield its slot so C (otherDir) runs alongside A
+      // A, B, and C share `sharedDir` and should all run concurrently
       await loop.tick();
-      await Promise.all([aStarted, cStarted]);
+      await Promise.all([aStarted, bStarted, cStarted]);
       await new Promise(resolve => setTimeout(resolve, 25));
-      expect(startedCards).toEqual([cardA, cardC]);
-      expect(sharedOverlap).toBe(false);
-      expect(loop.activeCount).toBe(2);
+      expect(startedCards).toEqual([cardA, cardB, cardC]);
+      expect(sharedOverlap).toBe(true);
+      expect(loop.activeCount).toBe(3);
 
-      // Finish A -> releases sharedDir and immediately unblocks B while C is still running
+      // Finish A while B and C continue running
       gates.get(cardA)?.();
-      await bStarted;
-      expect(sharedOverlap).toBe(false);
+      await new Promise(resolve => setTimeout(resolve, 25));
       expect(loop.activeCount).toBe(2);
 
-      // stop() should abort BOTH currently active cards (B and C) and mark them for recover
+      // stop() should abort BOTH remaining active cards (B and C) and mark them for recover
       await loop.stop();
       expect(loop.activeCount).toBe(0);
       expect(loop.state.jobs.find(j => j.event.id === evB.id)?.phase).toBe('recover');
