@@ -13,7 +13,6 @@ import {
   EMPTY_WALL_SIGNALS,
   filterAndSortWallCards,
   getUnreadAgentCommentCount,
-  hasActiveWallSignals,
   parseSeenAgentComments,
   SEARCH_DEBOUNCE_MS,
   SEEN_AGENT_COMMENTS_STORAGE_KEY,
@@ -24,7 +23,7 @@ import { CardDrawer } from './CardDrawer';
 import { CreateCardModal } from './CreateCardModal';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { useI18n } from './i18n';
-import { KanbanBoard, type QuickCardCreatedInfo } from './KanbanBoard';
+import { KanbanBoard } from './KanbanBoard';
 import { ProjectAssistantPanel } from './ProjectAssistantPanel';
 import { ProjectModal } from './ProjectModal';
 import { useBoardData } from './useBoardData';
@@ -174,24 +173,6 @@ export function App() {
       showToast({ message: t('app.cardsCreated', { count: createdList.length }) });
     }
   }
-
-  const handleQuickCardCreated = useCallback(
-    async ({ id, title }: QuickCardCreatedInfo) => {
-      await loadAll();
-      const trimmedSearch = debouncedSearch.toLowerCase();
-      const hiddenBySearch = Boolean(trimmedSearch) && !title.toLowerCase().includes(trimmedSearch);
-      const hiddenByAgent = Boolean(filterAgentId);
-      const hiddenByWall = wallView !== 'open' || hasActiveWallSignals(signalFilters);
-      if (hiddenBySearch || hiddenByAgent || hiddenByWall) {
-        showToast({
-          message: t('app.cardCreatedHidden'),
-          actionLabel: t('app.openCardToView'),
-          onAction: () => openCard(id),
-        });
-      }
-    },
-    [loadAll, debouncedSearch, filterAgentId, wallView, signalFilters, showToast, openCard, t],
-  );
 
   const handleProjectSaved = useCallback(
     (createdProjectId?: string) => {
@@ -445,7 +426,6 @@ export function App() {
             onToggleStatus={moveCard}
             onStartCard={startCard}
             onStopCard={stopCard}
-            onQuickCardCreated={handleQuickCardCreated}
           />
 
           {/* Docked Right Split Panel: Project Assistant */}
@@ -470,7 +450,6 @@ export function App() {
         agents={agents}
         defaultAgent={defaultAgent}
         cards={cards}
-        cardsByColumn={cardsByColumn}
         hasActiveFilter={hasActiveFilter}
         includeArchived={includeArchived}
         onUpdateRootPath={quickUpdateRootPath}

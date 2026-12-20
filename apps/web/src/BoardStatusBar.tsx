@@ -1,7 +1,6 @@
-import type { AgentInfo, CardStatus, CardSummary, Project } from '@slate/contracts';
+import type { AgentInfo, CardSummary, Project } from '@slate/contracts';
 import { useMemo } from 'react';
-import { getCardStatusLabel, useI18n } from './i18n';
-import { BOARD_COLUMNS } from './KanbanBoard';
+import { useI18n } from './i18n';
 import { PreferencesPopover } from './PreferencesPopover';
 import { StatusBarProjectControls } from './StatusBarProjectControls';
 
@@ -10,7 +9,6 @@ export interface BoardStatusBarProps {
   agents: AgentInfo[];
   defaultAgent: AgentInfo | null;
   cards: CardSummary[];
-  cardsByColumn: Record<CardStatus, CardSummary[]>;
   hasActiveFilter: boolean;
   includeArchived: boolean;
   onUpdateRootPath: (rootPath: string) => Promise<void>;
@@ -24,7 +22,6 @@ export function BoardStatusBar({
   agents,
   defaultAgent,
   cards,
-  cardsByColumn,
   hasActiveFilter,
   includeArchived,
   onUpdateRootPath,
@@ -71,17 +68,6 @@ export function BoardStatusBar({
       )}
 
       <div className="status-bar-right">
-        <div className="status-counts">
-          {BOARD_COLUMNS.map(col => (
-            <span key={col.id} className="status-stat-item">
-              <span className={`status-dot tiny ${col.id}`} />
-              <span>
-                {getCardStatusLabel(t, col.id)} {cardsByColumn[col.id].length}
-              </span>
-            </span>
-          ))}
-        </div>
-        <span className="status-bar-sep" aria-hidden="true" />
         <span className="status-stat-total">
           {hasActiveFilter
             ? t('statusBar.filteredTotal', { count: cards.length })

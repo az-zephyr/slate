@@ -1,4 +1,4 @@
-import type { AgentInfo, CardDetail, CardStatus, CardSummary, Project } from '@slate/contracts';
+import type { AgentInfo, CardStatus, CardSummary, Project } from '@slate/contracts';
 import {
   Bookmark,
   Check,
@@ -8,22 +8,11 @@ import {
   MessageSquare,
   Paperclip,
   Play,
-  Plus,
   RotateCcw,
   Square,
   X,
 } from 'lucide-react';
-import {
-  type FormEvent,
-  memo,
-  type KeyboardEvent as ReactKeyboardEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { api } from './api';
+import { memo, useCallback, useMemo } from 'react';
 import { DriverGlyph } from './BrandMarks';
 import {
   type CardWallSignalCounts,
@@ -33,17 +22,8 @@ import {
 } from './board-state';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
 import { getCardStatusLabel, getPriorityLabel, useI18n } from './i18n';
+import { MovableCard } from './MovableCard';
 import { getCardTiltVariant } from './theme';
-
-export const BOARD_COLUMNS: { id: CardStatus; dotColor: string }[] = [
-  { id: 'open', dotColor: '#2563eb' },
-  { id: 'done', dotColor: '#06d6a0' },
-];
-
-export interface QuickCardCreatedInfo {
-  id: string;
-  title: string;
-}
 
 export interface KanbanBoardProps {
   cards: CardSummary[];
@@ -67,7 +47,6 @@ export interface KanbanBoardProps {
   onToggleStatus: (cardId: string, status: CardStatus) => Promise<void>;
   onStartCard: (cardId: string) => Promise<void>;
   onStopCard: (cardId: string, agentIds: string[]) => Promise<void>;
-  onQuickCardCreated: (info: QuickCardCreatedInfo) => Promise<void>;
 }
 
 interface KanbanCardProps {
@@ -81,12 +60,6 @@ interface KanbanCardProps {
   onStart: (cardId: string) => void;
   onStop: (cardId: string, agentIds: string[]) => void;
   onToggleStatus: (cardId: string, status: CardStatus) => void;
-}
-
-function preventImeEnterSubmit(e: ReactKeyboardEvent<HTMLInputElement>) {
-  if (e.key === 'Enter' && e.nativeEvent.isComposing) {
-    e.preventDefault();
-  }
 }
 
 const KanbanCard = memo(function KanbanCard({
@@ -355,37 +328,9 @@ export const KanbanBoard = memo(function KanbanBoard({
   onToggleStatus,
   onStartCard,
   onStopCard,
-  onQuickCardCreated,
 }: KanbanBoardProps) {
   const { t } = useI18n();
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickTitle, setQuickTitle] = useState('');
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
-
   const agentById = useMemo(() => new Map(agents.map(a => [a.id, a])), [agents]);
-
-  const currentProjectId = currentProject?.id ?? '';
-  const prevProjectIdRef = useRef(currentProjectId);
-  const quickSavingRef = useRef(quickSaving);
-  quickSavingRef.current = quickSaving;
-
-  useEffect(() => {
-    if (prevProjectIdRef.current === currentProjectId) return;
-    prevProjectIdRef.current = currentProjectId;
-    if (!quickSavingRef.current) {
-      setQuickAddOpen(false);
-      setQuickError('');
-    }
-  }, [currentProjectId]);
-
-  useEffect(() => {
-    if (wallView === 'done' && !quickSavingRef.current) {
-      setQuickAddOpen(false);
-      setQuickError('');
-    }
-  }, [wallView]);
 
   const handleStart = useCallback(
     (cardId: string) => {
@@ -407,47 +352,6 @@ export const KanbanBoard = memo(function KanbanBoard({
     },
     [onToggleStatus],
   );
-
-  const closeQuickAdd = useCallback((restoreFocus = false) => {
-    setQuickAddOpen(false);
-    setQuickError('');
-    if (restoreFocus) {
-      window.requestAnimationFrame(() => {
-        quickAddTriggerRef.current?.focus();
-      });
-    }
-  }, []);
-
-  async function submitQuickAdd(e: FormEvent) {
-    e.preventDefault();
-    if (quickSaving || !currentProject) return;
-    const title = quickTitle.trim();
-    if (!title) {
-      setQuickError(t('board.enterTitleError'));
-      return;
-    }
-    const targetProjectId = currentProject.id;
-    setQuickSaving(true);
-    setQuickError('');
-    try {
-      const created = await api<CardDetail>('/cards', {
-        method: 'POST',
-        body: JSON.stringify({
-          projectId: targetProjectId,
-          title,
-          status: 'open',
-        }),
-      });
-      setQuickTitle('');
-      setQuickError('');
-      setQuickAddOpen(false);
-      await onQuickCardCreated({ id: created.id, title: created.title });
-    } catch (err) {
-      setQuickError(err instanceof Error ? err.message : t('board.quickAddFailed'));
-    } finally {
-      setQuickSaving(false);
-    }
-  }
 
   const wallSignalsActive = hasActiveWallSignals(signalFilters);
   const showEmptyFiltered = cards.length === 0 && (wallSignalsActive || hasActiveFilter);
@@ -521,66 +425,8 @@ export const KanbanBoard = memo(function KanbanBoard({
               </button>
             )}
           </div>
-
-          {wallView === 'open' && !quickAddOpen && (
-            <button
-              ref={quickAddTriggerRef}
-              type="button"
-              className="btn ghost xs wall-quick-add-trigger"
-              disabled={initialLoading || !currentProject}
-              onClick={() => {
-                setQuickAddOpen(true);
-                setQuickTitle('');
-                setQuickError('');
-              }}
-            >
-              <Plus size={14} /> {t('board.quickAddButton')}
-            </button>
-          )}
         </div>
       </div>
-
-      {wallView === 'open' && quickAddOpen && (
-        <form
-          className={`quick-add-card wall-quick-add-bar ${quickError ? 'has-error' : ''}`}
-          onSubmit={e => void submitQuickAdd(e)}
-          onKeyDown={e => {
-            if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              if (!quickSaving) {
-                closeQuickAdd(true);
-              }
-            }
-          }}
-        >
-          <input
-            autoFocus
-            value={quickTitle}
-            disabled={quickSaving}
-            onChange={e => {
-              setQuickTitle(e.target.value);
-              if (quickError) setQuickError('');
-            }}
-            placeholder={t('board.quickAddPlaceholder')}
-            aria-label={t('board.quickAddAria')}
-            aria-invalid={Boolean(quickError)}
-            onKeyDown={preventImeEnterSubmit}
-          />
-          {quickError && (
-            <div className="quick-add-error" role="alert">
-              {quickError}
-            </div>
-          )}
-          <div className="quick-add-actions">
-            <button type="submit" className="btn primary xs" disabled={quickSaving || !quickTitle.trim()}>
-              {quickSaving ? t('common.creating') : t('board.createTask')}
-            </button>
-            <button type="button" className="btn ghost xs" disabled={quickSaving} onClick={() => closeQuickAdd(true)}>
-              {t('common.cancel')}
-            </button>
-          </div>
-        </form>
-      )}
 
       {initialLoading ? (
         <div className="card-wall-grid">
@@ -612,26 +458,27 @@ export const KanbanBoard = memo(function KanbanBoard({
           ) : null}
         </div>
       ) : (
-        <div className="card-wall-grid">
+        <div className="card-wall-grid" style={{ position: 'relative', userSelect: 'none' }}>
           {cards.map(card => {
             const cardDefaultAgent = card.defaultAgentId ? (agentById.get(card.defaultAgentId) ?? null) : null;
             const effectiveAgent = currentProject
               ? getEffectiveDefaultAgent(cardDefaultAgent, defaultAgent, currentProject.id)
               : null;
             return (
-              <KanbanCard
-                key={card.id}
-                card={card}
-                unreadAgentComments={unreadAgentCommentCounts?.[card.id] ?? 0}
-                selected={selectedCardId === card.id}
-                cardDefaultAgent={cardDefaultAgent}
-                workspaceDefaultAgentId={defaultAgent?.id ?? null}
-                effectiveAgent={effectiveAgent}
-                onOpen={onOpenCard}
-                onStart={handleStart}
-                onStop={handleStop}
-                onToggleStatus={handleToggleStatus}
-              />
+              <MovableCard key={card.id} storageKey={`slate.placement.${wallView}.${card.id}`}>
+                <KanbanCard
+                  card={card}
+                  unreadAgentComments={unreadAgentCommentCounts?.[card.id] ?? 0}
+                  selected={selectedCardId === card.id}
+                  cardDefaultAgent={cardDefaultAgent}
+                  workspaceDefaultAgentId={defaultAgent?.id ?? null}
+                  effectiveAgent={effectiveAgent}
+                  onOpen={onOpenCard}
+                  onStart={handleStart}
+                  onStop={handleStop}
+                  onToggleStatus={handleToggleStatus}
+                />
+              </MovableCard>
             );
           })}
         </div>
