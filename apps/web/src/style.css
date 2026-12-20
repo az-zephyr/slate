@@ -8876,15 +8876,15 @@ textarea {
 }
 .card-tape-handle {
   position: absolute;
-  top: -8px;
+  top: -9px;
   left: 50%;
-  width: 64px;
-  height: 20px;
+  width: 72px;
+  height: 22px;
   transform: translateX(-50%);
   cursor: grab;
   touch-action: none;
   background: transparent;
-  z-index: 4;
+  z-index: 10;
 }
 .card-tape-handle:active {
   cursor: grabbing;

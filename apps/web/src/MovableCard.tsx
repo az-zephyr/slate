@@ -45,6 +45,7 @@ export function MovableCard({
       }
     }
     function layout() {
+      if (drag.current?.moved) return;
       el.style.left = '';
       el.style.top = '';
       el.dataset.originX = floating ? '0' : String(el.offsetLeft);
