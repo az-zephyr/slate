@@ -7423,7 +7423,7 @@ textarea {
   animation: popoverUp 0.18s var(--ease-out) both;
 }
 
-@media (max-width: 1560px) {
+@media (max-width: 1080px) {
   .assistant-panel {
     position: absolute;
     top: 10px;
