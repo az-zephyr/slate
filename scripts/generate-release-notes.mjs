@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const currentFile = fileURLToPath(import.meta.url);
+const root = path.resolve(path.dirname(currentFile), '..');
 
 const SECTIONS = [
   { title: 'Features', types: new Set(['feat']) },
@@ -54,40 +55,71 @@ function formatLine(commit) {
   return `- ${breakingTag}${prefix}${commit.summary} (${commit.shortHash})`;
 }
 
-const tag = process.argv[2];
-if (!tag) {
-  console.error('Usage: node scripts/generate-release-notes.mjs <tag> [prevTag]');
-  process.exit(1);
+function readCustomReleaseNotes(tag, repoRoot = root) {
+  const safeTag = path.basename(tag);
+  if (!safeTag || safeTag !== tag) return '';
+  const notesPath = path.join(repoRoot, 'docs', 'releases', `${safeTag}.md`);
+  if (!existsSync(notesPath)) return '';
+  return readFileSync(notesPath, 'utf8').trim();
 }
 
-const prevTag = process.argv[3] ?? findPreviousTag(tag);
-const range = prevTag ? `${prevTag}..${tag}` : tag;
-const rawLog = git(['log', '--no-merges', '--format=%H%x1f%s', range]);
+export function buildReleaseNotes({ tag, prevTag = '', repoUrl = '', customNotes = '', rawLog = '' }) {
+  const trimmedCustom = customNotes.trim();
+  const fullChangelogLine = repoUrl && prevTag ? `**Full Changelog**: ${repoUrl}/compare/${prevTag}...${tag}` : '';
 
-const buckets = new Map(SECTIONS.map(section => [section.title, []]));
+  if (trimmedCustom) {
+    if (fullChangelogLine && !trimmedCustom.includes('**Full Changelog**:')) {
+      return `${trimmedCustom}\n\n${fullChangelogLine}`;
+    }
+    return trimmedCustom;
+  }
 
-for (const line of rawLog.split('\n')) {
-  if (!line) continue;
-  const [hash, subject] = line.split('\x1f');
-  if (!hash || !subject) continue;
+  const buckets = new Map(SECTIONS.map(section => [section.title, []]));
 
-  const commit = parseCommit(hash, subject);
-  if (commit.type === 'chore' && commit.scope === 'release') continue;
+  for (const line of rawLog.split('\n')) {
+    if (!line) continue;
+    const [hash, subject] = line.split('\x1f');
+    if (!hash || !subject) continue;
 
-  const section = SECTIONS.find(item => item.types.has(commit.type)) ?? SECTIONS[SECTIONS.length - 1];
-  buckets.get(section.title)?.push(formatLine(commit));
+    const commit = parseCommit(hash, subject);
+    if (commit.type === 'chore' && commit.scope === 'release') continue;
+
+    const section = SECTIONS.find(item => item.types.has(commit.type)) ?? SECTIONS[SECTIONS.length - 1];
+    buckets.get(section.title)?.push(formatLine(commit));
+  }
+
+  const output = [];
+  for (const section of SECTIONS) {
+    const items = buckets.get(section.title) ?? [];
+    if (items.length === 0) continue;
+    output.push(`### ${section.title}`, '', ...items, '');
+  }
+
+  if (fullChangelogLine) {
+    output.push(fullChangelogLine);
+  }
+
+  return output.join('\n').trim();
 }
 
-const output = [];
-for (const section of SECTIONS) {
-  const items = buckets.get(section.title) ?? [];
-  if (items.length === 0) continue;
-  output.push(`### ${section.title}`, '', ...items, '');
+function main() {
+  const tag = process.argv[2];
+  if (!tag) {
+    console.error('Usage: node scripts/generate-release-notes.mjs <tag> [prevTag]');
+    process.exit(1);
+  }
+
+  const prevTag = process.argv[3] ?? findPreviousTag(tag);
+  const repoUrl = getRepoWebUrl();
+  const customNotes = readCustomReleaseNotes(tag);
+  const rawLog = customNotes
+    ? ''
+    : git(['log', '--no-merges', '--format=%H%x1f%s', prevTag ? `${prevTag}..${tag}` : tag]);
+  const notes = buildReleaseNotes({ tag, prevTag, repoUrl, customNotes, rawLog });
+
+  process.stdout.write(`${notes}\n`);
 }
 
-const repoUrl = getRepoWebUrl();
-if (repoUrl && prevTag) {
-  output.push(`**Full Changelog**: ${repoUrl}/compare/${prevTag}...${tag}`);
+if (process.argv[1] && path.resolve(process.argv[1]) === currentFile) {
+  main();
 }
-
-process.stdout.write(`${output.join('\n').trim()}\n`);
