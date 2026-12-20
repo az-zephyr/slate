@@ -87,6 +87,14 @@ export function filterMentionCandidates(projectAgents: readonly AgentInfo[], que
 }
 
 /**
+ * Check whether an agent is currently processing the given card (ignoring
+ * concurrent work on other cards).
+ */
+export function isAgentBusyOnCard(agent: Pick<AgentInfo, 'activeCards'>, cardId: string): boolean {
+  return agent.activeCards.some(c => c.cardId === cardId);
+}
+
+/**
  * Resolve the effective enabled default agent for a card, matching server-side
  * `getEffectiveCardDefaultAgent` (enabled card default > enabled project default).
  */

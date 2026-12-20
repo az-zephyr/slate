@@ -183,6 +183,7 @@ export interface CardCommentsHandle {
 
 interface CardCommentsSectionProps {
   ref?: Ref<CardCommentsHandle>;
+  cardId: string;
   projectId: string;
   comments: CardEvent[];
   agents: AgentInfo[];
@@ -194,6 +195,7 @@ interface CardCommentsSectionProps {
 
 export function CardCommentsSection({
   ref,
+  cardId,
   projectId,
   comments,
   agents,
@@ -492,6 +494,7 @@ export function CardCommentsSection({
     return (
       <CardCommentComposer
         ref={composerRef}
+        cardId={cardId}
         projectId={projectId}
         projectAgents={projectAgents}
         agentById={agentById}
