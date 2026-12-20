@@ -79,17 +79,17 @@ describe('Projects API', () => {
     expect(card1.events[0].data.targetActorIds).toEqual([]);
     expect(card1.events[0].data.routingReason).toBe('none');
 
-    // Moving card1 from todo -> doing wakes the project default agent (Codex)
+    // Explicit POST /v1/cards/:id/start wakes the project default agent (Codex)
     const startCard1 = await app.inject({
       method: 'POST',
-      url: `/v1/cards/${card1.id}/status`,
-      payload: { status: 'doing' },
+      url: `/v1/cards/${card1.id}/start`,
+      payload: {},
     });
-    expect(startCard1.statusCode).toBe(200);
+    expect(startCard1.statusCode).toBe(201);
     const card1Detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card1.id}` })).json();
-    const startEv = card1Detail.events.find((ev: { type: string }) => ev.type === 'status_changed');
+    const startEv = card1Detail.events.find((ev: { type: string }) => ev.type === 'agent_start_requested');
     expect(startEv.data.targetActorIds).toEqual([regCodex.agent.id]);
-    expect(startEv.data.routingReason).toBe('default_agent');
+    expect(startEv.data.routingReason).toBe('start');
 
     // 4. Human creates a card WITH @Claude Code and @Antigravity -> true parallel routing
     const card2 = (
@@ -152,48 +152,21 @@ describe('Projects API', () => {
     ).json();
     expect(preview.content).toContain('# 测试产出');
 
-    // 6. Agent status transitions: allowed todo/doing/review, forbidden done
-    const doneAttempt = await app.inject({
+    // 6. Card status is managed by humans only; agents receive 403
+    const agentStatusAttempt = await app.inject({
       method: 'POST',
       url: `/v1/cards/${card2.id}/status`,
       headers: claudeHeader,
       payload: { status: 'done' },
     });
-    expect(doneAttempt.statusCode).toBe(403);
+    expect(agentStatusAttempt.statusCode).toBe(403);
 
-    // Claude moves card2 -> review
-    const review1 = (
-      await app.inject({
-        method: 'POST',
-        url: `/v1/cards/${card2.id}/status`,
-        headers: claudeHeader,
-        payload: { status: 'review', note: '后端接口已完成' },
-      })
-    ).json();
-    expect(review1.changed).toBe(true);
-    expect(review1.currentStatus).toBe('review');
-
-    // Parallel Antigravity ALSO tries to move card2 -> review -> receives self-aware info instead of crash
-    const review2 = (
-      await app.inject({
-        method: 'POST',
-        url: `/v1/cards/${card2.id}/status`,
-        headers: agyHeader,
-        payload: { status: 'review', note: '前端页面已完成' },
-      })
-    ).json();
-    expect(review2.changed).toBe(false);
-    expect(review2.currentStatus).toBe('review');
-    expect(review2.lastStatusChange.actorName).toBe('Claude Code');
-    expect(review2.recentOutputs).toHaveLength(1);
-    expect(review2.hint).toContain('slate comment');
-
-    // Antigravity adds an extra comment after getting the info
+    // Antigravity adds an extra comment
     const agyComment = await app.inject({
       method: 'POST',
       url: `/v1/cards/${card2.id}/comments`,
       headers: agyHeader,
-      payload: { text: '已看到 Claude Code 推到待验收，这里补充前端联调说明。' },
+      payload: { text: '已看到 Claude Code 的产出，这里补充前端联调说明。' },
     });
     expect(agyComment.statusCode).toBe(201);
 
@@ -239,7 +212,7 @@ describe('Projects API', () => {
     });
     expect(revertAttempt.statusCode).toBe(404);
 
-    // 9. Human completes card -> Agent gets 409 if trying to change status afterwards
+    // 9. Human completes card -> Agent gets 403 if trying to change status afterwards
     const humanDone = (
       await app.inject({
         method: 'POST',
@@ -253,9 +226,9 @@ describe('Projects API', () => {
       method: 'POST',
       url: `/v1/cards/${card2.id}/status`,
       headers: codexHeader,
-      payload: { status: 'doing' },
+      payload: { status: 'open' },
     });
-    expect(agentAfterDone.statusCode).toBe(409);
+    expect(agentAfterDone.statusCode).toBe(403);
 
     // 10. Presence + device login restriction
     await app.inject({
@@ -380,7 +353,7 @@ describe('Projects API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: '运行中卡片', status: 'doing' },
+        payload: { projectId: project.id, title: '运行中卡片', autoStart: true },
       })
     ).json();
     await app.inject({

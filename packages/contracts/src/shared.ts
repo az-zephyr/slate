@@ -1,16 +1,11 @@
 import { z } from 'zod';
 
-export const cardStatusSchema = z.enum(['todo', 'doing', 'review', 'done']);
+export const cardStatusSchema = z.enum(['open', 'done']);
 export type CardStatus = z.infer<typeof cardStatusSchema>;
 export const cardStatusLabels: Record<CardStatus, string> = {
-  todo: '待办',
-  doing: '进行中',
-  review: '待验收',
+  open: '未完成',
   done: '已完成',
 };
-
-export const agentAllowedStatusSchema = z.enum(['todo', 'doing', 'review']);
-export type AgentAllowedStatus = z.infer<typeof agentAllowedStatusSchema>;
 
 export const prioritySchema = z.enum(['high', 'medium', 'low']);
 export type Priority = z.infer<typeof prioritySchema>;

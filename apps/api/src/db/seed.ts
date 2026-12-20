@@ -17,12 +17,12 @@ export async function seed(pool: Pool) {
     const cardId = randomUUID();
     await client.query(
       `INSERT INTO cards(id, project_id, title, body, status, priority, tags, checklist, outputs, position, created_by_kind, created_by_id, created_by_name)
-       VALUES($1, $2, $3, $4, 'todo', 'medium', $5, $6, '[]', 0, 'human', 'local-user', '我')`,
+       VALUES($1, $2, $3, $4, 'open', 'medium', $5, $6, '[]', 0, 'human', 'local-user', '我')`,
       [
         cardId,
         projectId,
         '欢迎使用 Slate：在卡片里直接 @Agent 协同干活',
-        '你可以：\n1. 在左侧项目设置中绑定真实代码目录与默认主 Agent；\n2. 直接拖拽卡片改状态，或在这里行内编辑 Markdown 正文与清单；\n3. 在下方评论区输入 `@Codex`、`@Claude Code`、`@Antigravity` 实现单卡多 Agent 真并行！',
+        '你可以：\n1. 在左侧项目设置中绑定真实代码目录与默认主 Agent；\n2. 直接在卡片墙上点击执行或完成，或在这里行内编辑 Markdown 正文与清单；\n3. 在下方评论区输入 `@Codex`、`@Claude Code`、`@Antigravity` 实现单卡多 Agent 真并行！',
         JSON.stringify(['引导']),
         JSON.stringify([
           { id: 'chk-1', text: '配置项目工作目录（可选）', done: false },

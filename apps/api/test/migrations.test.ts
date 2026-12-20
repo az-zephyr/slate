@@ -221,4 +221,66 @@ describe('SQLite migrations', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('migrates legacy 4-state cards into open/done and accepts agent_start_requested in 017', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'slate-mig-017-'));
+    const file = path.join(dir, 'test.sqlite');
+    const pool = createPool(file);
+    try {
+      await transaction(pool, async client => {
+        client.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+          name TEXT PRIMARY KEY,
+          applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
+        ) STRICT`);
+        for (const name of migrationNames.slice(0, migrationNames.indexOf('017_simplify_card_status'))) {
+          const sql = await readFile(new URL(`../src/db/${name}.sql`, import.meta.url), 'utf8');
+          client.exec(sql);
+          await client.query('INSERT INTO schema_migrations(name) VALUES($1)', [name]);
+        }
+      });
+
+      const projectId = randomUUID();
+      await pool.query(`INSERT INTO projects(id, name) VALUES($1, '017迁移验证')`, [projectId]);
+      const statuses = ['todo', 'doing', 'review', 'done'] as const;
+      const ids = statuses.map(() => randomUUID());
+      for (const [idx, status] of statuses.entries()) {
+        await pool.query(
+          `INSERT INTO cards(id, project_id, title, status, color, created_by_kind, created_by_id, created_by_name)
+           VALUES($1, $2, $3, $4, 'blue', 'human', 'human', '我')`,
+          [ids[idx], projectId, `card-${status}`, status],
+        );
+      }
+
+      await migrate(pool);
+
+      const rows = (
+        await pool.query<{ title: string; status: string; color: string | null }>(
+          'SELECT title, status, color FROM cards WHERE project_id = $1 ORDER BY title ASC',
+          [projectId],
+        )
+      ).rows;
+      expect(rows).toEqual([
+        { title: 'card-doing', status: 'open', color: 'blue' },
+        { title: 'card-done', status: 'done', color: 'blue' },
+        { title: 'card-review', status: 'open', color: 'blue' },
+        { title: 'card-todo', status: 'open', color: 'blue' },
+      ]);
+
+      await pool.query(
+        `INSERT INTO card_events(server_seq, id, project_id, card_id, type, actor_kind, actor_id, actor_name, data)
+         VALUES(1, $1, $2, $3, 'agent_start_requested', 'human', 'human', '我', '{}')`,
+        [randomUUID(), projectId, ids[0]],
+      );
+      await expect(
+        pool.query(
+          `INSERT INTO cards(id, project_id, title, status, created_by_kind, created_by_id, created_by_name)
+           VALUES($1, $2, 'legacy-todo', 'todo', 'human', 'human', '我')`,
+          [randomUUID(), projectId],
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await pool.end();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

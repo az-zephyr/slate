@@ -30,7 +30,7 @@ function makeCard(overrides: Partial<CardSummary> & { id: string; title: string 
     parentId: null,
     defaultAgentId: null,
     bodyPreview: '',
-    status: 'todo',
+    status: 'open',
     priority: 'medium',
     color: null,
     tags: [],
@@ -107,7 +107,7 @@ describe('Assistant Prompt & Output Sanitization', () => {
             id: CARD_A_ID,
             title: '重构鉴权模块',
             bodyPreview: '统一 token 校验',
-            status: 'doing',
+            status: 'open',
             priority: 'high',
             color: null,
             tags: ['鉴权'],
@@ -412,7 +412,7 @@ describe('Assistant Prompt & Output Sanitization', () => {
     expect(result.drafts).toHaveLength(1);
     expect(result.drafts[0]).toMatchObject({
       title: '合规草稿',
-      status: 'todo',
+      status: 'open',
       priority: 'medium',
       parentId: null,
       duplicateOfCardId: null,
@@ -426,9 +426,7 @@ describe('Assistant Prompt & Output Sanitization', () => {
 
   it('progressively loads large boards with priority index and omits full card list on resume', () => {
     const manyCards = Array.from({ length: ASSISTANT_INLINE_CARD_LIMIT + 5 }, (_, idx) => {
-      const isDoing = idx === ASSISTANT_INLINE_CARD_LIMIT + 3;
-      const isReview = idx === ASSISTANT_INLINE_CARD_LIMIT + 4;
-      const status = isDoing ? 'doing' : isReview ? 'review' : idx < 25 ? 'done' : 'todo';
+      const status = idx < 25 ? 'done' : 'open';
       return makeCard({
         id: `33333333-3333-4333-8333-${String(idx + 1).padStart(12, '0')}`,
         title: `卡片-${idx + 1}`,

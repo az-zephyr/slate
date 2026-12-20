@@ -295,7 +295,7 @@ describe('buildPrompt context optimizations', () => {
     const parentId = '66666666-6666-4666-8666-666666666666';
     const card = makeTestCard({
       parentId,
-      parent: { id: parentId, title: '主线重构', status: 'doing' },
+      parent: { id: parentId, title: '主线重构', status: 'open' },
       defaultAgentId: TEST_AGENT_ID,
       outputs: [
         {
@@ -320,7 +320,7 @@ describe('buildPrompt context optimizations', () => {
       event: triggerEv,
       workspace: baseWorkspace,
     });
-    expect(fresh).toContain(`- 父卡片：[doing] 主线重构（id=${parentId}）`);
+    expect(fresh).toContain(`- 父卡片：[open] 主线重构（id=${parentId}）`);
     expect(fresh).not.toContain('默认负责 Agent');
     expect(fresh).not.toContain('OUTPUT_SUMMARY_CLIP');
     expect(fresh).not.toMatch(/创建了卡片|更新了任务正文|添加了产出|发起了待确认决策|将状态从 todo 改为 doing/);

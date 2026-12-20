@@ -608,6 +608,43 @@ body {
   width: 100%;
 }
 
+.card-wall-shell {
+  padding: 8px 2px 18px;
+  gap: 16px;
+}
+
+.wall-view-tabs {
+  background: var(--col-lane-bg);
+  border-color: var(--col-lane-border);
+  border-radius: var(--radius-pill);
+  padding: 4px;
+}
+
+.wall-view-tab {
+  border-radius: var(--radius-pill);
+}
+
+.wall-view-tab.active {
+  background: var(--paper, #fffdf7);
+  border-color: var(--col-lane-border);
+  box-shadow: var(--neu-out-sm, 0 1px 3px rgba(72, 60, 44, 0.1));
+}
+
+.wall-signal-chip {
+  background: var(--paper, #fffdf7);
+  border-color: var(--col-lane-border);
+}
+
+.card-wall-grid {
+  gap: 18px;
+}
+
+.wall-empty-state {
+  background: var(--col-lane-bg);
+  border-color: var(--col-lane-border);
+  border-radius: 16px;
+}
+
 .kanban-col {
   border-radius: 16px;
   padding: 12px;

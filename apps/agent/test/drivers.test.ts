@@ -338,7 +338,7 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
       title: '长程任务卡',
       body: '背景说明',
       bodyPreview: '背景说明',
-      status: 'doing',
+      status: 'open',
       priority: 'high',
       color: null,
       tags: [],
@@ -418,10 +418,10 @@ describe('CLI Drivers, Args & Stream Parsing', () => {
       title: '执行命令',
       detail: 'pnpm --filter @slate/api test',
     });
-    expect(classifyToolStep('Bash', { command: 'slate status review' })).toEqual({
+    expect(classifyToolStep('Bash', { command: 'slate comment' })).toEqual({
       kind: 'slate',
-      title: '调用 slate status（切换卡片状态）',
-      detail: 'slate status review',
+      title: '调用 slate comment（发表卡片评论）',
+      detail: 'slate comment',
     });
     expect(classifyToolStep('Read', { file_path: 'apps/web/src/CardDrawer.tsx' })).toEqual({
       kind: 'tool',

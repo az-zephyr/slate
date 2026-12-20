@@ -197,7 +197,7 @@ describe('Card Agent Runs & Execution Step Stream API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: '离线止停测试卡片', status: 'doing' },
+        payload: { projectId: project.id, title: '离线止停测试卡片', autoStart: true },
       })
     ).json();
 
@@ -236,13 +236,12 @@ describe('Card Agent Runs & Execution Step Stream API', () => {
     expect(byIdAfterStop.get(runB)?.status).toBe('running');
     expect(byIdAfterStop.get(runB)?.finishedAt).toBeNull();
 
-    // Moving the card back to todo automatically stops remaining running agent B and closes its run
-    const moveRes = await app.inject({
+    // Explicitly stopping Agent B closes its run as well
+    const stopBRes = await app.inject({
       method: 'POST',
-      url: `/v1/cards/${card.id}/status`,
-      payload: { status: 'todo' },
+      url: `/v1/cards/${card.id}/agents/${regB.agent.id}/stop`,
     });
-    expect(moveRes.statusCode).toBe(200);
+    expect(stopBRes.statusCode).toBe(201);
 
     const afterMoveRuns = (
       (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}/runs?limit=10` })).json() as {
@@ -251,7 +250,7 @@ describe('Card Agent Runs & Execution Step Stream API', () => {
     ).runs;
     const runBAfterMove = afterMoveRuns.find(r => r.id === runB);
     expect(runBAfterMove?.status).toBe('stopped');
-    expect(runBAfterMove?.summary).toBe('卡片已移回待办，已自动停止');
+    expect(runBAfterMove?.summary).toBe('已请求停止');
     expect(runBAfterMove?.finishedAt).toBeTruthy();
 
     // Subsequent processing/clear from an online agent remains idempotent and updates summary
@@ -337,7 +336,7 @@ describe('Card Agent Runs & Execution Step Stream API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: '卡滞运行态收敛测试', status: 'doing' },
+        payload: { projectId: project.id, title: '卡滞运行态收敛测试', autoStart: true },
       })
     ).json();
 

@@ -21,7 +21,6 @@ import { type Client, type Pool, transaction } from '../db/pool.js';
 import { HttpError } from '../http/errors.js';
 import { bindAttachmentsToCard, collectStoragePathsForCard, unlinkStoragePaths } from './attachments.js';
 import { getCardDetail } from './cards/queries.js';
-import { stopRunningCardRuns } from './cards/runs.js';
 import {
   appendEvent,
   assertAgentProjectAccess,
@@ -44,6 +43,7 @@ export {
   reportProcessing,
   requestCardClarify,
   retryCardAgent,
+  startCardAgent,
   stopCardAgent,
 } from './cards/collaboration.js';
 export { createCardDecision, dismissCardDecision, resolveCardDecision } from './cards/decisions.js';
@@ -60,7 +60,7 @@ export async function createCard(
 ): Promise<CardDetail> {
   assertAgentProjectAccess(actor, input.projectId);
   if (actor.kind === 'agent' && input.status === 'done') {
-    throw new HttpError(403, 'Agents cannot create cards directly in done status; use todo, doing, or review');
+    throw new HttpError(403, 'Agents cannot create cards directly in done status; use open');
   }
 
   const cardId = randomUUID();
@@ -126,7 +126,7 @@ export async function createCard(
       if (mentionAgents.length > 0) {
         targetActorIds = mentionAgents.map(a => a.id);
         routingReason = 'mention';
-      } else if (input.status === 'doing' && !input.skipDefaultAgent) {
+      } else if (input.autoStart && input.status !== 'done') {
         const defaultAgent = await getEffectiveCardDefaultAgent(client, input.projectId, cardDefaultAgentId);
         if (defaultAgent) {
           targetActorIds = [defaultAgent.id];
@@ -486,23 +486,13 @@ export async function changeCardStatus(
     const current = await readCardRow(client, cardId);
     assertAgentProjectAccess(actor, current.project_id);
 
-    if (actor.kind === 'agent' && input.status === 'done') {
-      throw new HttpError(403, 'Agents cannot mark cards as done directly; move to review for human confirmation');
-    }
-
-    if (actor.kind === 'agent' && current.status === 'done') {
-      throw new HttpError(
-        409,
-        'Card is already done; use slate comment to add notes so a human can decide whether to reopen it',
-        {
-          currentStatus: 'done',
-        },
-      );
+    if (actor.kind === 'agent') {
+      throw new HttpError(403, 'Card status is managed by humans only');
     }
 
     const outputs = JSON.parse(current.outputs) as CardOutput[];
 
-    // Idempotent & self-aware conflict response when card is already in target status.
+    // Idempotent response when card is already in target status.
     if (current.status === input.status && input.position === undefined) {
       const lastStatusEv = (
         await client.query<EventRow>(
@@ -528,7 +518,7 @@ export async function changeCardStatus(
             }
           : {}),
         recentOutputs: outputs.slice(-5),
-        hint: `卡片当前已处于 ${current.status} 状态（最近由「${lastBy}」变更）。如需添加额外说明或产物，请使用 slate comment 或 slate output。`,
+        hint: `卡片当前已处于 ${current.status} 状态（最近由「${lastBy}」变更）。`,
       };
     }
 
@@ -562,24 +552,7 @@ export async function changeCardStatus(
       [cardId, input.status, nextPos, completedAt, nextVersion],
     );
 
-    if (actor.kind === 'agent' && statusChanged) {
-      await touchParticipant(client, cardId, actor.id, input.note?.trim() || `将状态改为 ${input.status}`);
-    }
-
     if (statusChanged) {
-      let targetActorIds: string[] = [];
-      let routingReason: RoutingReason = 'none';
-      if (actor.kind === 'human' && current.status === 'todo' && input.status === 'doing') {
-        const effectiveAgent = await getEffectiveCardDefaultAgent(
-          client,
-          current.project_id,
-          current.default_agent_id ?? null,
-        );
-        if (effectiveAgent) {
-          targetActorIds = [effectiveAgent.id];
-          routingReason = 'default_agent';
-        }
-      }
       await appendEvent(
         client,
         current.project_id,
@@ -590,66 +563,11 @@ export async function changeCardStatus(
           fromStatus: current.status,
           toStatus: input.status,
           ...(input.note?.trim() ? { note: input.note.trim() } : {}),
-          targetActorIds,
-          routingReason,
+          targetActorIds: [],
+          routingReason: 'none',
         },
         publish,
       );
-
-      // Moving a card back to todo by human automatically stops any running agent on this card.
-      if (actor.kind === 'human' && input.status === 'todo') {
-        const runningAgents = (
-          await client.query<{ agent_id: string; agent_name: string }>(
-            `SELECT cp.agent_id, a.name AS agent_name
-             FROM card_participants cp
-             JOIN agents a ON a.id = cp.agent_id
-             WHERE cp.card_id = $1
-               AND cp.processing_until IS NOT NULL
-               AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`,
-            [cardId],
-          )
-        ).rows;
-        for (const running of runningAgents) {
-          await client.query(
-            `UPDATE card_participants
-             SET activity_text = '',
-                 last_outcome = 'stopped',
-                 last_outcome_event_id = COALESCE(processing_event_id, last_outcome_event_id),
-                 last_outcome_summary = '卡片已移回待办，已自动停止',
-                 processing_event_id = NULL,
-                 processing_until = NULL,
-                 updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
-             WHERE card_id = $1 AND agent_id = $2`,
-            [cardId, running.agent_id],
-          );
-          await stopRunningCardRuns(
-            client,
-            { cardId, agentId: running.agent_id, summary: '卡片已移回待办，已自动停止' },
-            publish,
-          );
-          await appendEvent(
-            client,
-            current.project_id,
-            cardId,
-            actor,
-            'agent_stop_requested',
-            {
-              agentId: running.agent_id,
-              agentName: running.agent_name,
-              targetActorIds: [running.agent_id],
-              routingReason: 'stop',
-              reason: 'moved_to_todo',
-            },
-            publish,
-          );
-          notifyAfterCommit(client, publish, {
-            type: 'command',
-            command: 'stop-agent',
-            agentId: running.agent_id,
-            cardId,
-          });
-        }
-      }
     } else {
       notifyAfterCommit(client, publish, {
         type: 'board_updated',

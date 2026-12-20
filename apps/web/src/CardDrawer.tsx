@@ -40,9 +40,7 @@ import { getCardStatusLabel, getPriorityLabel, useI18n } from './i18n';
 import { Select } from './Select';
 
 const STATUS_DOTS: Record<CardStatus, string> = {
-  todo: '#2563eb',
-  doing: '#ff6b35',
-  review: '#eab308',
+  open: '#2563eb',
   done: '#06d6a0',
 };
 
@@ -279,6 +277,13 @@ export function CardDrawer({
     );
   }
 
+  function startCard() {
+    return runCardMutation(
+      id => api(`/cards/${id}/start`, { method: 'POST', body: JSON.stringify({}) }).then(() => undefined),
+      t('app.startCardFailed'),
+    );
+  }
+
   function clarifyCard() {
     return runCardMutation(
       id => api(`/cards/${id}/clarify`, { method: 'POST', body: JSON.stringify({}) }).then(() => undefined),
@@ -466,7 +471,7 @@ export function CardDrawer({
                   value={card.status}
                   disabled={pending}
                   onChange={s => void changeStatus(s)}
-                  options={(['todo', 'doing', 'review', 'done'] as const).map(s => ({
+                  options={(['open', 'done'] as const).map(s => ({
                     value: s,
                     label: getCardStatusLabel(t, s),
                     dotColor: STATUS_DOTS[s],
@@ -519,7 +524,7 @@ export function CardDrawer({
                     {t('card.clarifyAction')}
                   </button>
                 )}
-                {card.status === 'todo' && (
+                {card.status === 'open' && !card.participants.some(p => p.processing) && (
                   <button
                     type="button"
                     className="btn primary xs has-tooltip"
@@ -529,7 +534,7 @@ export function CardDrawer({
                         : t('board.startCardTooltip')
                     }
                     disabled={pending}
-                    onClick={() => void changeStatus('doing')}
+                    onClick={() => void startCard()}
                   >
                     <Play size={12} fill="currentColor" /> {t('board.startAction')}
                   </button>

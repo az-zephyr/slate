@@ -24,31 +24,29 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   await page.getByRole('listbox', { name: '卡片默认 Agent' }).getByRole('option', { name: 'Codex' }).click();
   await createModal.getByRole('button', { name: /创建卡片/ }).click();
 
-  // Card drawer opens automatically in todo state (avoid strict-mode conflict with board card <h3>)
+  // Card drawer opens automatically in open state (avoid strict-mode conflict with board card <h3>)
   const drawer = page.getByRole('dialog', { name: '任务卡片详情' });
   await expect(drawer.getByRole('heading', { name: '搭建 V2 协同看板' })).toBeVisible();
-  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('待办');
+  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('未完成');
   await expect(drawer.getByRole('combobox', { name: '卡片默认 Agent' })).toContainText('默认：Codex');
   await expect(page).toHaveURL(/#card=[0-9a-f-]{36}$/);
 
   const cardId = new URL(page.url()).hash.slice(6);
 
-  // Human starts execution -> todo -> doing routes to card default agent Codex
+  // Human starts execution -> explicit POST /start wakes card default agent Codex without changing status
   await drawer.getByRole('button', { name: '执行', exact: true }).click();
-  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('进行中');
+  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('未完成');
 
   const eventsAfterStart = await (
     await request.get(`${API}/events?cardId=${cardId}`, {
       headers: { authorization: `Bearer ${codexReg.token}` },
     })
   ).json();
-  const startEvent = eventsAfterStart.events.find(
-    (ev: { type: string; data: { toStatus?: string } }) => ev.type === 'status_changed' && ev.data.toStatus === 'doing',
-  );
+  const startEvent = eventsAfterStart.events.find((ev: { type: string }) => ev.type === 'agent_start_requested');
   expect(startEvent?.data.targetActorIds).toEqual([codexReg.agent.id]);
-  expect(startEvent?.data.routingReason).toBe('default_agent');
+  expect(startEvent?.data.routingReason).toBe('start');
 
-  // Simulate Codex editing card doc & pushing to review via API
+  // Simulate Codex editing card doc via API (agents cannot change status)
   await request.patch(`${API}/cards/${cardId}`, {
     headers: { authorization: `Bearer ${codexReg.token}` },
     data: {
@@ -56,31 +54,21 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
       checklist: [{ id: 'c1', text: '完成接口联调', done: true }],
     },
   });
-  await request.post(`${API}/cards/${cardId}/status`, {
+  const agentStatusRes = await request.post(`${API}/cards/${cardId}/status`, {
     headers: { authorization: `Bearer ${codexReg.token}` },
-    data: { status: 'review', note: '接口已完成' },
+    data: { status: 'done' },
   });
+  expect(agentStatusRes.status()).toBe(403);
 
   // SSE updates UI without reload
   await expect(drawer.getByText('由 Codex 自动补充。')).toBeVisible();
   await expect(drawer.getByText('完成接口联调')).toBeVisible();
-  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('待验收');
-
-  // Parallel Antigravity attempts review -> receives self-aware hint and posts extra comment
-  const review2 = await (
-    await request.post(`${API}/cards/${cardId}/status`, {
-      headers: { authorization: `Bearer ${agyReg.token}` },
-      data: { status: 'review' },
-    })
-  ).json();
-  expect(review2.changed).toBe(false);
-  expect(review2.hint).toContain('slate comment');
 
   await request.post(`${API}/cards/${cardId}/comments`, {
     headers: { authorization: `Bearer ${agyReg.token}` },
-    data: { text: '已看到 Codex 推到待验收，补充前端联调记录。' },
+    data: { text: '已看到 Codex 的方案，补充前端联调记录。' },
   });
-  await expect(drawer.getByText('已看到 Codex 推到待验收，补充前端联调记录。')).toBeVisible();
+  await expect(drawer.getByText('已看到 Codex 的方案，补充前端联调记录。')).toBeVisible();
 
   // Human uses @ autocomplete in Issue comment box
   const composer = drawer.getByPlaceholder(/写下评论/);
@@ -129,7 +117,7 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('已完成');
 });
 
-test('V2 kanban: structured decision badge & one-click resolve, and moving back to todo stops running agent', async ({
+test('V2 card wall: structured decision badge & resolve, explicit stop, and done does not stop running agent', async ({
   page,
   request,
 }) => {
@@ -139,23 +127,22 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   const projects = (await (await request.get(`${API}/projects`)).json()) as Array<{ id: string }>;
   const projectId = projects[0]!.id;
 
-  const cardTitle = '决策确认与移回待办止停验证';
+  const cardTitle = '决策确认与显式止停验证';
   const card = await (
     await request.post(`${API}/cards`, {
       data: {
         projectId,
         title: cardTitle,
-        status: 'doing',
+        status: 'open',
         defaultAgentId: claudeReg.agent.id,
       },
     })
   ).json();
 
   await page.goto('/');
-  const doingColumn = page.locator('section.col-doing');
-  const todoColumn = page.locator('section.col-todo');
-  const doingCard = doingColumn.locator('.kanban-card', { hasText: cardTitle });
-  await expect(doingCard).toBeVisible();
+  const wallGrid = page.locator('.card-wall-grid');
+  const wallCard = wallGrid.locator('.kanban-card', { hasText: cardTitle });
+  await expect(wallCard).toBeVisible();
 
   // Agent creates a structured decision (same API endpoint used by `slate ask`)
   const decisionRes = await request.post(`${API}/cards/${card.id}/decisions`, {
@@ -171,9 +158,9 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   });
   expect(decisionRes.status()).toBe(201);
 
-  // SSE updates both board card badge and bottom status bar pill without reload
-  await expect(doingCard).toHaveClass(/needs-decision/);
-  await expect(doingCard.locator('.decision-pill')).toHaveText('待确认');
+  // SSE updates both board card badge, wall signal chip, and bottom status bar pill without reload
+  await expect(wallCard).toHaveClass(/needs-decision/);
+  await expect(wallCard.locator('.decision-pill')).toHaveText('待确认');
   const statusBar = page.getByRole('contentinfo', { name: '工作空间与看板状态栏' });
   const statusDecisionPill = statusBar.getByRole('button', { name: /1 项待确认 · 点击处理/ });
   await expect(statusDecisionPill).toBeVisible();
@@ -201,7 +188,7 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   // Pending decision UI and badges clear; resolved decision stays folded in decisions section without polluting comments
   await expect(decisionSection).not.toBeVisible();
   await expect(statusDecisionPill).not.toBeVisible();
-  await expect(doingCard.locator('.decision-pill')).toHaveCount(0);
+  await expect(wallCard.locator('.decision-pill')).toHaveCount(0);
   await expect(drawer.getByText('【已拍板：静态 Token】')).toHaveCount(0);
 
   const resolvedToggle = drawer.getByRole('button', { name: '已拍板决策 (1)' });
@@ -234,35 +221,32 @@ test('V2 kanban: structured decision badge & one-click resolve, and moving back 
   const stopButton = drawer.getByRole('button', { name: '停止', exact: true });
   await expect(drawer.getByText('正在按 Token 方案实现接口')).toBeVisible();
   await expect(stopButton).toBeVisible();
-  await expect(doingCard).toHaveClass(/is-running/);
+  await expect(wallCard).toHaveClass(/is-running/);
 
-  // Human moves the card back to todo -> running agent is automatically stopped
+  // Human marks card done -> strictly a human marker, running agent stays active
   await drawer.getByRole('combobox', { name: '卡片状态' }).click();
-  await page.getByRole('listbox', { name: '卡片状态' }).getByRole('option', { name: '待办' }).click();
+  await page.getByRole('listbox', { name: '卡片状态' }).getByRole('option', { name: '已完成' }).click();
+  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('已完成');
+  await expect(stopButton).toBeVisible();
 
-  await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('待办');
+  // Explicit stop halts the running agent cleanly
+  await stopButton.click();
   await expect(stopButton).not.toBeVisible();
-  await expect(drawer.getByText('卡片已移回待办，已自动停止')).toBeVisible();
 
-  const todoCard = todoColumn.locator('.kanban-card', { hasText: cardTitle });
-  await expect(todoCard).toBeVisible();
-  await expect(todoCard).not.toHaveClass(/is-running/);
-
-  const eventsAfterMoveTodo = await (
+  const eventsAfterStop = await (
     await request.get(`${API}/events?cardId=${card.id}`, {
       headers: { authorization: `Bearer ${claudeReg.token}` },
     })
   ).json();
-  const stopEvent = eventsAfterMoveTodo.events.find(
-    (ev: { type: string; data: { agentId?: string; reason?: string } }) =>
+  const stopEvent = eventsAfterStop.events.find(
+    (ev: { type: string; data: { agentId?: string } }) =>
       ev.type === 'agent_stop_requested' && ev.data.agentId === claudeReg.agent.id,
   );
   expect(stopEvent?.data.targetActorIds).toEqual([claudeReg.agent.id]);
   expect(stopEvent?.data.routingReason).toBe('stop');
-  expect(stopEvent?.data.reason).toBe('moved_to_todo');
 
-  const cardAfterMoveTodo = await (await request.get(`${API}/cards/${card.id}`)).json();
-  const claudeParticipant = cardAfterMoveTodo.participants.find(
+  const cardAfterStop = await (await request.get(`${API}/cards/${card.id}`)).json();
+  const claudeParticipant = cardAfterStop.participants.find(
     (p: { agentId: string }) => p.agentId === claudeReg.agent.id,
   );
   expect(claudeParticipant?.lastOutcome).toBe('stopped');

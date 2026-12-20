@@ -1,6 +1,7 @@
 import type {
   CardClarifyInput,
   CardEvent,
+  CardStartInput,
   CommentCreateInput,
   DriverType,
   EventPage,
@@ -339,6 +340,84 @@ export async function retryCardAgent(
         ...(previousSummary ? { previousSummary } : {}),
         targetActorIds: [agent.id],
         routingReason: 'retry',
+      },
+      publish,
+    );
+  });
+}
+
+export async function startCardAgent(
+  pool: Pool,
+  actor: RequestActor,
+  cardId: string,
+  input: CardStartInput = {},
+  publish?: PublishNotification,
+): Promise<CardEvent> {
+  return transaction(pool, async client => {
+    const current = await readCardRow(client, cardId);
+    if (current.archived_at) {
+      throw new HttpError(400, 'Archived cards cannot start agents');
+    }
+    if (current.status === 'done') {
+      throw new HttpError(400, 'Completed cards cannot start agents');
+    }
+
+    let agent: { id: string; name: string } | null = null;
+    if (input.agentId) {
+      const row = (
+        await client.query<{ id: string; name: string; project_id: string | null; enabled: number }>(
+          'SELECT id, name, project_id, enabled FROM agents WHERE id = $1',
+          [input.agentId],
+        )
+      ).rows[0];
+      if (!row) throw new HttpError(404, 'Agent not found');
+      if (row.project_id && row.project_id !== current.project_id) {
+        throw new HttpError(403, `Agent "${row.name}" does not belong to this project`);
+      }
+      if (!row.enabled) {
+        throw new HttpError(400, `Agent "${row.name}" is disabled`);
+      }
+      agent = { id: row.id, name: row.name };
+    } else {
+      const effective = await getEffectiveCardDefaultAgent(
+        client,
+        current.project_id,
+        current.default_agent_id ?? null,
+      );
+      if (!effective) {
+        throw new HttpError(400, 'No default agent configured for this card or project');
+      }
+      agent = { id: effective.id, name: effective.name };
+    }
+
+    const participant = (
+      await client.query<{ processing_until: string | null }>(
+        'SELECT processing_until FROM card_participants WHERE card_id = $1 AND agent_id = $2',
+        [cardId, agent.id],
+      )
+    ).rows[0];
+    const processingUntilMs = participant?.processing_until ? Date.parse(participant.processing_until) : Number.NaN;
+    if (Number.isFinite(processingUntilMs) && processingUntilMs > Date.now()) {
+      throw new HttpError(409, `Agent "${agent.name}" is already processing this card`);
+    }
+
+    await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
+      cardId,
+    ]);
+
+    const note = input.note?.trim();
+    return appendEvent(
+      client,
+      current.project_id,
+      cardId,
+      actor,
+      'agent_start_requested',
+      {
+        agentId: agent.id,
+        agentName: agent.name,
+        ...(note ? { note } : {}),
+        targetActorIds: [agent.id],
+        routingReason: 'start',
       },
       publish,
     );

@@ -4,8 +4,6 @@ export * from './cards.ts';
 export * from './projects.ts';
 export * from './runs.ts';
 export {
-  type AgentAllowedStatus,
-  agentAllowedStatusSchema,
   CARD_COLORS,
   type CardColor,
   type CardStatus,

@@ -66,7 +66,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       const card = makeTestCard({
         title: '登录页重构',
         body: '初稿',
-        status: 'todo',
+        status: 'open',
         events: [evForMe],
       });
 
@@ -214,7 +214,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
     }
   });
 
-  it('executes targeted status_changed events when human moves todo card to doing', async () => {
+  it('executes targeted agent_start_requested events when human starts a card', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'wb-agent-start-test-'));
     try {
       const startEvent: CardEvent = {
@@ -222,15 +222,15 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
         serverSeq: '1',
         projectId: TEST_PROJECT_ID,
         cardId: TEST_CARD_ID,
-        type: 'status_changed',
+        type: 'agent_start_requested',
         actorKind: 'human',
         actorId: 'local-user',
         actorName: '我',
         data: {
-          fromStatus: 'todo',
-          toStatus: 'doing',
+          agentId: TEST_AGENT_ID,
+          agentName: 'Codex',
           targetActorIds: [TEST_AGENT_ID],
-          routingReason: 'default_agent',
+          routingReason: 'start',
         },
         createdAt: new Date().toISOString(),
       };
@@ -278,7 +278,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
       await loop.stop();
 
       expect(prompts).toHaveLength(1);
-      expect(prompts[0]).toContain('用户将卡片状态从 todo 调整为 doing');
+      expect(prompts[0]).toContain('用户请求开始执行当前卡片');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -406,7 +406,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
         defaultAgentId: null,
         title: `子卡-${i + 1}`,
         bodyPreview: '预览',
-        status: 'todo' as const,
+        status: 'open' as const,
         priority: 'medium' as const,
         color: null,
         tags: [],
@@ -537,7 +537,7 @@ describe('AgentLoop Routing, Sessions & Execution Steps', () => {
         agentId: TEST_AGENT_ID,
       });
       expect(resumePure.startsWith('顺便把标题微调下\n')).toBe(true);
-      expect(resumePure).toContain('卡片状态：doing · v4');
+      expect(resumePure).toContain('卡片状态：open · v4');
       expect(resumePure).toContain('摘录原话或概括观点');
       expect(resumePure).toContain(`触发评论=#${followUpEv.serverSeq}`);
       expect(resumePure).toContain('slate read --events 0');

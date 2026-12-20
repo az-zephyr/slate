@@ -22,8 +22,8 @@ import { api } from './api';
 import { extractClipboardFiles } from './attachments-utils';
 import { CardColorPopover } from './CardColorPicker';
 import { filterEligibleAgentsForProject } from './card-drawer/utils';
-import { COLUMNS, formatAgentChipLabel, PRIORITY_OPTIONS, parseTagsText } from './create-card/shared';
-import { getCardStatusLabel, getPriorityLabel, useI18n } from './i18n';
+import { formatAgentChipLabel, PRIORITY_OPTIONS, parseTagsText } from './create-card/shared';
+import { getPriorityLabel, useI18n } from './i18n';
 import { Select } from './Select';
 
 interface CreateCardModalProps {
@@ -74,7 +74,7 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
 
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [status, setStatus] = useState<CardStatus>(initialStatus);
+  const status: CardStatus = initialStatus;
   const [priority, setPriority] = useState<Priority>('medium');
   const [color, setColor] = useState<CardColor | null>(null);
   const [tags, setTags] = useState<string[]>([]);
@@ -318,15 +318,6 @@ function CreateCardComposer({ initialStatus, project, agents, onClose, onCreated
           </div>
 
           <div className="create-composer-props" role="toolbar" aria-label={t('createCard.propertiesAria')}>
-            <Select
-              aria-label={t('createCard.initialColumn')}
-              className="meta-select composer-pill-select"
-              value={status}
-              onChange={setStatus}
-              disabled={submitting}
-              options={COLUMNS.map(c => ({ value: c.id, label: getCardStatusLabel(t, c.id), dotColor: c.dotColor }))}
-            />
-
             <Select
               aria-label={t('createCard.priority')}
               className="meta-select composer-pill-select"

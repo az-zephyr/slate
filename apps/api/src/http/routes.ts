@@ -20,6 +20,7 @@ import {
   cardDecisionResolveSchema,
   cardOutputInputSchema,
   cardRunStepsAppendSchema,
+  cardStartSchema,
   cardStatusChangeSchema,
   cardStatusSchema,
   cardUpdateSchema,
@@ -91,6 +92,7 @@ import {
   requestCardClarify,
   resolveCardDecision,
   retryCardAgent,
+  startCardAgent,
   stopCardAgent,
   updateCard,
 } from '../domain/cards.js';
@@ -459,8 +461,15 @@ export function registerRoutes(
   });
 
   app.post('/v1/cards/:id/status', async request => {
+    requireHuman(request, 'change card status');
     const data = cardStatusChangeSchema.parse(request.body);
     return changeCardStatus(pool, request.actor, idParam(request), data, streams.publish);
+  });
+
+  app.post('/v1/cards/:id/start', async (request, reply) => {
+    requireHuman(request, 'start agents');
+    const data = cardStartSchema.parse(request.body ?? {});
+    return reply.code(201).send(await startCardAgent(pool, request.actor, idParam(request), data, streams.publish));
   });
 
   app.post('/v1/cards/:id/clarify', async (request, reply) => {

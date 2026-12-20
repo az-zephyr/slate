@@ -4,10 +4,14 @@ import {
   buildCardsQueryString,
   buildCardUrl,
   buildProjectUrl,
+  countWallSignals,
+  EMPTY_WALL_SIGNALS,
+  filterAndSortWallCards,
   getUnreadAgentCommentCount,
   parseProjectIdFromSearch,
   parseSeenAgentComments,
   resolveInitialProjectId,
+  sortWallCards,
   syncSeenAgentComments,
 } from '../src/board-state.ts';
 import { deriveTitleFromBody, parseTagsText } from '../src/create-card/shared.ts';
@@ -123,4 +127,116 @@ test('seen agent comments seed baseline without false positives, track new repli
   // A subsequent new agent comment on that historical card reports exact unread delta (+1).
   const otherProjectNewReply = { id: 'c3', agentCommentCount: 4, latestAgentCommentSeq: '52' };
   assert.equal(getUnreadAgentCommentCount(otherProjectNewReply, afterSwitch), 1);
+});
+
+function makeWallCard(overrides = {}) {
+  return {
+    id: 'card-1',
+    projectId: 'proj-1',
+    projectName: 'slate',
+    parentId: null,
+    defaultAgentId: null,
+    title: 'Sample',
+    bodyPreview: '',
+    status: 'open',
+    priority: 'medium',
+    color: null,
+    tags: [],
+    checklistTotal: 0,
+    checklistDone: 0,
+    outputCount: 0,
+    attachmentCount: 0,
+    commentCount: 0,
+    pendingDecisionCount: 0,
+    position: 0,
+    version: 1,
+    participants: [],
+    archivedAt: null,
+    completedAt: null,
+    createdAt: '2026-12-19T10:00:00.000Z',
+    updatedAt: '2026-12-19T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+test('card wall sorting keeps open cards stable by createdAt desc and done cards by completedAt desc', () => {
+  const olderActive = makeWallCard({
+    id: 'c-old',
+    createdAt: '2026-12-19T08:00:00.000Z',
+    updatedAt: '2026-12-19T12:00:00.000Z',
+    pendingDecisionCount: 1,
+    participants: [{ agentId: 'a1', processing: true }],
+  });
+  const newerIdle = makeWallCard({
+    id: 'c-new',
+    createdAt: '2026-12-19T09:00:00.000Z',
+    updatedAt: '2026-12-19T09:00:00.000Z',
+  });
+  assert.deepEqual(
+    sortWallCards([olderActive, newerIdle], 'open').map(c => c.id),
+    ['c-new', 'c-old'],
+  );
+
+  const doneFirst = makeWallCard({
+    id: 'd-1',
+    status: 'done',
+    completedAt: '2026-12-19T10:00:00.000Z',
+    updatedAt: '2026-12-19T15:00:00.000Z',
+  });
+  const doneSecond = makeWallCard({
+    id: 'd-2',
+    status: 'done',
+    completedAt: '2026-12-19T11:00:00.000Z',
+    updatedAt: '2026-12-19T11:00:00.000Z',
+  });
+  assert.deepEqual(
+    sortWallCards([doneFirst, doneSecond], 'done').map(c => c.id),
+    ['d-2', 'd-1'],
+  );
+});
+
+test('card wall signal counting deduplicates multi-agent cards and filters intersect cleanly', () => {
+  const multiRunningWithDecision = makeWallCard({
+    id: 'c1',
+    createdAt: '2026-12-19T10:00:00.000Z',
+    pendingDecisionCount: 2,
+    participants: [
+      { agentId: 'a1', processing: true },
+      { agentId: 'a2', processing: true },
+    ],
+  });
+  const onlyRunning = makeWallCard({
+    id: 'c2',
+    createdAt: '2026-12-19T11:00:00.000Z',
+    participants: [{ agentId: 'a1', processing: true }],
+  });
+  const doneCard = makeWallCard({
+    id: 'c3',
+    status: 'done',
+    completedAt: '2026-12-19T12:00:00.000Z',
+    pendingDecisionCount: 1,
+  });
+
+  const unread = { c1: 3 };
+  assert.deepEqual(countWallSignals([multiRunningWithDecision, onlyRunning], unread), {
+    running: 2,
+    pendingDecision: 1,
+    unread: 1,
+  });
+
+  assert.deepEqual(
+    filterAndSortWallCards(
+      [multiRunningWithDecision, onlyRunning, doneCard],
+      'open',
+      { ...EMPTY_WALL_SIGNALS, running: true, pendingDecision: true },
+      unread,
+    ).map(c => c.id),
+    ['c1'],
+  );
+  assert.deepEqual(
+    filterAndSortWallCards([multiRunningWithDecision, onlyRunning, doneCard], 'done', EMPTY_WALL_SIGNALS, unread).map(
+      c => c.id,
+    ),
+    ['c3'],
+  );
 });

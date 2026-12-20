@@ -478,7 +478,7 @@ describe('AssistantRunner', () => {
           defaultAgentId: null,
           title: '待分析卡片标题',
           bodyPreview: '卡片摘要内容',
-          status: 'doing',
+          status: 'open',
           priority: 'high',
           color: null,
           tags: ['后端'],

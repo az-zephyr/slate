@@ -98,7 +98,7 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
     const project = (
       await post('/v1/projects', { name: 'Collab', rootPath: sandboxDir, defaultAgentId: regA.agent.id })
     ).json();
-    const card = (await post('/v1/cards', { projectId: project.id, title: 'Main', status: 'doing' })).json();
+    const card = (await post('/v1/cards', { projectId: project.id, title: 'Main', autoStart: true })).json();
 
     // Plain comment without mentions -> no implicit wakeup
     const plain = (await post(`/v1/cards/${card.id}/comments`, { text: 'Progress' }, regA.token)).json();
@@ -126,7 +126,7 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
 
     // Sub-card creation: no mentions -> silent; explicit mentions -> targets peer (self excluded)
     const subSilent = (
-      await post('/v1/cards', { projectId: project.id, parentId: card.id, title: 'S1', status: 'doing' }, regA.token)
+      await post('/v1/cards', { projectId: project.id, parentId: card.id, title: 'S1' }, regA.token)
     ).json();
     expect(subSilent.events[0].data.targetActorIds).toEqual([]);
 
@@ -137,7 +137,7 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
           projectId: project.id,
           parentId: card.id,
           title: 'S2',
-          status: 'doing',
+          status: 'open',
           mentions: [regA.agent.id, regB.agent.id],
         },
         regA.token,

@@ -39,7 +39,7 @@ const cIds = { id: cardId, projectId, projectName: 'T', parentId: null, defaultA
 const cBody = {
   body: '',
   bodyPreview: '',
-  status: 'doing' as const,
+  status: 'open' as const,
   priority: 'high' as const,
   color: null,
   commentCount: 1,
@@ -215,7 +215,7 @@ describe('Workspace & On-Demand Worktree', () => {
       project: proj('auto', '/tmp/repo'),
       agentId,
     });
-    expect(prompt).toContain('用户发起了正式执行前的卡片梳理请求（当前状态：doing）');
+    expect(prompt).toContain('用户发起了正式执行前的卡片梳理请求（当前状态：open）');
     expect(prompt).toContain('对项目代码仅只读查阅，不修改仓库代码，不推进卡片状态');
     expect(prompt).toContain('用户补充说明：重点看多实例隔离');
 
@@ -227,13 +227,13 @@ describe('Workspace & On-Demand Worktree', () => {
     const todoCreatedPrompt = buildPrompt({
       agentName: 'Codex',
       driver: 'codex',
-      card: { ...mkCard(), status: 'todo' },
+      card: { ...mkCard(), status: 'open' },
       event: todoCreatedEv,
       workspace: mkWs('/tmp/repo', '/tmp/actor'),
       project: proj('auto', '/tmp/repo'),
       agentId,
     });
-    expect(todoCreatedPrompt).toContain('用户新建了卡片（当前状态：todo）并提及了你。');
+    expect(todoCreatedPrompt).toContain('用户新建了卡片（当前状态：open）并提及了你。');
     expect(todoCreatedPrompt).not.toContain('指派给你开始执行');
   });
 
