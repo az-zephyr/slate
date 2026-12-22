@@ -89,7 +89,7 @@ export interface ParticipantRow {
 
 export interface EventRow {
   id: string;
-  server_seq: string;
+  server_seq: string | number | bigint;
   project_id: string;
   card_id: string;
   type: CardEventType;
@@ -238,7 +238,7 @@ export async function appendEvent(
   );
   const created = (
     await client.query<EventRow>(
-      `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+      `SELECT id, server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
      FROM card_events WHERE id = $1`,
       [id],
     )
@@ -261,7 +261,7 @@ export async function appendEvent(
 export function decodeEvent(row: EventRow): CardEvent {
   return {
     id: row.id,
-    serverSeq: row.server_seq,
+    serverSeq: String(row.server_seq),
     projectId: row.project_id,
     cardId: row.card_id,
     type: row.type,

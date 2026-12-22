@@ -136,7 +136,7 @@ export async function getCardDetail(
             ? []
             : (
                 await client.query<EventRow>(
-                  `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+                  `SELECT id, server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
                    FROM (
                      SELECT id, server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
                      FROM card_events
@@ -151,7 +151,7 @@ export async function getCardDetail(
       } else {
         rawEvents = (
           await client.query<EventRow>(
-            `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+            `SELECT id, server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
              FROM card_events WHERE card_id = $1 ORDER BY server_seq ASC`,
             [cardId],
           )

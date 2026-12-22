@@ -589,7 +589,7 @@ export async function listEvents(
 
   const rows = (
     await pool.query<EventRow>(
-      `SELECT id, CAST(server_seq AS TEXT) AS server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
+      `SELECT id, server_seq, project_id, card_id, type, actor_kind, actor_id, actor_name, data, created_at
      FROM card_events WHERE ${conditions.join(' AND ')} ORDER BY server_seq ASC LIMIT ${limitParam}`,
       params,
     )
