@@ -1440,13 +1440,16 @@ textarea {
 .wall-toolbar-right {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+  margin-left: auto;
 }
 
 .wall-signal-chips {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 6px;
 }
@@ -1538,15 +1541,18 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
-  padding: 0 8px;
+  height: 30px;
+  padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-pill, 999px);
   background: transparent;
   color: var(--ink-muted);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
 }
 
 .wall-signal-clear:hover {

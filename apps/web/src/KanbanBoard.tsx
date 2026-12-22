@@ -332,6 +332,11 @@ export const KanbanBoard = memo(function KanbanBoard({
 
           <div className="wall-toolbar-right">
             <div className="wall-signal-chips">
+              {wallSignalsActive && (
+                <button type="button" className="wall-signal-clear" onClick={onClearWallSignals}>
+                  <X size={12} /> {t('board.clearWallFilters')}
+                </button>
+              )}
               <button
                 type="button"
                 aria-pressed={signalFilters.running}
@@ -365,11 +370,6 @@ export const KanbanBoard = memo(function KanbanBoard({
                 <span>{t('board.signalUnread')}</span>
                 <span className="wall-signal-count">{signalCounts.unread}</span>
               </button>
-              {wallSignalsActive && (
-                <button type="button" className="wall-signal-clear" onClick={onClearWallSignals}>
-                  <X size={12} /> {t('board.clearWallFilters')}
-                </button>
-              )}
             </div>
           </div>
         </div>
