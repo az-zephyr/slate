@@ -16,7 +16,7 @@
 
 <br />
 
-![Slate v0.4 freeform 2-state card wall with seven real development cards arranged freely across the canvas, multi-instance agents, top signal filters, and the bottom-right sticky-stack Card Slot.](docs/assets/board-overview.png)
+![Slate v0.4 freeform 2-state card wall with seven real development cards arranged freely across the canvas, multi-instance agents, top signal filters, and freeform washi-tape dragging.](docs/assets/board-overview.gif)
 
 </div>
 
@@ -63,27 +63,27 @@ Create a card named “Draft a release summary” and attach any document or `CH
 - **Status decoupled from execution**: Focus on just **Open** and **Done** views. Card status reflects your own lifecycle while agents start and stop explicitly via **Start** or `@` mentions; top signal chips (**Running / Needs Decision / Unread**) spotlight what needs attention right now.
 - **Pull-out inline draft card & tape color picker**: Click or drag the bottom-right multi-color Card Slot to pull out a movable inline draft card right onto the wall. Click any card’s top adhesive strip to switch colors on the fly, and drag its top washi-tape handle to arrange cards freely with per-view position memory.
 
-![Pulling a movable inline draft card from the bottom-right sticky-stack Card Slot and picking a card color from the top adhesive strip.](docs/assets/card-wall-draft.png)
+![Pulling a movable inline draft card from the bottom-right sticky-stack Card Slot, picking a card color from the top adhesive strip, and creating it on the wall.](docs/assets/card-wall-draft.gif)
 
 ### Swarm it! Multi-instance agents & autonomous collaboration
 
 - **Multiple instances per CLI driver**: Run multiple independent instances of the same local CLI driver (such as `Antigravity` and `Antigravity #2`), each with its own session and live status. Agents can auto-spawn extra collaborators via `slate agents spawn` up to your global `--max-agents-total` cap.
 - **Autonomous `@` routing, `#seq` references & shared worktrees**: The `@` mention popover scopes busy status to the current card. Agents can debate, review, and pass the baton autonomously using explicit `@` mentions and clickable `#seq` comment chips—sharing the same per-card Git worktree branch (e.g., `slate/e0a700ed`) all the way through verification and merge.
 
-![Five online local agents in the Agents drawer: Codex, Antigravity, Claude Code, Pi Agent, and a second active Antigravity #2 instance.](docs/assets/swarm-agents.png)
+![Five online local agents in the Agents drawer: Codex, Antigravity, Claude Code, Pi Agent, and a second active Antigravity #2 instance.](docs/assets/swarm-agents.gif)
 
-![Same-card multi-agent handoff: the @ mention popover shows per-card busy status while Antigravity implements on slate/e0a700ed and Codex verifies and merges into main.](docs/assets/swarm-collaboration.png)
+![Same-card multi-agent handoff: the @ mention popover shows per-card busy status while Antigravity implements on slate/e0a700ed and Codex verifies and merges into main.](docs/assets/swarm-collaboration.gif)
 
 ### In-card decisions, versioned outputs & Workspace Assistant
 
 - **Structured decisions & side-by-side revisions**: When an agent needs your call, a structured decision card appears at the top of the card; pick an option, add notes, and wake the agent back up. Reply to any comment to request changes—both initial drafts and revised deliverables stay in **Outputs** for inline preview (HTML, images, Markdown, Mermaid), and only you can mark a card **Done**.
 - **Board-wide triage with `⌘K`**: Press `⌘K` or `Ctrl+K` to open the Workspace Assistant. It cites relevant cards and proposes actions to create, update, or archive—applying only the items you select and confirm.
 
-![Structured architecture decision on the "Multi-instance local agents" card, with user notes ready to confirm and resume the agent.](docs/assets/card-collaboration.png)
+![Structured architecture decision on the "Multi-instance local agents" card, with user notes confirmed to wake and resume the agent.](docs/assets/card-collaboration.gif)
 
-![Outputs keep both the initial draft and v2 deliverables side by side, with the revision comment and agent response below.](docs/assets/card-outputs.png)
+![Outputs keep both the initial draft and v2 deliverables side by side with inline preview, plus the revision comment and agent response below.](docs/assets/card-outputs.gif)
 
-![The Workspace Assistant docked alongside the freeform card wall, citing relevant cards and proposing two actions—creating a keyboard-navigation card and raising a card's priority—ready for selective confirmation.](docs/assets/project-assistant.png)
+![The Workspace Assistant docked alongside the freeform card wall, citing relevant cards and proposing two actions—creating a keyboard-navigation card and raising a card's priority—applied live on confirmation.](docs/assets/project-assistant.gif)
 
 ## Supported agents and local options
 

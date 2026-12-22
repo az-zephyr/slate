@@ -16,7 +16,7 @@
 
 <br />
 
-![v0.4 自由卡片墙：七张研发任务卡错落摆放在墙面上，支持多实例 Agent 并行、顶部状态筛选与右下角新建便签](docs/assets/board-overview.png)
+![v0.4 自由卡片墙：七张研发任务卡错落摆放在墙面上，支持多实例 Agent 并行、顶部状态筛选与胶带自由拖拽](docs/assets/board-overview.gif)
 
 </div>
 
@@ -63,27 +63,27 @@ slate
 - **任务状态和 Agent 运行分开管**：看板只留「未完成」和「已完成」两页，卡片状态完全由你掌控；想让 Agent 干活时，点一下卡片上的「执行」或在评论区 `@` 它就行。顶部还有「运行中 / 待拍板 / 未读」筛选按钮，一眼筛出当下需要你留意的卡片。
 - **随手撕一张便签就能建卡**：点一下或拖出右下角那叠彩色便签，墙面上就会多出一张可以直接填写和拖动的草稿卡。点卡片顶部的彩色横条可以随时换色（共 8 种颜色），拽着顶部的胶带就能把卡片摆到喜欢的位置，不同视图下的摆放位置都会各自记住。
 
-![从右下角便签叠拖出一张可移动的新草稿卡，点击卡片顶部彩色横条切换 8 种颜色](docs/assets/card-wall-draft.png)
+![从右下角便签叠拖出一张可移动的新草稿卡，点击卡片顶部彩色横条切换 8 种颜色并直接创建](docs/assets/card-wall-draft.gif)
 
 ### Swarm it! 同一工具多开，Agent 之间自行协作
 
 - **一个工具同时开多个实例**：同一个本地 CLI 可以同时跑好几个实例（比如 `Antigravity` 和 `Antigravity #2`），彼此会话独立、互不干扰；任务拆得开时，Agent 还能自己调用 `slate agents spawn` 再拉起新实例一起干（总数量受 `--max-agents-total` 限制）。
 - **在评论区 `@` 讨论，共用分支接力**：评论区输入 `@` 就能看到每个 Agent 在当前卡片是空闲还是在忙。你可以同时指派几位 Agent 分工，它们之间也会互相 `@`、引用 `#编号` 评论来讨论方案和做评审，再沿着同一条隔离分支（如 `slate/e0a700ed`）把代码一路写完、验收并合入。
 
-![本机 Agent 面板同时在线五位协作者：Codex、Antigravity、Claude Code、Pi Agent，以及正在干活的第二个 Antigravity 实例](docs/assets/swarm-agents.png)
+![本机 Agent 面板同时在线五位协作者：Codex、Antigravity、Claude Code、Pi Agent，以及正在干活的第二个 Antigravity 实例](docs/assets/swarm-agents.gif)
 
-![同一张卡上的多 Agent 协作：@ 列表会标出谁在当前卡片忙碌，Antigravity 在独立分支 slate/e0a700ed 写完代码后，由 Codex 验收并合入主分支](docs/assets/swarm-collaboration.png)
+![同一张卡上的多 Agent 协作：@ 列表会标出谁在当前卡片忙碌，Antigravity 在独立分支 slate/e0a700ed 写完代码后，由 Codex 验收并合入主分支](docs/assets/swarm-collaboration.gif)
 
 ### 卡片内拍板、多版本产出与空间助手
 
 - **遇事请你拍板，产出按版本留档**：Agent 拿不准方案时，会在卡片顶部弹出选项卡片，你选好并补一句说明，它就会自动接着干。想改稿直接回复评论就行，初稿和修订版都会并排留在「产出」区，支持直接在页内预览 HTML、图片、Markdown 和 Mermaid。最后也只有你能把卡片标成「已完成」。
 - **用空间助手盘点整个看板**：按 `⌘K` 或 `Ctrl+K` 打开空间助手，它会结合现有卡片给出新建、修改或归档建议——但不会擅自动你的看板，只有你勾选确认的改动才会真正生效。
 
-![Agent 在「Agent 同类型多实例」卡片发起方案选型，用户选定方案并写上补充说明后，点一下确认就能让 Agent 继续执行](docs/assets/card-collaboration.png)
+![Agent 在「Agent 同类型多实例」卡片发起方案选型，用户选定方案并写上补充说明后，点一下确认就能唤醒 Agent 继续执行](docs/assets/card-collaboration.gif)
 
-![产出区同时保留了初稿和 v2 柔光版成果，下方评论区记录着修改意见与 Agent 的回复](docs/assets/card-outputs.png)
+![产出区同时保留了初稿和 v2 柔光版成果，支持页内直接预览，下方评论区记录着修改意见与 Agent 的回复](docs/assets/card-outputs.gif)
 
-![空间助手在卡片墙右侧引用相关任务卡，列出两项待确认的新建与修改建议，勾选确认后才会写回看板](docs/assets/project-assistant.png)
+![空间助手在卡片墙右侧引用相关任务卡，列出两项待确认的新建与修改建议，勾选确认后才会写回看板](docs/assets/project-assistant.gif)
 
 ## 支持的 Agent 与本机选项
 
