@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { buildRevealCommand } from '../src/domain/attachments/preview.js';
 import { cleanupOrphanAttachments } from '../src/domain/attachments.js';
 import { createTestDatabase } from './test-database.js';
 
@@ -486,5 +487,23 @@ describe('Card & Comment Attachments API', () => {
     expect(existsSync(logUnbound.localPath)).toBe(false);
     expect(existsSync(bugShot.localPath)).toBe(false);
     expect(existsSync(onlyShot.localPath)).toBe(false);
+  });
+});
+
+describe('buildRevealCommand', () => {
+  it('builds platform-specific file manager reveal commands', () => {
+    expect(buildRevealCommand('/tmp/a b/report.md', 'darwin')).toEqual({
+      command: 'open',
+      args: ['-R', '/tmp/a b/report.md'],
+    });
+    expect(buildRevealCommand('C:/Users/Alice Smith/my docs/a,b.md', 'win32')).toEqual({
+      command: 'explorer.exe',
+      args: ['/select,"C:\\Users\\Alice Smith\\my docs\\a,b.md"'],
+      options: { windowsHide: false, windowsVerbatimArguments: true },
+    });
+    expect(buildRevealCommand('/tmp/a b/report.md', 'linux')).toEqual({
+      command: 'xdg-open',
+      args: ['/tmp/a b'],
+    });
   });
 });

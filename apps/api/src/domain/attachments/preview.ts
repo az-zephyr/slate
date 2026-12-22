@@ -84,19 +84,42 @@ export async function readBoundedUtf8File(
   }
 }
 
+export function buildRevealCommand(
+  filePath: string,
+  platform: NodeJS.Platform = process.platform,
+): {
+  command: string;
+  args: string[];
+  options?: { windowsHide?: boolean; windowsVerbatimArguments?: boolean };
+} {
+  if (platform === 'darwin') {
+    return { command: 'open', args: ['-R', filePath] };
+  }
+  if (platform === 'win32') {
+    // explorer.exe is a GUI shell app: windowsHide: true suppresses the new Explorer window,
+    // and without windowsVerbatimArguments Node quotes the entire "/select,..." arg when paths contain spaces.
+    const winPath = path.win32.normalize(filePath);
+    return {
+      command: 'explorer.exe',
+      args: [`/select,"${winPath}"`],
+      options: { windowsHide: false, windowsVerbatimArguments: true },
+    };
+  }
+  return { command: 'xdg-open', args: [path.dirname(filePath)] };
+}
+
 export async function revealLocalFile(filePath: string): Promise<void> {
+  const { command, args, options } = buildRevealCommand(filePath);
   try {
-    if (process.platform === 'darwin') {
-      await execFileAsync('open', ['-R', filePath]);
-    } else if (process.platform === 'win32') {
+    if (process.platform === 'win32') {
       try {
-        await execFileAsync('explorer.exe', [`/select,${filePath}`], { windowsHide: true });
+        await execFileAsync(command, args, options);
       } catch (err) {
         // explorer.exe frequently returns exit code 1 even when opening the folder succeeds.
         if ((err as { code?: number | string } | null)?.code !== 1) throw err;
       }
     } else {
-      await execFileAsync('xdg-open', [path.dirname(filePath)]);
+      await execFileAsync(command, args, options);
     }
   } catch {
     throw new HttpError(500, 'Unable to reveal file in local file manager');
