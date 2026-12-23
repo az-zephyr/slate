@@ -280,11 +280,11 @@ export function StatusBarProjectControls({
                         {showDriverMeta && <span className="status-popover-option-meta">{driverLabel}</span>}
                       </span>
                       <span className="status-popover-option-right">
+                        {isSelected && <Check size={14} className="status-popover-check" />}
                         <span
                           className={`dot tiny ${!a.enabled ? 'muted' : a.online ? 'success' : 'warning'}`}
                           title={!a.enabled ? t('common.paused') : a.online ? t('common.online') : t('common.offline')}
                         />
-                        {isSelected && <Check size={14} className="status-popover-check" />}
                       </span>
                     </button>
                   );
