@@ -106,6 +106,14 @@ slate --drivers codex          # Start the board with Codex only
 slate agents --drivers codex   # Start or reconnect Codex to a running board
 ```
 
+### Remote access (One-click Quick Tunnel)
+
+Slate always binds strictly to `127.0.0.1` and bundles `cloudflared` for zero-config temporary public HTTPS tunnels—no domain or account required:
+
+- **In the web UI**: Click **Remote** in the top bar → **Enable remote access** to generate a temporary `trycloudflare.com` HTTPS URL, a random access token, and a **scannable one-tap QR code**.
+- **From the CLI**: Run `slate --remote` to start the tunnel automatically and print the public URL, access token, and direct link; stopping the tunnel or exiting Slate revokes access automatically.
+- Host-only controls (`Pick local directory`, `Reveal in file manager`, and tunnel start/stop) are automatically blocked for remote requests.
+
 ## FAQ
 
 - **Do I need separate API keys?** No. Slate launches your locally installed official CLIs and reuses their own login sessions and settings—it never reads, extracts, or forwards OAuth credentials.

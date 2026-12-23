@@ -1,0 +1,240 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.js';
+import { SESSION_COOKIE_NAME } from '../src/auth/context.js';
+import { createTestDatabase } from './test-database.js';
+
+describe('Built-in Quick Tunnel & Remote Access', () => {
+  let db: Awaited<ReturnType<typeof createTestDatabase>>;
+  let app: FastifyInstance;
+  let webDir: string;
+  const stopTunnelMock = vi.fn();
+  const pickDirectory = vi.fn(async () => ({ cancelled: false, path: '/tmp/demo' }));
+
+  beforeEach(async () => {
+    stopTunnelMock.mockClear();
+    pickDirectory.mockClear();
+    db = await createTestDatabase('remote-tunnel');
+    webDir = mkdtempSync(path.join(tmpdir(), 'slate-remote-web-'));
+    mkdirSync(path.join(webDir, 'assets'), { recursive: true });
+    writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><html><body>Slate</body></html>');
+    app = await createApp({
+      pool: db.pool,
+      webOrigin: 'http://127.0.0.1:3100',
+      webDistDir: webDir,
+      pickDirectory,
+      startRemoteTunnel: async () => ({
+        url: Promise.resolve('https://amber-slate-demo.trycloudflare.com'),
+        stop: stopTunnelMock,
+        onExit: () => {},
+      }),
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    await db.cleanup();
+    rmSync(webDir, { recursive: true, force: true });
+  });
+
+  it('starts quick tunnel on host, protects remote traffic with auto-generated token cookie, and keeps host & agent tokens working', async () => {
+    const initial = await app.inject({
+      method: 'GET',
+      url: '/v1/remote/tunnel',
+      headers: { host: '127.0.0.1:3100' },
+    });
+    expect(initial.statusCode).toBe(200);
+    expect(initial.json()).toMatchObject({ status: 'stopped', canControl: true, publicUrl: null, accessToken: null });
+
+    const started = await app.inject({
+      method: 'POST',
+      url: '/v1/remote/tunnel/start',
+      headers: { host: '127.0.0.1:3100' },
+      payload: {},
+    });
+    expect(started.statusCode).toBe(200);
+    const body = started.json() as {
+      status: string;
+      publicUrl: string;
+      accessToken: string;
+      canControl: boolean;
+    };
+    expect(body.status).toBe('running');
+    expect(body.publicUrl).toBe('https://amber-slate-demo.trycloudflare.com');
+    expect(body.accessToken.length).toBeGreaterThanOrEqual(12);
+    expect(body.canControl).toBe(true);
+
+    // Host loopback remains unblocked without login
+    expect(
+      (await app.inject({ method: 'GET', url: '/v1/projects', headers: { host: '127.0.0.1:3100' } })).statusCode,
+    ).toBe(200);
+
+    // Static SPA and /health stay accessible remotely so the login gate can render
+    expect(
+      (await app.inject({ method: 'GET', url: '/', headers: { host: 'amber-slate-demo.trycloudflare.com' } }))
+        .statusCode,
+    ).toBe(200);
+    expect(
+      (await app.inject({ method: 'GET', url: '/health', headers: { host: 'amber-slate-demo.trycloudflare.com' } }))
+        .statusCode,
+    ).toBe(200);
+
+    // Remote API requires login cookie
+    const statusBefore = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/status',
+      headers: { host: 'amber-slate-demo.trycloudflare.com', 'x-forwarded-proto': 'https' },
+    });
+    expect(statusBefore.json()).toEqual({ authRequired: true, authenticated: false });
+
+    const remoteUnauth = await app.inject({
+      method: 'GET',
+      url: '/v1/projects',
+      headers: { host: 'amber-slate-demo.trycloudflare.com', 'x-forwarded-proto': 'https' },
+    });
+    expect(remoteUnauth.statusCode).toBe(401);
+    expect(remoteUnauth.json()).toMatchObject({ code: 'AUTH_REQUIRED' });
+
+    const badLogin = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        origin: 'https://amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+      },
+      payload: { token: 'wrong-token' },
+    });
+    expect(badLogin.statusCode).toBe(401);
+
+    const remoteLogin = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        origin: 'https://amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+      },
+      payload: { token: body.accessToken },
+    });
+    expect(remoteLogin.statusCode).toBe(200);
+    const setCookie = String(remoteLogin.headers['set-cookie'] ?? '');
+    expect(setCookie).toContain(`${SESSION_COOKIE_NAME}=`);
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('SameSite=Lax');
+    expect(setCookie).toContain('Secure');
+    const cookieHeader = setCookie.split(';')[0]!;
+
+    // Remote client can mutate using active tunnel origin + cookie, while unknown origins are rejected
+    const remoteCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        origin: 'https://amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+        cookie: cookieHeader,
+      },
+      payload: { name: 'Tunnel Remote Project' },
+    });
+    expect(remoteCreate.statusCode).toBe(201);
+
+    const blockedOrigin = await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        origin: 'https://evil.example.com',
+        'x-forwarded-proto': 'https',
+        cookie: cookieHeader,
+      },
+      payload: { name: 'Blocked Origin' },
+    });
+    expect(blockedOrigin.statusCode).toBe(403);
+
+    // Local Agent Bearer token still works while tunnel is active
+    const regAgent = await app.inject({
+      method: 'POST',
+      url: '/v1/agents',
+      headers: { host: '127.0.0.1:3100' },
+      payload: { name: 'Local Codex', driver: 'codex' },
+    });
+    const agentToken = (regAgent.json() as { token: string }).token;
+    expect(
+      (await app.inject({ method: 'GET', url: '/v1/projects', headers: { authorization: `Bearer ${agentToken}` } }))
+        .statusCode,
+    ).toBe(200);
+
+    // Remote status hides accessToken and blocks host-only endpoints (tunnel stop + local desktop helpers)
+    const remoteStatus = await app.inject({
+      method: 'GET',
+      url: '/v1/remote/tunnel',
+      headers: { host: 'amber-slate-demo.trycloudflare.com', 'x-forwarded-proto': 'https', cookie: cookieHeader },
+    });
+    expect(remoteStatus.json()).toMatchObject({
+      status: 'running',
+      publicUrl: 'https://amber-slate-demo.trycloudflare.com',
+      accessToken: null,
+      canControl: false,
+    });
+
+    const remotePick = await app.inject({
+      method: 'POST',
+      url: '/v1/local/pick-directory',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        origin: 'https://amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+        cookie: cookieHeader,
+      },
+      payload: {},
+    });
+    expect(remotePick.statusCode).toBe(403);
+    expect(remotePick.json()).toMatchObject({ code: 'HOST_ONLY' });
+
+    const remoteStop = await app.inject({
+      method: 'POST',
+      url: '/v1/remote/tunnel/stop',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        origin: 'https://amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+        cookie: cookieHeader,
+      },
+      payload: {},
+    });
+    expect(remoteStop.statusCode).toBe(403);
+    expect(remoteStop.json()).toMatchObject({ code: 'HOST_ONLY' });
+
+    // Host can still use local desktop helper and stop the tunnel cleanly
+    const localPick = await app.inject({
+      method: 'POST',
+      url: '/v1/local/pick-directory',
+      headers: { host: '127.0.0.1:3100' },
+      payload: {},
+    });
+    expect(localPick.statusCode).toBe(200);
+    expect(pickDirectory).toHaveBeenCalledTimes(1);
+
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/logout',
+      headers: { host: 'amber-slate-demo.trycloudflare.com', 'x-forwarded-proto': 'https', cookie: cookieHeader },
+    });
+    expect(logout.statusCode).toBe(200);
+    expect(String(logout.headers['set-cookie'] ?? '')).toContain('Max-Age=0');
+
+    const stopped = await app.inject({
+      method: 'POST',
+      url: '/v1/remote/tunnel/stop',
+      headers: { host: '127.0.0.1:3100' },
+      payload: {},
+    });
+    expect(stopped.statusCode).toBe(200);
+    expect(stopped.json()).toMatchObject({ status: 'stopped', publicUrl: null, accessToken: null });
+    expect(stopTunnelMock).toHaveBeenCalledTimes(1);
+  });
+});

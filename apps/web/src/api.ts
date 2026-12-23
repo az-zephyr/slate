@@ -113,6 +113,56 @@ export function deleteAttachment(attachmentId: string): Promise<{ ok: true }> {
   return api<{ ok: true }>(`/attachments/${attachmentId}`, { method: 'DELETE' });
 }
 
+export interface AuthStatus {
+  authRequired: boolean;
+  authenticated: boolean;
+}
+
+export interface RemoteTunnelStatus {
+  status: 'stopped' | 'starting' | 'running' | 'error';
+  publicUrl: string | null;
+  accessToken: string | null;
+  error: string | null;
+  startedAt: string | null;
+  canControl: boolean;
+}
+
+export function getAuthStatus(): Promise<AuthStatus> {
+  return api<AuthStatus>('/auth/status');
+}
+
+export function loginWithAccessToken(token: string): Promise<{ ok: true }> {
+  return api<{ ok: true }>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
+}
+
+export function logoutSession(): Promise<{ ok: true }> {
+  return api<{ ok: true }>('/auth/logout', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function getRemoteTunnelStatus(): Promise<RemoteTunnelStatus> {
+  return api<RemoteTunnelStatus>('/remote/tunnel');
+}
+
+export function startRemoteTunnel(): Promise<RemoteTunnelStatus> {
+  return api<RemoteTunnelStatus>('/remote/tunnel/start', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function stopRemoteTunnel(): Promise<RemoteTunnelStatus> {
+  return api<RemoteTunnelStatus>('/remote/tunnel/stop', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
 export function listCardRuns(cardId: string, limit = 15, signal?: AbortSignal): Promise<{ runs: CardAgentRun[] }> {
   return api<{ runs: CardAgentRun[] }>(`/cards/${cardId}/runs?limit=${limit}`, { signal });
 }

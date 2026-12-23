@@ -57,6 +57,7 @@ Usage:
 Options:
   --port <port>             监听端口（默认 3100，或使用 API_PORT）
   --home <dir>              本地数据目录（默认 ~/.slate，或使用 SLATE_HOME）
+  --remote                  启动后自动开启 Cloudflare 临时公网隧道（零配置 HTTPS + 随机口令）
   --no-agents               仅启动看板服务，不自动探测拉起本地 CLI Agent
   --no-open                 启动后不自动打开浏览器
   --drivers <list>          指定要启动的驱动（如 codex,claude-code,antigravity,pi-agent）
@@ -115,6 +116,7 @@ const { values } = parseArgs({
   options: {
     port: { type: 'string' },
     home: { type: 'string' },
+    remote: { type: 'boolean', default: false },
     'no-agents': { type: 'boolean', default: false },
     'no-open': { type: 'boolean', default: false },
     drivers: { type: 'string' },
@@ -203,6 +205,15 @@ if (subcommand === 'agents') {
     });
   }
 
+  async function startRemoteTunnel(baseUrl) {
+    const response = await fetch(`${baseUrl}/v1/remote/tunnel/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    return response.json().catch(() => null);
+  }
+
   const alreadyUp = await fetchOk(`${baseUrl}/health`);
   if (!alreadyUp) {
     if (await portOpen(port)) {
@@ -223,6 +234,23 @@ if (subcommand === 'agents') {
       : '  CLI Agent   正在自动探测并接入本机已安装的 Codex / Claude Code / Antigravity / Pi Agent',
   );
   console.log('');
+
+  if (values.remote) {
+    console.log('正在开启 Cloudflare 临时公网隧道（首次启动会自动准备 cloudflared）…');
+    const tunnelInfo = await startRemoteTunnel(baseUrl);
+    if (tunnelInfo?.status === 'running' && tunnelInfo.publicUrl) {
+      console.log(`  临时公网    ${tunnelInfo.publicUrl}`);
+      if (tunnelInfo.accessToken) {
+        console.log(`  访问口令    ${tunnelInfo.accessToken}`);
+        console.log(
+          `  一键直达    ${tunnelInfo.publicUrl}/#access-token=${encodeURIComponent(tunnelInfo.accessToken)}`,
+        );
+      }
+    } else {
+      console.error(`  临时公网    启动失败：${tunnelInfo?.error ?? '未知错误'}`);
+    }
+    console.log('');
+  }
 
   if (!values['no-open']) {
     openBrowser(baseUrl);

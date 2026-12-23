@@ -5,6 +5,7 @@ import { registerAuthContext } from './auth/context.js';
 import { config } from './config.js';
 import type { Pool } from './db/pool.js';
 import { createAgentRedetector } from './domain/agent-redetect.js';
+import { RemoteTunnelManager, type TunnelStarter } from './domain/remote-tunnel.js';
 import { HttpError } from './http/errors.js';
 import { BoardEventStreams } from './http/event-stream.js';
 import { registerRoutes } from './http/routes.js';
@@ -22,6 +23,7 @@ export async function createApp(options: {
   redetectAgents?: () => Promise<AgentRedetectResult>;
   detectDrivers?: () => Promise<DriverType[]>;
   launchAgentCredential?: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
+  startRemoteTunnel?: TunnelStarter;
   maxAgentsTotal?: number;
   streams?: BoardEventStreams;
   logger?: boolean;
@@ -52,23 +54,34 @@ export async function createApp(options: {
     return reply.code(500).send({ message: 'Internal server error' });
   });
 
-  await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin);
-  const streams = options.streams ?? new BoardEventStreams();
-  const getApiBase = () => {
+  const localDir = options.localDir ?? config.localDir;
+  const getServerOrigin = () => {
     const addr = app.server.address();
     const port = addr && typeof addr === 'object' ? addr.port : config.port;
-    return `http://127.0.0.1:${port}/v1`;
+    return `http://127.0.0.1:${port}`;
   };
+  const getApiBase = () => `${getServerOrigin()}/v1`;
+  const remoteTunnel = new RemoteTunnelManager({
+    getTargetUrl: getServerOrigin,
+    localDir,
+    ...(options.startRemoteTunnel ? { startTunnel: options.startRemoteTunnel } : {}),
+  });
+  await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin, {
+    getTunnelAuth: () => remoteTunnel.getAuthOverlay(),
+  });
+  const streams = options.streams ?? new BoardEventStreams();
   const needsLauncher = !options.redetectAgents || !options.detectDrivers || !options.launchAgentCredential;
   const redetector = needsLauncher ? createAgentRedetector({ getApiBase }) : null;
   app.addHook('preClose', async () => {
+    remoteTunnel.stop();
     streams.close();
     redetector?.close();
   });
   registerRoutes(app, options.pool, streams, {
     sandboxRoot: options.sandboxRoot ?? config.sandboxRoot,
-    localDir: options.localDir ?? config.localDir,
+    localDir,
     uploadsRoot: options.uploadsRoot ?? config.uploadsDir,
+    remoteTunnel,
     getApiBase,
     ...(options.revealFile ? { revealFile: options.revealFile } : {}),
     ...(options.pickDirectory ? { pickDirectory: options.pickDirectory } : {}),
