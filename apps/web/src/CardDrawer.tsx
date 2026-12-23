@@ -586,7 +586,7 @@ export function CardDrawer({
             )}
             <button
               type="button"
-              className="icon-btn has-tooltip tooltip-right"
+              className="icon-btn drawer-close-btn has-tooltip tooltip-right"
               data-tooltip={t('agent.closeTooltip')}
               aria-label={t('common.close')}
               onClick={onClose}

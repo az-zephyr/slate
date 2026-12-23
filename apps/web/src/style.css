@@ -9235,24 +9235,31 @@ body.is-grabbing-card * {
     padding-left: env(safe-area-inset-left);
   }
 
-  /* Compact 2-Row Topbar & Viewport-Safe Popovers */
+  /* Compact 2-Row Topbar: Row 1 (Brand/Project + Agent/Assistant), Row 2 (Full-width Search + Filter) */
   .topbar {
     position: relative;
-    padding: 6px 10px;
-    gap: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    gap: 8px 6px;
     min-height: 0;
   }
   .topbar-left {
-    width: 100%;
-    gap: 5px;
+    order: 1;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    gap: 4px;
   }
   .brand-word {
-    font-size: 16.5px;
+    font-size: 16px;
   }
   .project-trigger {
-    max-width: 190px;
+    max-width: 148px;
     height: 30px;
-    padding: 0 7px;
+    padding: 0 6px;
     font-size: 13.5px;
   }
   .dropdown-panel {
@@ -9260,43 +9267,53 @@ body.is-grabbing-card * {
     max-width: calc(100vw - 24px);
   }
   .topbar-right {
-    width: 100%;
+    display: contents;
+  }
+  .topbar-actions {
+    order: 2;
+    flex: 0 0 auto;
     flex-wrap: nowrap;
+    margin-left: auto;
     gap: 6px;
   }
+  .topbar-actions .agent-pill {
+    height: 30px;
+    padding: 0 8px;
+    max-width: 136px;
+    font-size: 12px;
+  }
+  .assistant-trigger {
+    flex-shrink: 0;
+    height: 30px;
+    padding: 0 8px;
+  }
   .topbar-filters {
-    flex: 1 1 auto;
+    order: 3;
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
     min-width: 0;
     gap: 6px;
   }
   .search-box,
   .search-box.compact {
-    flex: 1 1 80px;
+    flex: 1 1 auto;
     min-width: 0;
-    height: 32px;
+    height: 34px;
   }
   .filter-popover-wrap {
     position: static;
     flex-shrink: 0;
+  }
+  .filter-trigger {
+    height: 34px;
+    padding: 0 10px;
   }
   .filter-popover-panel {
     left: 10px;
     right: 10px;
     width: auto;
     top: calc(100% + 6px);
-  }
-  .topbar-actions {
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-  .topbar-actions .agent-pill {
-    padding: 0 8px;
-    max-width: 138px;
-    font-size: 12px;
-  }
-  .assistant-trigger {
-    flex-shrink: 0;
   }
 
   /* Single-Column Flow Card Wall & Horizontal Signal Bar */
@@ -9410,16 +9427,60 @@ body.is-grabbing-card * {
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .drawer-header,
-  .issue-drawer .drawer-header {
+  .drawer-header {
     padding: 10px 12px;
+    gap: 8px;
+  }
+  .issue-drawer .drawer-header {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 12px 9px;
+    gap: 8px;
+  }
+  .issue-drawer .drawer-header-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
+    padding-right: 38px;
+    min-height: 30px;
+  }
+  .issue-drawer .drawer-close-btn {
+    position: absolute;
+    top: 9px;
+    right: 10px;
+    width: 32px;
+    height: 32px;
   }
   .issue-drawer .drawer-header-actions {
-    gap: 3px;
+    width: 100%;
+    margin-left: 0;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border);
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 5px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .issue-drawer .drawer-header-actions::-webkit-scrollbar {
+    display: none;
+  }
+  .issue-drawer .drawer-header-actions > * {
+    flex-shrink: 0;
   }
   .issue-drawer .drawer-header-actions .btn {
-    padding-inline: 8px;
+    padding-inline: 9px;
+    white-space: nowrap;
+  }
+  .issue-drawer .drawer-header-actions .color-popover-wrap {
+    margin-left: auto;
+  }
+  .issue-drawer .drawer-header-actions .icon-btn:not(.drawer-close-btn) {
+    width: 30px;
+    height: 30px;
   }
   .drawer-body {
     padding: 14px 12px 24px;
@@ -9534,11 +9595,11 @@ body.is-grabbing-card * {
   }
 }
 
-@media (max-width: 420px) {
-  .filter-trigger > span:not(.filter-active-count) {
-    display: none;
+@media (max-width: 380px) {
+  .topbar-actions .agent-pill {
+    max-width: 118px;
   }
-  .filter-trigger {
-    padding: 0 9px;
+  .project-trigger {
+    max-width: 116px;
   }
 }
