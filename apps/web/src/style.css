@@ -9365,54 +9365,48 @@ body.is-grabbing-card * {
     display: none;
   }
   .wall-frame:has(> .card-slot) .wall-surface {
-    padding-bottom: 72px;
+    padding-bottom: 84px;
   }
 
-  /* Compact Click-to-Create Floating Button (replaces sticky stack drag on mobile portrait) */
+  /* Compact Multi-Card Stacked Click-to-Create Button */
   .card-slot {
-    right: 12px;
-    bottom: 12px;
-    width: auto;
-    height: 44px;
+    right: 18px;
+    bottom: 16px;
+    width: 112px;
+    height: 64px;
     cursor: pointer;
     touch-action: manipulation;
   }
-  .card-slot-sheet.sheet-blue,
-  .card-slot-sheet.sheet-green,
-  .card-slot-sheet.sheet-yellow,
-  .card-slot-tape,
-  .card-slot-lines,
-  .card-slot-mini-foot {
-    display: none;
+  .card-slot-sheet.sheet-blue {
+    transform: translate(7px, 4px) rotate(6deg);
+  }
+  .card-slot-sheet.sheet-green {
+    transform: translate(-7px, 3px) rotate(-5deg);
+  }
+  .card-slot-sheet.sheet-yellow {
+    transform: translate(3px, 2px) rotate(2.5deg);
   }
   .card-slot-sheet.top {
-    position: relative;
-    inset: auto;
-    display: inline-flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    height: 44px;
-    padding: 0 15px 0 11px;
-    border-radius: 999px;
-    transform: none;
-    box-shadow: var(--shadow-lg);
+    padding: 12px 9px 7px;
+    transform: rotate(-1.5deg);
   }
-  .card-slot:hover .card-slot-sheet.top,
-  .card-slot:focus-visible .card-slot-sheet.top,
-  .card-slot:active .card-slot-sheet.top {
-    transform: translateY(-1px);
+  .card-slot-tape {
+    top: -4px;
+    width: 28px;
+    height: 8px;
   }
   .card-slot-head {
-    margin-top: 0;
-    gap: 7px;
+    gap: 5px;
   }
   .card-slot-badge {
-    width: 24px;
-    height: 24px;
+    width: 19px;
+    height: 19px;
   }
   .card-slot-label {
-    font-size: 13px;
+    font-size: 11.5px;
+  }
+  .card-slot-mini-foot {
+    display: none;
   }
 
   /* Full-Screen Drawers (CardDrawer & AgentDrawer) */
