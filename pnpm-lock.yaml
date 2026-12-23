@@ -48,6 +48,9 @@ importers:
       '@slate/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      cloudflared:
+        specifier: ^0.9.0
+        version: 0.9.0
       dotenv:
         specifier: ^17.2.3
         version: 17.4.2
@@ -1260,6 +1263,10 @@ packages:
   cliui@8.0.1:
     resolution: {integrity: sha512-BSeNnyus75C4//NQ9gQt1/csTXyo/8Sb+afLAkzAptFuMsod9HFokGNudZpi/oQV73hnVK+sR+5PVRMd+Dr7YQ==}
     engines: {node: '>=12'}
+
+  cloudflared@0.9.0:
+    resolution: {integrity: sha512-QcTrK6yur5ZOUbMgCC3ir1hnzoDVHRLnUmOc5ZuOC9ZFAvPeppzT8+gGSdatTWPOT/7koT/kKF0L4q+j8coenQ==}
+    hasBin: true
 
   color-convert@2.0.1:
     resolution: {integrity: sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ==}
@@ -3331,6 +3338,8 @@ snapshots:
       string-width: 4.2.3
       strip-ansi: 6.0.1
       wrap-ansi: 7.0.0
+
+  cloudflared@0.9.0: {}
 
   color-convert@2.0.1:
     dependencies:

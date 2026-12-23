@@ -4,6 +4,20 @@ import { useI18n } from './i18n';
 
 type GateState = 'checking' | 'locked' | 'ready';
 
+function consumeHashAccessToken(): string | null {
+  const hash = window.location.hash;
+  const prefix = '#access-token=';
+  if (!hash.startsWith(prefix)) return null;
+  const raw = hash.slice(prefix.length).trim();
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const [state, setState] = useState<GateState>('checking');
@@ -13,18 +27,30 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    void getAuthStatus()
-      .then(status => {
+    const hashToken = consumeHashAccessToken();
+    const init = async () => {
+      try {
+        if (hashToken) {
+          try {
+            await loginWithAccessToken(hashToken);
+            if (!cancelled) setState('ready');
+            return;
+          } catch {
+            if (!cancelled) setError(t('auth.invalidToken'));
+          }
+        }
+        const status = await getAuthStatus();
         if (cancelled) return;
         setState(status.authRequired && !status.authenticated ? 'locked' : 'ready');
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) setState('ready');
-      });
+      }
+    };
+    void init();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [t]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();

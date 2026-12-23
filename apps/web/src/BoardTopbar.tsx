@@ -3,6 +3,7 @@ import { Search, SquareTerminal, X } from 'lucide-react';
 import { FilterPopover } from './FilterPopover';
 import { useI18n } from './i18n';
 import { ProjectMenu } from './ProjectMenu';
+import { RemoteAccessPopover } from './RemoteAccessPopover';
 
 export interface BoardTopbarProps {
   projects: Project[];
@@ -145,6 +146,7 @@ export function BoardTopbar({
                 ? t('topbar.agentsRunning', { count: runningAgents.length })
                 : t('topbar.agentsOnline', { count: onlineAgents.length })}
           </button>
+          <RemoteAccessPopover />
           <button
             type="button"
             className={`assistant-trigger has-tooltip ${assistantOpen ? 'active' : ''}`}

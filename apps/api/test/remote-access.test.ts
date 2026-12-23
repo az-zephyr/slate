@@ -199,3 +199,175 @@ describe('Remote Access & Reverse Proxy Adaptation', () => {
     expect(pickDirectory).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Built-in Quick Tunnel & Zero-Config HTTPS Proxy', () => {
+  let db: Awaited<ReturnType<typeof createTestDatabase>>;
+  let app: FastifyInstance;
+  const stopTunnelMock = vi.fn();
+
+  beforeEach(async () => {
+    stopTunnelMock.mockClear();
+    db = await createTestDatabase('remote-tunnel');
+    app = await createApp({
+      pool: db.pool,
+      webOrigin: 'http://127.0.0.1:3100',
+      accessToken: null,
+      publicOrigins: [],
+      startRemoteTunnel: async () => ({
+        url: Promise.resolve('https://amber-slate-demo.trycloudflare.com'),
+        stop: stopTunnelMock,
+        onExit: () => {},
+      }),
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    await db.cleanup();
+  });
+
+  it('allows zero-config HTTPS same-origin reverse proxies while blocking cross-origin requests', async () => {
+    const sameOriginHttps = await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers: {
+        origin: 'https://my-mac.tailnet.ts.net',
+        'x-forwarded-host': 'my-mac.tailnet.ts.net',
+        'x-forwarded-proto': 'https',
+      },
+      payload: { name: 'Tailscale Zero-Config' },
+    });
+    expect(sameOriginHttps.statusCode).toBe(201);
+
+    const crossOrigin = await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers: {
+        origin: 'https://evil.example.com',
+        'x-forwarded-host': 'my-mac.tailnet.ts.net',
+        'x-forwarded-proto': 'https',
+      },
+      payload: { name: 'Blocked Cross Origin' },
+    });
+    expect(crossOrigin.statusCode).toBe(403);
+  });
+
+  it('starts quick tunnel on host, protects remote traffic with auto-generated token, and restricts control to host', async () => {
+    const initial = await app.inject({
+      method: 'GET',
+      url: '/v1/remote/tunnel',
+      headers: { host: '127.0.0.1:3100' },
+    });
+    expect(initial.statusCode).toBe(200);
+    expect(initial.json()).toMatchObject({ status: 'stopped', canControl: true, publicUrl: null, accessToken: null });
+
+    const started = await app.inject({
+      method: 'POST',
+      url: '/v1/remote/tunnel/start',
+      headers: { host: '127.0.0.1:3100' },
+      payload: {},
+    });
+    expect(started.statusCode).toBe(200);
+    const body = started.json() as {
+      status: string;
+      publicUrl: string;
+      accessToken: string;
+      tokenSource: string;
+      canControl: boolean;
+    };
+    expect(body.status).toBe('running');
+    expect(body.publicUrl).toBe('https://amber-slate-demo.trycloudflare.com');
+    expect(body.tokenSource).toBe('generated');
+    expect(body.accessToken.length).toBeGreaterThanOrEqual(12);
+    expect(body.canControl).toBe(true);
+
+    // Host loopback remains unblocked
+    const hostProjects = await app.inject({
+      method: 'GET',
+      url: '/v1/projects',
+      headers: { host: '127.0.0.1:3100' },
+    });
+    expect(hostProjects.statusCode).toBe(200);
+
+    // Remote tunnel traffic requires the auto-generated access token
+    const remoteUnauth = await app.inject({
+      method: 'GET',
+      url: '/v1/projects',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+      },
+    });
+    expect(remoteUnauth.statusCode).toBe(401);
+
+    const remoteLogin = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        origin: 'https://amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+      },
+      payload: { token: body.accessToken },
+    });
+    expect(remoteLogin.statusCode).toBe(200);
+    const cookieHeader = String(remoteLogin.headers['set-cookie'] ?? '').split(';')[0]!;
+
+    // Remote client can mutate using tunnel origin + cookie, sees masked token and canControl=false
+    const remoteCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        origin: 'https://amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+        cookie: cookieHeader,
+      },
+      payload: { name: 'Tunnel Remote Project' },
+    });
+    expect(remoteCreate.statusCode).toBe(201);
+
+    const remoteStatus = await app.inject({
+      method: 'GET',
+      url: '/v1/remote/tunnel',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+        cookie: cookieHeader,
+      },
+    });
+    expect(remoteStatus.statusCode).toBe(200);
+    expect(remoteStatus.json()).toMatchObject({
+      status: 'running',
+      publicUrl: 'https://amber-slate-demo.trycloudflare.com',
+      accessToken: null,
+      canControl: false,
+    });
+
+    // Remote client cannot stop host tunnel
+    const remoteStop = await app.inject({
+      method: 'POST',
+      url: '/v1/remote/tunnel/stop',
+      headers: {
+        host: 'amber-slate-demo.trycloudflare.com',
+        origin: 'https://amber-slate-demo.trycloudflare.com',
+        'x-forwarded-proto': 'https',
+        cookie: cookieHeader,
+      },
+      payload: {},
+    });
+    expect(remoteStop.statusCode).toBe(403);
+    expect(remoteStop.json()).toMatchObject({ code: 'HOST_ONLY' });
+
+    // Host stops the tunnel cleanly
+    const stopped = await app.inject({
+      method: 'POST',
+      url: '/v1/remote/tunnel/stop',
+      headers: { host: '127.0.0.1:3100' },
+      payload: {},
+    });
+    expect(stopped.statusCode).toBe(200);
+    expect(stopped.json()).toMatchObject({ status: 'stopped', publicUrl: null, accessToken: null });
+    expect(stopTunnelMock).toHaveBeenCalledTimes(1);
+  });
+});

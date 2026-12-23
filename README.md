@@ -106,23 +106,24 @@ slate --drivers codex          # 启动看板，只接入 Codex
 slate agents --drivers codex   # 为已运行的看板单独启动或重连 Codex
 ```
 
-### 远程访问（Tailscale / Cloudflare Tunnel / 反向代理）
+### 远程访问（一键临时隧道 / Tailscale / 反向代理）
 
-Slate 默认始终仅监听 `127.0.0.1`，推荐通过 Tailscale Serve、Cloudflare Tunnel 或自有 HTTPS 反向代理将本机端口转发给自己跨设备使用：
+Slate 默认始终仅监听 `127.0.0.1`，提供两种零门槛远程访问方式：
 
-```sh
-# 1. 启动 Slate，显式放行远程访问域名（可逗号分隔多个），可选追加口令保护（至少 8 位）
-slate --public-url https://slate.your-tailnet.ts.net --access-token your-secret-passcode
+1. **零配置一键临时公网隧道（内置 `cloudflared`）**：
+   - **网页看板**：直接点击顶栏「远程」按钮 →「开启远程访问」，自动生成临时公网 HTTPS 地址、随机访问口令与**扫码一键直达二维码**（手机相机扫码即可自动解锁进入看板，无需买域名或注册账号）。
+   - **命令行**：运行 `slate --remote`，启动后自动开启临时隧道并在终端输出公网地址、口令与一键直达链接；退出 Slate 时自动关闭隧道。
+2. **Tailscale Serve / 自有 HTTPS 反向代理**：
+   ```sh
+   # Tailscale Serve 私网转发（HTTPS 同源自动放行，零参数即可使用）
+   slate
+   tailscale serve --bg 3100
 
-# 2. 通过 Tailscale Serve 私有转发（私网内自带 HTTPS）
-tailscale serve --bg 3100
+   # 如需显式指定允许域名或固定口令（至少 8 位）
+   slate --public-url https://slate.your-tailnet.ts.net --access-token your-secret-passcode
+   ```
 
-# 或通过 Cloudflare Tunnel 转发
-cloudflared tunnel --url http://127.0.0.1:3100
-```
-
-- 仅配置 `--public-url` 时保持免登录，适合 Tailscale 等已自带身份认证的私网；叠加 `--access-token` 后，远程浏览器需输入口令换取 `HttpOnly` Cookie 才能访问 API、SSE 与附件（本地 Agent 凭据不受影响，换口令重启即作废全部旧会话）。
-- 远程访问时，面向宿主机的桌面接口（「选择本机目录」「在文件夹中显示」）会自动拦截，避免在宿主机弹出窗口。
+- 远程访问时，面向宿主机的桌面接口（「选择本机目录」「在文件夹中显示」「开关隧道」）会自动拦截，避免在宿主机弹出窗口或被远程反控。
 - 如使用自建 Nginx / Caddy 反向代理，请关闭代理缓冲（Nginx `proxy_buffering off;` / Caddy `flush_interval -1`）以保证 SSE 实时更新不断流。
 
 ## 常见问题

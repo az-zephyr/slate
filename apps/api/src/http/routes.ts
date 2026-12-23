@@ -106,6 +106,7 @@ import {
 } from '../domain/cards.js';
 import { pickLocalDirectory } from '../domain/local-directory.js';
 import { notifyAfterCommit } from '../domain/notifications.js';
+import type { RemoteTunnelManager } from '../domain/remote-tunnel.js';
 import { HttpError } from './errors.js';
 import type { BoardEventStreams } from './event-stream.js';
 
@@ -221,6 +222,7 @@ export function registerRoutes(
     localDir: string;
     uploadsRoot: string;
     accessToken?: string | null;
+    remoteTunnel?: RemoteTunnelManager;
     getApiBase?: () => string;
     revealFile?: (filePath: string) => Promise<void>;
     pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
@@ -232,24 +234,33 @@ export function registerRoutes(
 ) {
   const revealFile = options.revealFile ?? revealLocalFile;
   const pickDirectory = options.pickDirectory ?? pickLocalDirectory;
-  const accessToken = options.accessToken ?? null;
+  const configuredAccessToken = options.accessToken ?? null;
+  const remoteTunnel = options.remoteTunnel ?? null;
+
+  const resolveActiveAccessToken = (req: FastifyRequest): string | null => {
+    if (configuredAccessToken) return configuredAccessToken;
+    if (!isRemoteRequest(req)) return null;
+    return remoteTunnel?.getAuthOverlay().generatedAccessToken ?? null;
+  };
 
   // ---- Optional Human Session Auth (for remote reverse-proxy / tunnel deployments) ----
   app.get('/v1/auth/status', async request => {
-    const authRequired = accessToken !== null;
-    const authenticated = !authRequired || hasValidHumanSession(request.headers.cookie, accessToken);
+    const activeToken = resolveActiveAccessToken(request);
+    const authRequired = activeToken !== null;
+    const authenticated = !authRequired || hasValidHumanSession(request.headers.cookie, activeToken);
     return { authRequired, authenticated };
   });
 
   app.post('/v1/auth/login', async (request, reply) => {
-    if (!accessToken) {
+    const activeToken = resolveActiveAccessToken(request);
+    if (!activeToken) {
       return { ok: true as const };
     }
     const { token } = authLoginSchema.parse(request.body ?? {});
-    if (!verifyAccessToken(token.trim(), accessToken)) {
+    if (!verifyAccessToken(token.trim(), activeToken)) {
       throw new HttpError(401, 'Invalid access token', { code: 'INVALID_ACCESS_TOKEN' });
     }
-    const sessionValue = deriveSessionToken(accessToken);
+    const sessionValue = deriveSessionToken(activeToken);
     reply.header('set-cookie', buildSessionCookie(sessionValue, isSecureRequest(request), 60 * 60 * 24 * 30));
     return { ok: true as const };
   });
@@ -257,6 +268,41 @@ export function registerRoutes(
   app.post('/v1/auth/logout', async (request, reply) => {
     reply.header('set-cookie', buildSessionCookie('', isSecureRequest(request), 0));
     return { ok: true as const };
+  });
+
+  // ---- Built-in Cloudflare Quick Tunnel (Host-only control) ----
+  app.get('/v1/remote/tunnel', async request => {
+    requireHuman(request, 'view remote tunnel status');
+    const canControl = !isRemoteRequest(request);
+    const status = remoteTunnel?.getStatus() ?? {
+      status: 'stopped' as const,
+      publicUrl: null,
+      accessToken: null,
+      tokenSource: null,
+      error: null,
+      startedAt: null,
+    };
+    return {
+      ...status,
+      accessToken: canControl ? status.accessToken : null,
+      canControl,
+    };
+  });
+
+  app.post('/v1/remote/tunnel/start', async request => {
+    requireHuman(request, 'start remote tunnel');
+    requireLocalHost(request);
+    if (!remoteTunnel) throw new HttpError(500, 'Remote tunnel is not available in this environment');
+    const status = await remoteTunnel.start();
+    return { ...status, canControl: true as const };
+  });
+
+  app.post('/v1/remote/tunnel/stop', async request => {
+    requireHuman(request, 'stop remote tunnel');
+    requireLocalHost(request);
+    if (!remoteTunnel) throw new HttpError(500, 'Remote tunnel is not available in this environment');
+    const status = remoteTunnel.stop();
+    return { ...status, canControl: true as const };
   });
 
   // ---- Local Desktop Helpers ----

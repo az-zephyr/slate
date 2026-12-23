@@ -609,6 +609,27 @@ export const zhCN = {
   'auth.submitting': '验证中…',
   'auth.invalidToken': '口令不正确，请重试',
   'auth.loginFailed': '验证失败，请稍后重试',
+
+  'remote.buttonLabel': '远程',
+  'remote.tooltipStopped': '开启 Cloudflare 临时公网隧道',
+  'remote.tooltipRunning': '远程临时隧道运行中（点击查看地址与二维码）',
+  'remote.title': '远程访问（临时隧道）',
+  'remote.statusStopped': '未开启',
+  'remote.statusStarting': '连接中',
+  'remote.statusRunning': '运行中',
+  'remote.description':
+    '通过 Cloudflare Quick Tunnel 生成临时公网 HTTPS 地址，无需域名或账号，并自动启用口令保护（重启或关闭后地址失效）。',
+  'remote.startButton': '开启远程访问',
+  'remote.startingHint': '正在连接隧道…',
+  'remote.stopButton': '关闭隧道',
+  'remote.startFailed': '启动临时隧道失败',
+  'remote.qrAriaLabel': '远程一键登录二维码',
+  'remote.qrHint': '手机扫码即可自动解锁进入看板',
+  'remote.urlLabel': '公网地址',
+  'remote.tokenLabel': '访问口令',
+  'remote.copyUrl': '复制公网地址',
+  'remote.copyToken': '复制访问口令',
+  'remote.copyDirectLink': '复制一键直达链接',
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

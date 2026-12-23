@@ -176,14 +176,37 @@ function isPublicAuthPath(rawUrl: string): boolean {
   return pathname === '/v1/auth/status' || pathname === '/v1/auth/login' || pathname === '/v1/auth/logout';
 }
 
+function isSameOriginHttpsProxy(request: FastifyRequest, origin: string): boolean {
+  if (!origin.startsWith('https://')) return false;
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host.toLowerCase();
+  } catch {
+    return false;
+  }
+  const forwardedHost = request.headers['x-forwarded-host'];
+  if (typeof forwardedHost === 'string') {
+    const first = forwardedHost.split(',')[0]?.trim().toLowerCase();
+    if (first && first === originHost) return true;
+  }
+  const host = request.headers.host?.trim().toLowerCase();
+  if (host && host === originHost && isRemoteRequest(request)) return true;
+  return false;
+}
+
 export async function registerAuthContext(
   app: FastifyInstance,
   pool: Pool,
   webOrigin: string,
-  options: { publicOrigins?: readonly string[]; accessToken?: string | null } = {},
+  options: {
+    publicOrigins?: readonly string[];
+    accessToken?: string | null;
+    getDynamicRemoteState?: () => { publicOrigin: string | null; generatedAccessToken: string | null };
+  } = {},
 ) {
   const allowedOrigins = buildAllowedOrigins(webOrigin, options.publicOrigins ?? []);
-  const accessToken = options.accessToken ?? null;
+  const configuredAccessToken = options.accessToken ?? null;
+  const getDynamicRemoteState = options.getDynamicRemoteState;
   app.decorateRequest('agent', undefined);
   app.decorateRequest('actor', null as never);
 
@@ -227,19 +250,29 @@ export async function registerAuthContext(
       return;
     }
 
-    // Browser CSRF guard for mutating requests across loopback and configured remote origins.
+    const dynamicState = getDynamicRemoteState?.() ?? { publicOrigin: null, generatedAccessToken: null };
+
+    // Browser CSRF guard for mutating requests across loopback, configured origins, active tunnel, and HTTPS same-origin proxies.
     if (MUTATING.has(request.method)) {
       const origin = request.headers.origin;
-      if (origin && !allowedOrigins.has(origin)) {
+      if (
+        origin &&
+        !allowedOrigins.has(origin) &&
+        origin !== dynamicState.publicOrigin &&
+        !isSameOriginHttpsProxy(request, origin)
+      ) {
         throw new HttpError(403, 'Request origin mismatch');
       }
     }
 
+    const remoteRequest = isRemoteRequest(request);
+    const activeAccessToken = configuredAccessToken ?? (remoteRequest ? dynamicState.generatedAccessToken : null);
+
     if (
-      accessToken &&
+      activeAccessToken &&
       isApiPath(request.url) &&
       !isPublicAuthPath(request.url) &&
-      !hasValidHumanSession(request.headers.cookie, accessToken)
+      !hasValidHumanSession(request.headers.cookie, activeAccessToken)
     ) {
       throw new HttpError(401, 'Authentication required', { code: 'AUTH_REQUIRED' });
     }

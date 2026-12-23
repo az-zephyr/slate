@@ -106,24 +106,24 @@ slate --drivers codex          # Start the board with Codex only
 slate agents --drivers codex   # Start or reconnect Codex to a running board
 ```
 
-### Remote access (Tailscale / Cloudflare Tunnel / Reverse Proxy)
+### Remote access (One-click Quick Tunnel / Tailscale / Reverse Proxy)
 
-Slate always binds strictly to `127.0.0.1`. To access your board securely from other devices, put it behind Tailscale Serve, Cloudflare Tunnel, or your own HTTPS reverse proxy:
+Slate always binds strictly to `127.0.0.1` and supports two remote access workflows:
 
-```sh
-# 1. Start Slate with allowed remote origin(s) and an optional access token (min 8 chars)
-slate --public-url https://slate.your-tailnet.ts.net --access-token your-secret-passcode
+1. **Zero-config temporary public HTTPS tunnel (built-in `cloudflared`)**:
+   - **In the web UI**: Click **Remote** in the top bar → **Enable remote access** to spin up a temporary `trycloudflare.com` HTTPS URL with an auto-generated access token and a **scannable one-tap QR code** (no domain or Cloudflare account needed).
+   - **From the CLI**: Run `slate --remote` to start the tunnel automatically and print the public URL, access token, and direct link; stopping Slate cleans up the tunnel automatically.
+2. **Tailscale Serve or your own HTTPS reverse proxy**:
+   ```sh
+   # Tailscale Serve (same-origin HTTPS proxies work out of the box)
+   slate
+   tailscale serve --bg 3100
 
-# 2. Expose privately over Tailscale Serve (automatic tailnet HTTPS)
-tailscale serve --bg 3100
+   # Or pin explicit origin(s) and a custom access token (min 8 chars)
+   slate --public-url https://slate.your-tailnet.ts.net --access-token your-secret-passcode
+   ```
 
-# Or expose via Cloudflare Tunnel
-cloudflared tunnel --url http://127.0.0.1:3100
-```
-
-- `--public-url` (or `SLATE_PUBLIC_URL`) allows mutating requests from your remote origin(s) alongside local loopback without blindly trusting proxy headers.
-- `--access-token` (or `SLATE_ACCESS_TOKEN`) adds an optional passcode login screen backed by an `HttpOnly; SameSite=Lax` session cookie covering API, SSE, and attachments (local CLI agent Bearer tokens stay unaffected; rotating the token invalidates prior sessions).
-- Host-only desktop helpers (`Pick local directory`, `Reveal in file manager`) are automatically blocked for remote/proxied requests so they never pop up dialogs on the host.
+- Host-only controls (`Pick local directory`, `Reveal in file manager`, and tunnel start/stop) are automatically blocked for remote/proxied requests.
 - If using Nginx or Caddy, disable proxy buffering (`proxy_buffering off;` / `flush_interval -1`) to keep SSE updates real-time.
 
 ## FAQ
