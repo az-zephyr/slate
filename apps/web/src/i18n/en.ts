@@ -632,7 +632,7 @@ export const en: Record<MessageKey, string> = {
   'remote.startButton': 'Enable remote access',
   'remote.retryButton': 'Try again',
   'remote.startingHint': 'Starting quick tunnel…',
-  'remote.startingSubhint': 'First run prepares the tunnel binary automatically',
+  'remote.startingSubhint': 'Preparing tunnel and verifying public reachability',
   'remote.stopButton': 'Stop remote',
   'remote.stopConfirmText': 'Active remote sessions will be disconnected',
   'remote.stopConfirmButton': 'Stop now',

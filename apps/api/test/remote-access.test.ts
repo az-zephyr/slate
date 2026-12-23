@@ -45,6 +45,116 @@ it('logs the failure stage even when the tunnel manager returns an error status'
   error.mockRestore();
 });
 
+it('retries with a fresh tunnel when the first hostname stays unreachable', async () => {
+  const log = Fastify().log;
+  const stops = [vi.fn(), vi.fn()];
+  let startCount = 0;
+  let probeCalls = 0;
+  const manager = new RemoteTunnelManager({
+    log,
+    localDir: tmpdir(),
+    getTargetUrl: () => 'http://127.0.0.1:3100',
+    probeTimeoutMs: 15,
+    probeIntervalMs: 5,
+    maxAttempts: 3,
+    startTunnel: async () => {
+      const idx = startCount++;
+      return {
+        url: Promise.resolve(`https://attempt-${idx + 1}.trycloudflare.com`),
+        stop: stops[idx]!,
+        onExit: vi.fn(),
+      };
+    },
+    probeUrl: async url => {
+      probeCalls += 1;
+      return url === 'https://attempt-2.trycloudflare.com';
+    },
+  });
+
+  const status = await manager.start();
+  expect(status.status).toBe('running');
+  expect(status.publicUrl).toBe('https://attempt-2.trycloudflare.com');
+  expect(startCount).toBe(2);
+  expect(stops[0]).toHaveBeenCalledTimes(1);
+  expect(stops[1]).not.toHaveBeenCalled();
+  expect(probeCalls).toBeGreaterThanOrEqual(2);
+  manager.stop();
+  expect(stops[1]).toHaveBeenCalledTimes(1);
+});
+
+it('returns an error when all tunnel attempts fail reachability probing', async () => {
+  const log = Fastify().log;
+  const error = vi.spyOn(log, 'error');
+  const stop = vi.fn();
+  const manager = new RemoteTunnelManager({
+    log,
+    localDir: tmpdir(),
+    getTargetUrl: () => 'http://127.0.0.1:3100',
+    probeTimeoutMs: 10,
+    probeIntervalMs: 5,
+    maxAttempts: 2,
+    startTunnel: async () => ({
+      url: Promise.resolve('https://dead-host.trycloudflare.com'),
+      stop,
+      onExit: vi.fn(),
+    }),
+    probeUrl: async () => false,
+  });
+
+  const status = await manager.start();
+  expect(status.status).toBe('error');
+  expect(status.publicUrl).toBeNull();
+  expect(status.error).toContain('2 次');
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(error).toHaveBeenCalledWith(
+    { stage: 'probing', elapsedMs: expect.any(Number), reason: 'unreachable' },
+    'Remote tunnel failed',
+  );
+  error.mockRestore();
+});
+
+it('aborts reachability probing immediately when stop() is called', async () => {
+  const log = Fastify().log;
+  const stop = vi.fn();
+  let startCount = 0;
+  let probeStarted!: () => void;
+  const probeReady = new Promise<void>(resolve => {
+    probeStarted = resolve;
+  });
+  const manager = new RemoteTunnelManager({
+    log,
+    localDir: tmpdir(),
+    getTargetUrl: () => 'http://127.0.0.1:3100',
+    probeTimeoutMs: 5_000,
+    probeIntervalMs: 1_000,
+    maxAttempts: 3,
+    startTunnel: async () => {
+      startCount += 1;
+      return {
+        url: Promise.resolve('https://slow-host.trycloudflare.com'),
+        stop,
+        onExit: vi.fn(),
+      };
+    },
+    probeUrl: async (_url, signal) => {
+      probeStarted();
+      await new Promise<void>(resolve => {
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      return false;
+    },
+  });
+
+  const startPromise = manager.start();
+  await probeReady;
+  const stopped = manager.stop();
+  expect(stopped.status).toBe('stopped');
+  const finalStatus = await startPromise;
+  expect(finalStatus.status).toBe('stopped');
+  expect(startCount).toBe(1);
+  expect(stop).toHaveBeenCalled();
+});
+
 describe('Built-in Quick Tunnel & Remote Access', () => {
   let db: Awaited<ReturnType<typeof createTestDatabase>>;
   let app: FastifyInstance;

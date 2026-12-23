@@ -623,7 +623,7 @@ export const zhCN = {
   'remote.startButton': '开启远程访问',
   'remote.retryButton': '重新连接',
   'remote.startingHint': '正在建立临时隧道…',
-  'remote.startingSubhint': '首次开启会自动准备组件，请稍候',
+  'remote.startingSubhint': '会自动准备组件并验证公网可达，请稍候',
   'remote.stopButton': '关闭远程',
   'remote.stopConfirmText': '关闭后当前远程连接将立即断开',
   'remote.stopConfirmButton': '确认关闭',

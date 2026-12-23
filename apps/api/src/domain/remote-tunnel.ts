@@ -25,10 +25,61 @@ export interface TunnelHandle {
 }
 
 export type TunnelStarter = (targetUrl: string) => Promise<TunnelHandle>;
+export type TunnelProber = (publicUrl: string, signal: AbortSignal) => Promise<boolean>;
 
 const START_TIMEOUT_MS = 45_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
+const PROBE_TIMEOUT_MS = 20_000;
+const PROBE_INTERVAL_MS = 2_000;
+const PROBE_REQUEST_TIMEOUT_MS = 5_000;
+const MAX_TUNNEL_ATTEMPTS = 3;
 const RELEASE_BASE = 'https://github.com/cloudflare/cloudflared/releases/latest/download';
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted || ms <= 0) return Promise.resolve();
+  return new Promise(resolve => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export async function defaultProbeTunnelUrl(publicUrl: string, signal: AbortSignal): Promise<boolean> {
+  try {
+    const res = await fetch(`${publicUrl}/v1/auth/status`, {
+      method: 'GET',
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_REQUEST_TIMEOUT_MS)]),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForTunnelReachable(
+  publicUrl: string,
+  probeUrl: TunnelProber,
+  timeoutMs: number,
+  intervalMs: number,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (!signal.aborted) {
+    if (await probeUrl(publicUrl, signal)) return true;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0 || signal.aborted) return false;
+    await sleep(Math.min(intervalMs, remaining), signal);
+  }
+  return false;
+}
 
 function defaultBinaryPath(localDir: string): string {
   const filename = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
@@ -185,6 +236,7 @@ export class RemoteTunnelManager {
   private startedAt: string | null = null;
   private activeHandle: TunnelHandle | null = null;
   private startPromise: Promise<RemoteTunnelStatus> | null = null;
+  private startAbort: AbortController | null = null;
 
   constructor(
     private readonly options: {
@@ -192,6 +244,10 @@ export class RemoteTunnelManager {
       localDir: string;
       log: FastifyBaseLogger;
       startTunnel?: TunnelStarter;
+      probeUrl?: TunnelProber;
+      probeTimeoutMs?: number;
+      probeIntervalMs?: number;
+      maxAttempts?: number;
     },
   ) {}
 
@@ -230,48 +286,110 @@ export class RemoteTunnelManager {
 
     const { log } = this.options;
     const startTime = Date.now();
+    const abortController = new AbortController();
+    this.startAbort = abortController;
     log.info('Preparing remote tunnel');
+
+    let stage: 'preparing' | 'waiting-for-url' | 'probing' = 'preparing';
     const run = (async () => {
       try {
         const targetUrl = this.options.getTargetUrl();
         const starter =
           this.options.startTunnel ?? ((url: string) => defaultStartQuickTunnel(url, this.options.localDir, log));
-        const handle = await starter(targetUrl);
-        this.activeHandle = handle;
+        const probeUrl: TunnelProber =
+          this.options.probeUrl ?? (this.options.startTunnel ? async () => true : defaultProbeTunnelUrl);
+        const probeTimeoutMs = this.options.probeTimeoutMs ?? PROBE_TIMEOUT_MS;
+        const probeIntervalMs = this.options.probeIntervalMs ?? PROBE_INTERVAL_MS;
+        const maxAttempts = Math.max(1, this.options.maxAttempts ?? MAX_TUNNEL_ATTEMPTS);
 
-        const resolvedUrl = await handle.url;
-        if (this.activeHandle !== handle) {
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          if (abortController.signal.aborted) return this.getStatus();
+
+          stage = 'preparing';
+          const handle = await starter(targetUrl);
+          if (abortController.signal.aborted) {
+            handle.stop();
+            return this.getStatus();
+          }
+          this.activeHandle = handle;
+
+          let exitedDuringStart = false;
+          const attemptAbort = new AbortController();
+          const onStartAbort = () => attemptAbort.abort();
+          abortController.signal.addEventListener('abort', onStartAbort, { once: true });
+          handle.onExit((code, signal) => {
+            exitedDuringStart = true;
+            attemptAbort.abort();
+            if (this.activeHandle !== handle || this.status !== 'running') return;
+            log.warn({ code, signal }, 'Remote tunnel exited unexpectedly');
+            this.activeHandle = null;
+            this.status = 'stopped';
+            this.publicUrl = null;
+            this.generatedToken = null;
+            this.startedAt = null;
+          });
+
+          try {
+            stage = 'waiting-for-url';
+            const resolvedUrl = await handle.url;
+            if (abortController.signal.aborted || this.activeHandle !== handle) {
+              handle.stop();
+              return this.getStatus();
+            }
+
+            stage = 'probing';
+            log.info({ attempt, maxAttempts }, 'Probing remote tunnel reachability');
+            const reachable = await waitForTunnelReachable(
+              resolvedUrl,
+              probeUrl,
+              probeTimeoutMs,
+              probeIntervalMs,
+              attemptAbort.signal,
+            );
+            if (abortController.signal.aborted || this.activeHandle !== handle) {
+              handle.stop();
+              return this.getStatus();
+            }
+
+            if (reachable) {
+              this.publicUrl = resolvedUrl;
+              this.generatedToken = randomBytes(12).toString('base64url');
+              this.status = 'running';
+              this.startedAt = new Date().toISOString();
+              this.error = null;
+              log.info({ elapsedMs: Date.now() - startTime, attempt }, 'Remote tunnel ready');
+              return this.getStatus();
+            }
+          } finally {
+            abortController.signal.removeEventListener('abort', onStartAbort);
+          }
+
           handle.stop();
-          return this.getStatus();
+          if (this.activeHandle === handle) {
+            this.activeHandle = null;
+          }
+          if (attempt < maxAttempts) {
+            log.warn(
+              { attempt, maxAttempts, exited: exitedDuringStart, elapsedMs: Date.now() - startTime },
+              'Remote tunnel unreachable; retrying with a fresh tunnel',
+            );
+          }
         }
 
-        this.publicUrl = resolvedUrl;
-        this.generatedToken = randomBytes(12).toString('base64url');
-        this.status = 'running';
-        this.startedAt = new Date().toISOString();
-        this.error = null;
-
-        log.info({ elapsedMs: Date.now() - startTime }, 'Remote tunnel ready');
-        handle.onExit((code, signal) => {
-          if (this.activeHandle !== handle) return;
-          log.warn({ code, signal }, 'Remote tunnel exited unexpectedly');
-          this.activeHandle = null;
-          this.status = 'stopped';
-          this.publicUrl = null;
-          this.generatedToken = null;
-          this.startedAt = null;
-        });
-
-        return this.getStatus();
+        throw new Error(
+          `Cloudflare 临时域名连续 ${maxAttempts} 次均无法从公网访问（DNS 未生效或网络受限），请检查网络/代理后重试`,
+        );
       } catch (err) {
         log.error(
           {
-            stage: this.activeHandle ? 'waiting-for-url' : 'preparing',
+            stage,
             elapsedMs: Date.now() - startTime,
             reason:
               err instanceof Error && err.message.startsWith('cloudflared ')
                 ? err.message
-                : ((err as NodeJS.ErrnoException | null)?.code ?? 'unknown'),
+                : stage === 'probing'
+                  ? 'unreachable'
+                  : ((err as NodeJS.ErrnoException | null)?.code ?? 'unknown'),
           },
           'Remote tunnel failed',
         );
@@ -284,6 +402,9 @@ export class RemoteTunnelManager {
         this.error = err instanceof Error ? err.message : '启动临时隧道失败';
         return this.getStatus();
       } finally {
+        if (this.startAbort === abortController) {
+          this.startAbort = null;
+        }
         this.startPromise = null;
       }
     })();
@@ -293,6 +414,8 @@ export class RemoteTunnelManager {
   }
 
   stop(): RemoteTunnelStatus {
+    this.startAbort?.abort();
+    this.startAbort = null;
     const handle = this.activeHandle;
     this.activeHandle = null;
     this.status = 'stopped';
