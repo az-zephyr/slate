@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CardDetail, CardEvent, Project } from '@slate/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CliDriver } from '../src/drivers/index.js';
 import { AgentLoop } from '../src/loop.js';
 
@@ -196,8 +196,9 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
       await loop.init();
       // Start run 1 (blocked on firstRunGate)
       await loop.tick();
-      await new Promise(resolve => setTimeout(resolve, 25));
-      expect(runs).toHaveLength(1);
+      await vi.waitFor(() => {
+        expect(runs).toHaveLength(1);
+      });
 
       // While run 1 is busy, ev2 & ev3 arrive on the same card
       card.events = [ev1, ev2, ev3];
@@ -436,9 +437,10 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
 
       // Abort cardB only -> cardA and cardC stay running
       loop.abortCard(cardB);
-      await new Promise(resolve => setTimeout(resolve, 25));
-      expect(loop.activeCount).toBe(2);
-      expect(comments.some(c => c.cardId === cardB && c.text.includes('已停止本轮执行'))).toBe(true);
+      await vi.waitFor(() => {
+        expect(loop.activeCount).toBe(2);
+        expect(comments.some(c => c.cardId === cardB && c.text.includes('已停止本轮执行'))).toBe(true);
+      });
 
       // Finish cardA#1 -> now cardA#2 starts sequentially on cardA while cardC is still running
       gates.get(`${cardA}#1`)?.();
@@ -448,9 +450,10 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
       // Finish cardC and cardA#2
       gates.get(cardC)?.();
       gates.get(`${cardA}#2`)?.();
-      await new Promise(resolve => setTimeout(resolve, 30));
-      expect(loop.activeCount).toBe(0);
-      expect(loop.busy).toBe(false);
+      await vi.waitFor(() => {
+        expect(loop.activeCount).toBe(0);
+        expect(loop.busy).toBe(false);
+      });
       expect(maxObservedParallel).toBe(3);
 
       await loop.stop();
