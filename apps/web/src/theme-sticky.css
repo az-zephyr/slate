@@ -1473,11 +1473,29 @@ body {
 .status-popover-panel,
 .color-popover-panel,
 .mention-popover,
+.remote-popover,
+.auth-gate-card,
 .ui-select-menu {
   background: var(--surface-raised);
   border: 1px solid var(--edge-highlight);
   box-shadow: var(--shadow-lg);
   color: var(--ink);
+}
+
+.remote-popover-head {
+  border-bottom-color: var(--edge-subtle);
+}
+
+.remote-popover-foot {
+  border-top-color: var(--edge-subtle);
+}
+
+.remote-qr-card,
+.remote-loading-state,
+.remote-detail-control,
+.remote-feature-pill {
+  background: var(--surface);
+  border-color: var(--edge-subtle);
 }
 
 /* Modal Interiors: Stationery Header, Debossed Inputs & Tactile Mode Switch */

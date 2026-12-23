@@ -1,4 +1,16 @@
-import { Check, Copy, Globe, Loader2, Power, PowerOff } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Globe,
+  Link2,
+  Loader2,
+  Power,
+  RotateCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRemoteTunnelStatus, type RemoteTunnelStatus, startRemoteTunnel, stopRemoteTunnel } from './api';
 import { useI18n } from './i18n';
@@ -9,8 +21,11 @@ export function RemoteAccessPopover() {
   const [open, setOpen] = useState(false);
   const [tunnel, setTunnel] = useState<RemoteTunnelStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showToken, setShowToken] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
   const [copiedField, setCopiedField] = useState<'url' | 'token' | 'direct' | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -26,15 +41,26 @@ export function RemoteAccessPopover() {
   }, [refreshStatus]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setConfirmStop(false);
+      setShowToken(false);
+      return;
+    }
     void refreshStatus();
     const onPointerDown = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
+      const target = event.target as Node;
+      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      if (confirmStop) {
+        setConfirmStop(false);
+      } else {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -42,7 +68,7 @@ export function RemoteAccessPopover() {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, refreshStatus]);
+  }, [open, confirmStop, refreshStatus]);
 
   // Hide tunnel controls on remote devices (only the host machine can start/stop the tunnel)
   if (!tunnel?.canControl) {
@@ -59,6 +85,7 @@ export function RemoteAccessPopover() {
   async function handleStart() {
     if (isStarting) return;
     setBusy(true);
+    setConfirmStop(false);
     setTunnel(prev => (prev ? { ...prev, status: 'starting', error: null } : prev));
     try {
       const next = await startRemoteTunnel();
@@ -75,11 +102,22 @@ export function RemoteAccessPopover() {
   async function handleStop() {
     if (busy) return;
     setBusy(true);
+    setConfirmStop(false);
     try {
       const next = await stopRemoteTunnel();
       setTunnel(next);
+      setShowToken(false);
     } finally {
       setBusy(false);
+    }
+  }
+
+  function handleSwitchToggle() {
+    if (isStarting) return;
+    if (isRunning) {
+      setConfirmStop(true);
+    } else {
+      void handleStart();
     }
   }
 
@@ -96,106 +134,204 @@ export function RemoteAccessPopover() {
   }
 
   return (
-    <div className="remote-popover-wrap" ref={containerRef}>
+    <div className="remote-popover-wrap">
       <button
+        ref={triggerRef}
         type="button"
-        className={`assistant-trigger has-tooltip ${isRunning ? 'active remote-running' : ''}`}
+        className={`assistant-trigger remote-trigger has-tooltip ${open ? 'open' : ''} ${isRunning ? 'active remote-running' : ''}`}
         data-tooltip={isRunning ? t('remote.tooltipRunning') : t('remote.tooltipStopped')}
         aria-label={t('remote.buttonLabel')}
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(prev => !prev)}
       >
-        {isRunning ? <span className="dot tiny success" /> : <Globe size={14} />}
-        <span className="assistant-trigger-label">{t('remote.buttonLabel')}</span>
+        {isRunning ? <span className="dot tiny success" aria-hidden="true" /> : <Globe size={14} aria-hidden="true" />}
+        <span className="assistant-trigger-label">
+          {isRunning ? t('remote.buttonRunning') : t('remote.buttonLabel')}
+        </span>
       </button>
 
       {open ? (
-        <div className="remote-popover" role="dialog" aria-label={t('remote.title')}>
-          <div className="remote-popover-header">
-            <span className="remote-popover-title">{t('remote.title')}</span>
-            <span className={`remote-status-badge ${isRunning ? 'running' : isStarting ? 'starting' : 'stopped'}`}>
-              {isRunning
-                ? t('remote.statusRunning')
-                : isStarting
-                  ? t('remote.statusStarting')
-                  : t('remote.statusStopped')}
-            </span>
+        <div ref={panelRef} className="remote-popover" role="dialog" aria-label={t('remote.title')}>
+          <div className="remote-popover-head">
+            <div className="remote-popover-head-left">
+              <span className="remote-popover-title">{t('remote.title')}</span>
+              <span className={`remote-status-badge ${isRunning ? 'running' : isStarting ? 'starting' : 'stopped'}`}>
+                {isRunning
+                  ? t('remote.statusRunning')
+                  : isStarting
+                    ? t('remote.statusStarting')
+                    : t('remote.statusStopped')}
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isRunning}
+              aria-label={isRunning ? t('remote.stopButton') : t('remote.startButton')}
+              disabled={isStarting}
+              className={`remote-switch ${isRunning ? 'checked' : ''}`}
+              onClick={handleSwitchToggle}
+            >
+              <span className="ui-switch" aria-hidden="true">
+                <span className="ui-switch-thumb" />
+              </span>
+            </button>
           </div>
 
-          {!isRunning ? (
-            <>
-              <p className="remote-popover-desc">{t('remote.description')}</p>
-              {tunnel.error ? (
-                <p className="remote-popover-error" role="alert">
-                  {tunnel.error}
-                </p>
-              ) : null}
-              <button type="button" className="remote-action-btn primary" disabled={isStarting} onClick={handleStart}>
-                {isStarting ? <Loader2 size={14} className="spin" /> : <Power size={14} />}
-                <span>{isStarting ? t('remote.startingHint') : t('remote.startButton')}</span>
-              </button>
-            </>
-          ) : (
-            <div className="remote-running-body">
-              {directUrl ? (
-                <div className="remote-qr-box">
-                  <QrCodeSvg value={directUrl} size={156} label={t('remote.qrAriaLabel')} />
-                  <span className="remote-qr-hint">{t('remote.qrHint')}</span>
+          <div className="remote-popover-body">
+            {isStarting ? (
+              <div className="remote-loading-state">
+                <Loader2 size={20} className="spin" aria-hidden="true" />
+                <div className="remote-loading-text">
+                  <strong>{t('remote.startingHint')}</strong>
+                  <span>{t('remote.startingSubhint')}</span>
                 </div>
-              ) : null}
-
-              {tunnel.publicUrl ? (
-                <div className="remote-field">
-                  <span className="remote-field-label">{t('remote.urlLabel')}</span>
-                  <div className="remote-field-row">
-                    <code className="remote-field-value">{tunnel.publicUrl}</code>
-                    <button
-                      type="button"
-                      className="remote-copy-btn"
-                      onClick={() => void copyText('url', tunnel.publicUrl!)}
-                      aria-label={t('remote.copyUrl')}
-                    >
-                      {copiedField === 'url' ? <Check size={13} /> : <Copy size={13} />}
-                    </button>
-                  </div>
+              </div>
+            ) : !isRunning ? (
+              <div className="remote-idle-state">
+                <p className="remote-popover-desc">{t('remote.description')}</p>
+                <div className="remote-feature-pills">
+                  <span className="remote-feature-pill">
+                    <ShieldCheck size={12} aria-hidden="true" />
+                    <span>{t('remote.autoTokenBadge')}</span>
+                  </span>
                 </div>
-              ) : null}
-
-              {tunnel.accessToken ? (
-                <div className="remote-field">
-                  <span className="remote-field-label">{t('remote.tokenLabel')}</span>
-                  <div className="remote-field-row">
-                    <code className="remote-field-value">{tunnel.accessToken}</code>
-                    <button
-                      type="button"
-                      className="remote-copy-btn"
-                      onClick={() => void copyText('token', tunnel.accessToken!)}
-                      aria-label={t('remote.copyToken')}
-                    >
-                      {copiedField === 'token' ? <Check size={13} /> : <Copy size={13} />}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="remote-actions-row">
-                {directUrl ? (
-                  <button
-                    type="button"
-                    className="remote-action-btn secondary"
-                    onClick={() => void copyText('direct', directUrl)}
-                  >
-                    {copiedField === 'direct' ? <Check size={13} /> : <Copy size={13} />}
-                    <span>{copiedField === 'direct' ? t('common.copied') : t('remote.copyDirectLink')}</span>
-                  </button>
+                {tunnel.error ? (
+                  <p className="remote-popover-error" role="alert">
+                    {tunnel.error}
+                  </p>
                 ) : null}
-                <button type="button" className="remote-action-btn danger" disabled={busy} onClick={handleStop}>
-                  <PowerOff size={13} />
-                  <span>{t('remote.stopButton')}</span>
+                <button
+                  type="button"
+                  className="remote-primary-btn"
+                  disabled={isStarting}
+                  onClick={() => void handleStart()}
+                >
+                  {tunnel.error ? <RotateCw size={14} aria-hidden="true" /> : <Power size={14} aria-hidden="true" />}
+                  <span>{tunnel.error ? t('remote.retryButton') : t('remote.startButton')}</span>
                 </button>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="remote-active-state">
+                {directUrl ? (
+                  <div className="remote-qr-card">
+                    <div className="remote-qr-frame">
+                      <QrCodeSvg value={directUrl} size={156} label={t('remote.qrAriaLabel')} />
+                    </div>
+                    <span className="remote-qr-hint">{t('remote.qrHint')}</span>
+                    <button
+                      type="button"
+                      className="remote-primary-btn"
+                      onClick={() => void copyText('direct', directUrl)}
+                    >
+                      {copiedField === 'direct' ? (
+                        <Check size={14} aria-hidden="true" />
+                      ) : (
+                        <Link2 size={14} aria-hidden="true" />
+                      )}
+                      <span>{copiedField === 'direct' ? t('common.copied') : t('remote.copyDirectLink')}</span>
+                    </button>
+                  </div>
+                ) : null}
+
+                <div className="remote-details">
+                  {tunnel.publicUrl ? (
+                    <div className="remote-detail-row">
+                      <span className="remote-detail-label">{t('remote.urlLabel')}</span>
+                      <div className="remote-detail-control">
+                        <code className="remote-detail-code" title={tunnel.publicUrl}>
+                          {tunnel.publicUrl.replace(/^https?:\/\//, '')}
+                        </code>
+                        <button
+                          type="button"
+                          className="remote-icon-btn"
+                          onClick={() => void copyText('url', tunnel.publicUrl!)}
+                          aria-label={t('remote.copyUrl')}
+                          title={t('remote.copyUrl')}
+                        >
+                          {copiedField === 'url' ? <Check size={13} /> : <Copy size={13} />}
+                        </button>
+                        <a
+                          className="remote-icon-btn"
+                          href={tunnel.publicUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={t('remote.openUrl')}
+                          title={t('remote.openUrl')}
+                        >
+                          <ExternalLink size={13} />
+                        </a>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {tunnel.accessToken ? (
+                    <div className="remote-detail-row">
+                      <span className="remote-detail-label">{t('remote.tokenLabel')}</span>
+                      <div className="remote-detail-control">
+                        <code className="remote-detail-code">{showToken ? tunnel.accessToken : '••••••••••••'}</code>
+                        <button
+                          type="button"
+                          className="remote-icon-btn"
+                          onClick={() => setShowToken(prev => !prev)}
+                          aria-label={showToken ? t('remote.hideToken') : t('remote.showToken')}
+                          title={showToken ? t('remote.hideToken') : t('remote.showToken')}
+                        >
+                          {showToken ? <EyeOff size={13} /> : <Eye size={13} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="remote-icon-btn"
+                          onClick={() => void copyText('token', tunnel.accessToken!)}
+                          aria-label={t('remote.copyToken')}
+                          title={t('remote.copyToken')}
+                        >
+                          {copiedField === 'token' ? <Check size={13} /> : <Copy size={13} />}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                {confirmStop ? (
+                  <div className="remote-confirm-bar" role="alert">
+                    <span className="remote-confirm-text">{t('remote.stopConfirmText')}</span>
+                    <div className="remote-confirm-actions">
+                      <button
+                        type="button"
+                        className="remote-ghost-btn"
+                        disabled={busy}
+                        onClick={() => setConfirmStop(false)}
+                      >
+                        {t('common.cancel')}
+                      </button>
+                      <button
+                        type="button"
+                        className="remote-danger-btn"
+                        disabled={busy}
+                        onClick={() => void handleStop()}
+                      >
+                        {t('remote.stopConfirmButton')}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="remote-popover-foot">
+                    <span className="remote-foot-note">{t('remote.ephemeralNote')}</span>
+                    <button
+                      type="button"
+                      className="remote-danger-link"
+                      disabled={busy}
+                      onClick={() => setConfirmStop(true)}
+                    >
+                      {t('remote.stopButton')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       ) : null}
     </div>
