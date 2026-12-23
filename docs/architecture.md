@@ -17,7 +17,7 @@
 | `projects` | 项目、绑定真实本机目录 `root_path`、项目默认 Agent `default_agent_id` 与工作区隔离策略 `parallel_mode` |
 | `agents` | 已注册的本地 CLI Agent（`codex / claude-code / antigravity / pi-agent`，`015_relax_driver_check.sql` 起以小写安全 slug 结构约束兜底）、Bearer 凭据哈希、`auth_mode`、心跳在线态与登录态 |
 | `agent_login_requests` | 仅用于 `device_flow` 类驱动（如 Codex）的设备授权登录流程 |
-| `cards` | 人机共编的任务卡片：标题、Markdown `body`、`status (open/done)`（`017_simplify_card_status.sql` 收敛为人类二态生命周期标记）、优先级、可选预设颜色 `color (red/orange/yellow/green/blue/purple/gray)`（`010_card_color.sql`）、标签、`checklist`、`outputs`、卡片默认 Agent `default_agent_id`（`004_card_default_agent.sql`）、父子关系与归档 |
+| `cards` | 人机共编的任务卡片：标题、Markdown `body`、`status (open/done)`（`017_simplify_card_status.sql` 收敛为人类二态生命周期标记）、优先级、可选预设颜色 `color (red/orange/yellow/green/blue/purple/gray)`（`010_card_color.sql`）、标签、`checklist`、`outputs`、卡片默认 Agent `default_agent_id`（`004_card_default_agent.sql`）、看板自由摆放坐标 `wall_placements` 与人类已读游标 `human_read_seq`（`018_card_board_state.sql`，支持跨端/远程一致同步）、父子关系与归档 |
 | `card_revisions` | 每次卡片内容编辑自动保存的只读 `before_snapshot / after_snapshot` 审计快照 |
 | `card_participants` | 单卡多 Agent 实时参与情况、工作目录/分支、120s 可续租的处理租约 `processing_until`，以及上轮执行终态 `last_outcome / last_outcome_event_id / last_outcome_summary`（`007_participant_last_outcome.sql`、`014_drop_participant_state.sql` 移除冗余 `state` 列） |
 | `event_counter / card_events` | 全局单调 `server_seq` 事件流，持久化服务端解析出的 `mentions`、`targetActorIds` 与 `routingReason` |

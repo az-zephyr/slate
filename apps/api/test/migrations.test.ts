@@ -283,4 +283,61 @@ describe('SQLite migrations', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('seeds human_read_seq from historical agent comments when applying 018_card_board_state', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'slate-mig-018-'));
+    const pool = createPool(path.join(dir, 'slate.sqlite'));
+    try {
+      await transaction(pool, async client => {
+        client.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+          name TEXT PRIMARY KEY,
+          applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
+        ) STRICT`);
+        for (const name of migrationNames.slice(0, migrationNames.indexOf('018_card_board_state'))) {
+          const sql = await readFile(new URL(`../src/db/${name}.sql`, import.meta.url), 'utf8');
+          client.exec(sql);
+          await client.query('INSERT INTO schema_migrations(name) VALUES($1)', [name]);
+        }
+      });
+      const projectId = randomUUID();
+      const cardWithComments = randomUUID();
+      const cardWithoutComments = randomUUID();
+      await pool.query("INSERT INTO projects(id, name) VALUES($1, 'legacy-board')", [projectId]);
+      await pool.query(
+        `INSERT INTO cards(id, project_id, title, status, created_by_kind, created_by_id, created_by_name)
+         VALUES($1, $2, 'has-agent-reply', 'open', 'human', 'human', '我'),
+               ($3, $2, 'no-agent-reply', 'open', 'human', 'human', '我')`,
+        [cardWithComments, projectId, cardWithoutComments],
+      );
+      await pool.query(
+        `INSERT INTO card_events(server_seq, id, project_id, card_id, type, actor_kind, actor_id, actor_name, data)
+         VALUES(10, $1, $2, $3, 'comment', 'agent', 'agent-1', 'Codex', '{"text":"hi"}'),
+               (15, $4, $2, $3, 'comment', 'human', 'human', '我', '{"text":"ok"}')`,
+        [randomUUID(), projectId, cardWithComments, randomUUID()],
+      );
+
+      await migrate(pool);
+
+      const rows = (
+        await pool.query<{ id: string; wall_placements: string; human_read_seq: number }>(
+          'SELECT id, wall_placements, human_read_seq FROM cards WHERE project_id = $1',
+          [projectId],
+        )
+      ).rows;
+      const byId = new Map(rows.map(r => [r.id, r]));
+      expect(byId.get(cardWithComments)).toEqual({
+        id: cardWithComments,
+        wall_placements: '{}',
+        human_read_seq: 10,
+      });
+      expect(byId.get(cardWithoutComments)).toEqual({
+        id: cardWithoutComments,
+        wall_placements: '{}',
+        human_read_seq: 0,
+      });
+    } finally {
+      await pool.end();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

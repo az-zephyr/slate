@@ -12,16 +12,12 @@ import {
   countWallSignals,
   EMPTY_WALL_SIGNALS,
   filterAndSortWallCards,
-  getUnreadAgentCommentCount,
   hasActiveWallSignals,
-  parseSeenAgentComments,
   SEARCH_DEBOUNCE_MS,
-  SEEN_AGENT_COMMENTS_STORAGE_KEY,
-  type SeenAgentCommentsState,
-  syncSeenAgentComments,
 } from './board-state';
 import { CardDrawer } from './CardDrawer';
 import { getEffectiveDefaultAgent } from './card-drawer/utils';
+import type { Point } from './card-placement';
 import { useI18n } from './i18n';
 import { KanbanBoard } from './KanbanBoard';
 import { ProjectAssistantPanel } from './ProjectAssistantPanel';
@@ -49,13 +45,6 @@ export function App() {
   const [signalFilters, setSignalFilters] = useState<CardWallSignalFilters>(EMPTY_WALL_SIGNALS);
   const [toast, setToast] = useState<FloatingToastState | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
-  const [seenAgentComments, setSeenAgentComments] = useState<SeenAgentCommentsState | null>(() => {
-    try {
-      return parseSeenAgentComments(window.localStorage.getItem(SEEN_AGENT_COMMENTS_STORAGE_KEY));
-    } catch {
-      return null;
-    }
-  });
 
   // Inline blank draft card on wall & project modal
   const [projectModal, setProjectModal] = useState<'create' | 'edit' | null>(null);
@@ -213,6 +202,30 @@ export function App() {
     [setCards, loadAll, setError, t],
   );
 
+  const changeCardPlacement = useCallback(
+    async (cardId: string, view: CardWallView, point: Point | null) => {
+      setCards(prev =>
+        prev.map(c => {
+          if (c.id !== cardId) return c;
+          const nextPlacements = { ...c.wallPlacements };
+          if (point) nextPlacements[view] = point;
+          else delete nextPlacements[view];
+          return { ...c, wallPlacements: nextPlacements };
+        }),
+      );
+      try {
+        await api(`/cards/${cardId}/placement`, {
+          method: 'PATCH',
+          body: JSON.stringify({ view, point }),
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t('card.updateFailed'));
+        await loadAll();
+      }
+    },
+    [setCards, loadAll, setError, t],
+  );
+
   const startCard = useCallback(
     async (cardId: string) => {
       const targetCard = cards.find(c => c.id === cardId);
@@ -239,29 +252,32 @@ export function App() {
     [cards, currentProject, agents, loadAll, showToast, setError, t],
   );
 
+  const selectedCardUnread = useMemo(() => {
+    if (!selectedCardId) return 0;
+    return cards.find(c => c.id === selectedCardId)?.unreadAgentCommentCount ?? 0;
+  }, [cards, selectedCardId]);
+
   useEffect(() => {
-    if (initialLoading || error) return;
-    setSeenAgentComments(prev => {
-      const next = syncSeenAgentComments(prev, cards, selectedCardId);
-      if (next === prev) return prev;
-      try {
-        window.localStorage.setItem(SEEN_AGENT_COMMENTS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage quota / privacy mode errors
-      }
-      return next;
+    if (initialLoading || error || !selectedCardId || selectedCardUnread <= 0) return;
+    setCards(prev =>
+      prev.map(c =>
+        c.id === selectedCardId && (c.unreadAgentCommentCount ?? 0) > 0 ? { ...c, unreadAgentCommentCount: 0 } : c,
+      ),
+    );
+    void api(`/cards/${selectedCardId}/read`, { method: 'POST' }).catch(() => {
+      /* ignore transient read sync failures; next refresh will resync */
     });
-  }, [cards, error, initialLoading, selectedCardId]);
+  }, [error, initialLoading, selectedCardId, selectedCardUnread, setCards]);
 
   const unreadAgentCommentCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const c of cards) {
       if (c.id === selectedCardId) continue;
-      const unread = getUnreadAgentCommentCount(c, seenAgentComments);
+      const unread = c.unreadAgentCommentCount ?? 0;
       if (unread > 0) counts[c.id] = unread;
     }
     return counts;
-  }, [cards, seenAgentComments, selectedCardId]);
+  }, [cards, selectedCardId]);
 
   const cardsByColumn = useMemo(() => {
     const grouped: Record<CardStatus, CardSummary[]> = { open: [], done: [] };
@@ -389,6 +405,7 @@ export function App() {
             onOpenCard={openCard}
             onStartCard={startCard}
             onChangeCardColor={changeCardColor}
+            onChangeCardPlacement={changeCardPlacement}
           />
 
           {/* Docked Right Split Panel: Project Assistant */}

@@ -30,6 +30,24 @@ export const checklistSchema = z
   .max(100)
   .refine(items => new Set(items.map(i => i.id)).size === items.length, 'Checklist item IDs must be unique');
 
+export const cardPlacementPointSchema = z
+  .object({
+    x: z.number().finite().min(0).max(100_000),
+    y: z.number().finite().min(0).max(100_000),
+  })
+  .strict();
+export type CardPlacementPoint = z.infer<typeof cardPlacementPointSchema>;
+
+export type CardWallPlacements = Partial<Record<CardStatus, CardPlacementPoint>>;
+
+export const cardPlacementUpdateSchema = z
+  .object({
+    view: cardStatusSchema,
+    point: cardPlacementPointSchema.nullable(),
+  })
+  .strict();
+export type CardPlacementUpdateInput = z.infer<typeof cardPlacementUpdateSchema>;
+
 export const cardCreateSchema = z
   .object({
     projectId: z.string().uuid(),
@@ -44,6 +62,7 @@ export const cardCreateSchema = z
     checklist: checklistSchema.default([]),
     mentions: z.array(z.string().uuid()).max(10).default([]),
     attachmentIds: z.array(z.string().uuid()).max(CARD_MAX_ATTACHMENTS).default([]),
+    placement: cardPlacementPointSchema.nullable().optional(),
     autoStart: z.boolean().default(false),
   })
   .strict();
@@ -174,8 +193,10 @@ export interface CardSummary {
   commentCount: number;
   agentCommentCount?: number;
   latestAgentCommentSeq?: string | null;
+  unreadAgentCommentCount?: number;
   pendingDecisionCount: number;
   position: number;
+  wallPlacements?: CardWallPlacements;
   version: number;
   participants: CardParticipant[];
   archivedAt: string | null;

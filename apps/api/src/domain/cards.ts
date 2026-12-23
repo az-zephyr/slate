@@ -4,8 +4,10 @@ import {
   type CardCreateInput,
   type CardDetail,
   type CardOutput,
+  type CardPlacementUpdateInput,
   type CardStatusChangeInput,
   type CardUpdateInput,
+  type CardWallPlacements,
   type ChecklistItem,
   type ChecklistOp,
   cardColorLabels,
@@ -28,6 +30,7 @@ import {
   type EventRow,
   getEffectiveCardDefaultAgent,
   iso,
+  parseWallPlacements,
   readCardRow,
   resolveMentionAgents,
   touchParticipant,
@@ -90,9 +93,12 @@ export async function createCard(
 
     const cardColor = input.color ?? null;
     const completedAt = input.status === 'done' ? new Date() : null;
+    const initialPlacements: CardWallPlacements = input.placement
+      ? { [input.status]: { x: Math.round(input.placement.x), y: Math.round(input.placement.y) } }
+      : {};
     await client.query(
-      `INSERT INTO cards(id, project_id, parent_id, default_agent_id, title, body, status, priority, color, tags, checklist, outputs, position, created_by_kind, created_by_id, created_by_name, completed_at)
-       VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, '[]', $12, $13, $14, $15, $16)`,
+      `INSERT INTO cards(id, project_id, parent_id, default_agent_id, title, body, status, priority, color, tags, checklist, outputs, position, wall_placements, created_by_kind, created_by_id, created_by_name, completed_at)
+       VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, '[]', $12, $13, $14, $15, $16, $17)`,
       [
         cardId,
         input.projectId,
@@ -106,6 +112,7 @@ export async function createCard(
         JSON.stringify([...new Set(input.tags)]),
         JSON.stringify(input.checklist),
         posRow.next_pos,
+        JSON.stringify(initialPlacements),
         actor.kind,
         actor.id,
         actor.name,
@@ -697,4 +704,60 @@ export async function deleteCard(
     localDir: cleanupOptions?.localDir ?? config.localDir,
   }).catch(() => {});
   return { ok: true as const };
+}
+
+export async function updateCardPlacement(
+  pool: Pool,
+  cardId: string,
+  input: CardPlacementUpdateInput,
+  publish?: PublishNotification,
+): Promise<{ cardId: string; wallPlacements: CardWallPlacements }> {
+  return transaction(pool, async client => {
+    const current = await readCardRow(client, cardId);
+    const next: CardWallPlacements = { ...parseWallPlacements(current.wall_placements) };
+    if (input.point) {
+      next[input.view] = { x: Math.round(input.point.x), y: Math.round(input.point.y) };
+    } else {
+      delete next[input.view];
+    }
+    await client.query('UPDATE cards SET wall_placements = $2 WHERE id = $1', [cardId, JSON.stringify(next)]);
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: current.project_id,
+      cardId,
+      reason: 'card_placement_updated',
+    });
+    return { cardId, wallPlacements: next };
+  });
+}
+
+export async function markCardRead(
+  pool: Pool,
+  cardId: string,
+  publish?: PublishNotification,
+): Promise<{ cardId: string; humanReadSeq: string; unreadAgentCommentCount: 0 }> {
+  return transaction(pool, async client => {
+    const current = await readCardRow(client, cardId);
+    const latestRow = (
+      await client.query<{ latest_seq: number | string | null }>(
+        `SELECT MAX(server_seq) AS latest_seq
+         FROM card_events
+         WHERE card_id = $1 AND type = 'comment' AND actor_kind = 'agent'`,
+        [cardId],
+      )
+    ).rows[0];
+    const latestSeq = Number(latestRow?.latest_seq ?? 0);
+    const currentSeq = Number(current.human_read_seq ?? 0);
+    const nextSeq = Math.max(currentSeq, latestSeq);
+    if (nextSeq > currentSeq) {
+      await client.query('UPDATE cards SET human_read_seq = $2 WHERE id = $1', [cardId, nextSeq]);
+      notifyAfterCommit(client, publish, {
+        type: 'board_updated',
+        projectId: current.project_id,
+        cardId,
+        reason: 'card_read',
+      });
+    }
+    return { cardId, humanReadSeq: String(nextSeq), unreadAgentCommentCount: 0 as const };
+  });
 }

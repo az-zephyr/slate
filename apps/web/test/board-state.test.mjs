@@ -7,12 +7,9 @@ import {
   countWallSignals,
   EMPTY_WALL_SIGNALS,
   filterAndSortWallCards,
-  getUnreadAgentCommentCount,
   parseProjectIdFromSearch,
-  parseSeenAgentComments,
   resolveInitialProjectId,
   sortWallCards,
-  syncSeenAgentComments,
 } from '../src/board-state.ts';
 import { deriveTitleFromBody, parseTagsText } from '../src/create-card/shared.ts';
 
@@ -83,50 +80,6 @@ test('deriveTitleFromBody strips leading markdown markers and truncates long fir
 
 test('parseTagsText splits spaces and commas, strips leading #, and deduplicates', () => {
   assert.deepEqual(parseTagsText('#前端, 架构，前端  #UX'), ['前端', '架构', 'UX']);
-});
-
-test('seen agent comments seed baseline without false positives, track new replies, and clear on open', () => {
-  // Invalid / empty storage returns null so caller knows to seed baseline.
-  assert.equal(parseSeenAgentComments(null), null);
-  assert.equal(parseSeenAgentComments('not-json'), null);
-  assert.equal(parseSeenAgentComments('{"baselineSeq":-1}'), null);
-
-  const initialCards = [
-    { id: 'c1', agentCommentCount: 2, latestAgentCommentSeq: '40' },
-    { id: 'c2', agentCommentCount: 0, latestAgentCommentSeq: null },
-  ];
-  const seeded = syncSeenAgentComments(null, initialCards, null);
-  assert.equal(seeded.baselineSeq, 40);
-  assert.equal(getUnreadAgentCommentCount(initialCards[0], seeded), 0);
-  assert.equal(getUnreadAgentCommentCount(initialCards[1], seeded), 0);
-
-  // Round-trip through JSON serialization preserves state.
-  const restored = parseSeenAgentComments(JSON.stringify(seeded));
-  assert.deepEqual(restored, seeded);
-
-  // New agent comments arriving after baseline show exact unread count on unopened cards.
-  const updatedCards = [
-    { id: 'c1', agentCommentCount: 4, latestAgentCommentSeq: '45' },
-    { id: 'c2', agentCommentCount: 1, latestAgentCommentSeq: '46' },
-  ];
-  const unchanged = syncSeenAgentComments(restored, updatedCards, null);
-  assert.equal(unchanged, restored);
-  assert.equal(getUnreadAgentCommentCount(updatedCards[0], unchanged), 2);
-  assert.equal(getUnreadAgentCommentCount(updatedCards[1], unchanged), 1);
-
-  // Opening c1 clears its unread badge immediately while c2 stays unread.
-  const afterOpenC1 = syncSeenAgentComments(unchanged, updatedCards, 'c1');
-  assert.equal(getUnreadAgentCommentCount(updatedCards[0], afterOpenC1), 0);
-  assert.equal(getUnreadAgentCommentCount(updatedCards[1], afterOpenC1), 1);
-
-  // Switching to another project with older historical cards below baseline does not flash unread.
-  const otherProjectOldCard = { id: 'c3', agentCommentCount: 3, latestAgentCommentSeq: '25' };
-  const afterSwitch = syncSeenAgentComments(afterOpenC1, [otherProjectOldCard], null);
-  assert.equal(getUnreadAgentCommentCount(otherProjectOldCard, afterSwitch), 0);
-
-  // A subsequent new agent comment on that historical card reports exact unread delta (+1).
-  const otherProjectNewReply = { id: 'c3', agentCommentCount: 4, latestAgentCommentSeq: '52' };
-  assert.equal(getUnreadAgentCommentCount(otherProjectNewReply, afterSwitch), 1);
 });
 
 function makeWallCard(overrides = {}) {

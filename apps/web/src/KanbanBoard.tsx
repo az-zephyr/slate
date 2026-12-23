@@ -49,6 +49,7 @@ export interface KanbanBoardProps {
   onOpenCard: (cardId: string) => void;
   onStartCard: (cardId: string) => Promise<void>;
   onChangeCardColor: (cardId: string, color: CardColor | null) => Promise<void>;
+  onChangeCardPlacement: (cardId: string, view: CardWallView, point: Point | null) => Promise<void>;
 }
 
 interface KanbanCardProps {
@@ -274,6 +275,7 @@ export const KanbanBoard = memo(function KanbanBoard({
   onOpenCard,
   onStartCard,
   onChangeCardColor,
+  onChangeCardPlacement,
 }: KanbanBoardProps) {
   const { t } = useI18n();
   const agentById = useMemo(() => new Map(agents.map(a => [a.id, a])), [agents]);
@@ -417,15 +419,9 @@ export const KanbanBoard = memo(function KanbanBoard({
                     key={currentProject?.id ?? 'none'}
                     project={currentProject}
                     agents={agents}
+                    placement={draft.point}
                     onCancel={() => setDraft(null)}
                     onCreated={async created => {
-                      if (draft.point) {
-                        try {
-                          localStorage.setItem(`slate.placement.open.${created.id}`, JSON.stringify(draft.point));
-                        } catch (error) {
-                          console.warn(error);
-                        }
-                      }
                       setDraft(null);
                       await onDraftCardCreated(created);
                     }}
@@ -438,7 +434,11 @@ export const KanbanBoard = memo(function KanbanBoard({
                   ? getEffectiveDefaultAgent(cardDefaultAgent, defaultAgent, currentProject.id)
                   : null;
                 return (
-                  <MovableCard key={card.id} storageKey={`slate.placement.${wallView}.${card.id}`}>
+                  <MovableCard
+                    key={card.id}
+                    point={card.wallPlacements?.[wallView] ?? null}
+                    onPointChange={point => void onChangeCardPlacement(card.id, wallView, point)}
+                  >
                     <KanbanCard
                       card={card}
                       unreadAgentComments={unreadAgentCommentCounts?.[card.id] ?? 0}

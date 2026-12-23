@@ -8,6 +8,7 @@ import type {
   CardParticipant,
   CardStatus,
   CardSummary,
+  CardWallPlacements,
   ChecklistItem,
   DecisionOption,
   DriverType,
@@ -36,6 +37,8 @@ export interface CardRow {
   checklist: string;
   outputs: string;
   position: number;
+  wall_placements: string;
+  human_read_seq: number;
   version: number;
   created_by_kind: 'human' | 'agent';
   created_by_id: string;
@@ -51,6 +54,7 @@ export interface CardCounts {
   commentCount: number;
   agentCommentCount: number;
   latestAgentCommentSeq: string | null;
+  unreadAgentCommentCount: number;
   pendingDecisionCount: number;
 }
 
@@ -340,15 +344,18 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
         count: number;
         agent_comment_count: number | null;
         latest_agent_comment_seq: number | string | null;
+        unread_agent_comment_count: number | null;
       }>(
         `SELECT
-           card_id,
+           e.card_id,
            COUNT(*) AS count,
-           SUM(CASE WHEN actor_kind = 'agent' THEN 1 ELSE 0 END) AS agent_comment_count,
-           MAX(CASE WHEN actor_kind = 'agent' THEN server_seq ELSE NULL END) AS latest_agent_comment_seq
-         FROM card_events
-         WHERE card_id IN (${placeholders}) AND type = 'comment'
-         GROUP BY card_id`,
+           SUM(CASE WHEN e.actor_kind = 'agent' THEN 1 ELSE 0 END) AS agent_comment_count,
+           MAX(CASE WHEN e.actor_kind = 'agent' THEN e.server_seq ELSE NULL END) AS latest_agent_comment_seq,
+           SUM(CASE WHEN e.actor_kind = 'agent' AND e.server_seq > c.human_read_seq THEN 1 ELSE 0 END) AS unread_agent_comment_count
+         FROM card_events e
+         JOIN cards c ON c.id = e.card_id
+         WHERE e.card_id IN (${placeholders}) AND e.type = 'comment'
+         GROUP BY e.card_id`,
         chunk,
       ),
       db.query<{ card_id: string; count: number }>(
@@ -370,6 +377,7 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
           commentCount: 0,
           agentCommentCount: 0,
           latestAgentCommentSeq: null,
+          unreadAgentCommentCount: 0,
           pendingDecisionCount: 0,
         });
     }
@@ -377,6 +385,7 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
       const existing = map.get(r.card_id);
       const commentCount = Number(r.count ?? 0);
       const agentCommentCount = Number(r.agent_comment_count ?? 0);
+      const unreadAgentCommentCount = Number(r.unread_agent_comment_count ?? 0);
       const latestAgentCommentSeq =
         r.latest_agent_comment_seq === null || r.latest_agent_comment_seq === undefined
           ? null
@@ -385,12 +394,14 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
         existing.commentCount = commentCount;
         existing.agentCommentCount = agentCommentCount;
         existing.latestAgentCommentSeq = latestAgentCommentSeq;
+        existing.unreadAgentCommentCount = unreadAgentCommentCount;
       } else {
         map.set(r.card_id, {
           attachmentCount: 0,
           commentCount,
           agentCommentCount,
           latestAgentCommentSeq,
+          unreadAgentCommentCount,
           pendingDecisionCount: 0,
         });
       }
@@ -405,11 +416,40 @@ export async function fetchCardCountsByCards(db: Queryable, cardIds: string[]): 
           commentCount: 0,
           agentCommentCount: 0,
           latestAgentCommentSeq: null,
+          unreadAgentCommentCount: 0,
           pendingDecisionCount,
         });
     }
   }
   return map;
+}
+
+export function parseWallPlacements(raw: string | null | undefined): CardWallPlacements {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: CardWallPlacements = {};
+    for (const view of ['open', 'done'] as const) {
+      const entry = (parsed as Record<string, unknown>)[view];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const x = (entry as Record<string, unknown>).x;
+      const y = (entry as Record<string, unknown>).y;
+      if (
+        typeof x === 'number' &&
+        Number.isFinite(x) &&
+        x >= 0 &&
+        typeof y === 'number' &&
+        Number.isFinite(y) &&
+        y >= 0
+      ) {
+        result[view] = { x, y };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
 }
 
 export function toSummary(row: CardRow, participants: CardParticipant[], counts?: CardCounts): CardSummary {
@@ -435,8 +475,10 @@ export function toSummary(row: CardRow, participants: CardParticipant[], counts?
     commentCount: counts?.commentCount ?? 0,
     agentCommentCount: counts?.agentCommentCount ?? 0,
     latestAgentCommentSeq: counts?.latestAgentCommentSeq ?? null,
+    unreadAgentCommentCount: counts?.unreadAgentCommentCount ?? 0,
     pendingDecisionCount: counts?.pendingDecisionCount ?? 0,
     position: row.position,
+    wallPlacements: parseWallPlacements(row.wall_placements),
     version: row.version,
     participants,
     archivedAt: row.archived_at ? iso(row.archived_at) : null,

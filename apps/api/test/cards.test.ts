@@ -562,6 +562,7 @@ describe('Cards CRUD, Validation & Queries API', () => {
       commentCount: 1,
       agentCommentCount: 0,
       latestAgentCommentSeq: null,
+      unreadAgentCommentCount: 0,
       pendingDecisionCount: 1,
     });
     expect(chunkedCounts.get(childCard.id)).toEqual({
@@ -569,6 +570,7 @@ describe('Cards CRUD, Validation & Queries API', () => {
       commentCount: 0,
       agentCommentCount: 0,
       latestAgentCommentSeq: null,
+      unreadAgentCommentCount: 0,
       pendingDecisionCount: 1,
     });
     expect(chunkedCounts.has(emptyCard.id)).toBe(false);

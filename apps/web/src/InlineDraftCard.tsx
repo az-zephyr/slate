@@ -21,6 +21,7 @@ import { api } from './api';
 import { extractClipboardFiles } from './attachments-utils';
 import { CardColorPopover } from './CardColorPicker';
 import { filterEligibleAgentsForProject } from './card-drawer/utils';
+import type { Point } from './card-placement';
 import { formatAgentChipLabel, PRIORITY_OPTIONS, parseTagsText } from './create-card/shared';
 import { getPriorityLabel, useI18n } from './i18n';
 import { Select } from './Select';
@@ -28,6 +29,7 @@ import { Select } from './Select';
 export interface InlineDraftCardProps {
   project: Project | null;
   agents: AgentInfo[];
+  placement?: Point | null;
   focusTick?: number;
   onCancel: () => void;
   onCreated: (created: { id: string; defaultAgentId: string | null }) => Promise<void>;
@@ -36,7 +38,14 @@ export interface InlineDraftCardProps {
 const MAX_TAGS = 20;
 const BODY_MAX_HEIGHT_PX = 160;
 
-export function InlineDraftCard({ project, agents, focusTick = 0, onCancel, onCreated }: InlineDraftCardProps) {
+export function InlineDraftCard({
+  project,
+  agents,
+  placement = null,
+  focusTick = 0,
+  onCancel,
+  onCreated,
+}: InlineDraftCardProps) {
   const { t } = useI18n();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -153,6 +162,7 @@ export function InlineDraftCard({ project, agents, focusTick = 0, onCancel, onCr
           color,
           tags: finalTags,
           attachmentIds: attachments.map(a => a.id),
+          placement,
           status: 'open',
         }),
       });

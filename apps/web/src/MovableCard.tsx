@@ -6,9 +6,8 @@ function isFlowOnlyViewport(): boolean {
 }
 
 export interface MovableCardProps {
-  storageKey?: string;
-  point?: Point | null;
-  onPointChange?: (point: Point | null) => void;
+  point: Point | null;
+  onPointChange: (point: Point | null) => void;
   className?: string;
   floating?: boolean;
   children: ReactNode;
@@ -36,31 +35,14 @@ function syncLayout(el: HTMLDivElement, point: Point | null, floating: boolean) 
   applyPosition(el, point, floating);
 }
 
-export function MovableCard({
-  storageKey,
-  point,
-  onPointChange,
-  className,
-  floating = false,
-  children,
-}: MovableCardProps) {
+export function MovableCard({ point, onPointChange, className, floating = false, children }: MovableCardProps) {
   const slot = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
-  const saved = useRef<Point | null>(point ?? null);
-  const controlled = point !== undefined;
+  const saved = useRef<Point | null>(point);
 
   useLayoutEffect(() => {
-    if (controlled) {
-      saved.current = point ?? null;
-    } else if (storageKey) {
-      try {
-        const value = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-        saved.current = Number.isFinite(value?.x) && Number.isFinite(value?.y) ? value : null;
-      } catch (error) {
-        console.warn(error);
-      }
-    }
-  }, [storageKey, controlled, point]);
+    saved.current = point;
+  }, [point]);
 
   useLayoutEffect(() => {
     const el = slot.current!;
@@ -83,17 +65,7 @@ export function MovableCard({
   function save(next: Point | null) {
     saved.current = next;
     if (slot.current) applyPosition(slot.current, next, floating);
-    if (onPointChange) {
-      onPointChange(next);
-      return;
-    }
-    if (!storageKey) return;
-    try {
-      if (next) localStorage.setItem(storageKey, JSON.stringify(next));
-      else localStorage.removeItem(storageKey);
-    } catch (error) {
-      console.warn(error);
-    }
+    onPointChange(next);
   }
 
   return (

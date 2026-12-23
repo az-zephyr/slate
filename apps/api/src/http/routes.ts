@@ -19,6 +19,7 @@ import {
   cardDecisionCreateSchema,
   cardDecisionResolveSchema,
   cardOutputInputSchema,
+  cardPlacementUpdateSchema,
   cardRunStepsAppendSchema,
   cardStartSchema,
   cardStatusChangeSchema,
@@ -95,6 +96,7 @@ import {
   listCardRuns,
   listCards,
   listEvents,
+  markCardRead,
   previewOutputFile,
   reportProcessing,
   requestCardClarify,
@@ -103,6 +105,7 @@ import {
   startCardAgent,
   stopCardAgent,
   updateCard,
+  updateCardPlacement,
 } from '../domain/cards.js';
 import { pickLocalDirectory } from '../domain/local-directory.js';
 import { notifyAfterCommit } from '../domain/notifications.js';
@@ -551,6 +554,17 @@ export function registerRoutes(
   app.patch('/v1/cards/:id', async request => {
     const data = cardUpdateSchema.parse(request.body);
     return updateCard(pool, request.actor, idParam(request), data, streams.publish, options.uploadsRoot);
+  });
+
+  app.patch('/v1/cards/:id/placement', async request => {
+    requireHuman(request, 'update card wall placement');
+    const data = cardPlacementUpdateSchema.parse(request.body);
+    return updateCardPlacement(pool, idParam(request), data, streams.publish);
+  });
+
+  app.post('/v1/cards/:id/read', async request => {
+    requireHuman(request, 'mark card comments as read');
+    return markCardRead(pool, idParam(request), streams.publish);
   });
 
   app.post('/v1/cards/:id/status', async request => {
