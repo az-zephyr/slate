@@ -1,11 +1,49 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { SESSION_COOKIE_NAME } from '../src/auth/context.js';
+import { findCloudflaredInPath, RemoteTunnelManager } from '../src/domain/remote-tunnel.js';
 import { createTestDatabase } from './test-database.js';
+
+it('skips pnpm cloudflared shims and continues searching the system PATH', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'slate-path-'));
+  try {
+    const shim = path.join(root, 'node_modules', '.bin');
+    const system = path.join(root, 'bin');
+    for (const dir of [shim, system]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, 'cloudflared'), '');
+    }
+    expect(findCloudflaredInPath(shim)).toBeNull();
+    expect(findCloudflaredInPath([shim, system].join(path.delimiter))).toBe(path.join(system, 'cloudflared'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('logs the failure stage even when the tunnel manager returns an error status', async () => {
+  const log = Fastify().log;
+  const error = vi.spyOn(log, 'error');
+  const manager = new RemoteTunnelManager({
+    log,
+    localDir: tmpdir(),
+    getTargetUrl: () => 'http://127.0.0.1:3100',
+    startTunnel: async () => ({
+      url: Promise.reject(new Error('private detail')),
+      stop: vi.fn(),
+      onExit: vi.fn(),
+    }),
+  });
+  expect((await manager.start()).status).toBe('error');
+  expect(error).toHaveBeenCalledWith(
+    { stage: 'waiting-for-url', elapsedMs: expect.any(Number), reason: 'unknown' },
+    'Remote tunnel failed',
+  );
+  error.mockRestore();
+});
 
 describe('Built-in Quick Tunnel & Remote Access', () => {
   let db: Awaited<ReturnType<typeof createTestDatabase>>;

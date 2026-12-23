@@ -63,6 +63,7 @@ export async function createApp(options: {
   const getApiBase = () => `${getServerOrigin()}/v1`;
   const remoteTunnel = new RemoteTunnelManager({
     getTargetUrl: getServerOrigin,
+    log: app.log.child({ component: 'remote-tunnel' }, { level: options.logger ? 'info' : 'silent' }),
     localDir,
     ...(options.startRemoteTunnel ? { startTunnel: options.startRemoteTunnel } : {}),
   });
