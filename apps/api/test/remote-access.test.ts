@@ -275,4 +275,33 @@ describe('Built-in Quick Tunnel & Remote Access', () => {
     expect(stopped.json()).toMatchObject({ status: 'stopped', publicUrl: null, accessToken: null });
     expect(stopTunnelMock).toHaveBeenCalledTimes(1);
   });
+
+  it('targets Vite dev server origin when webDistDir is not configured', async () => {
+    let capturedTarget = '';
+    const devApp = await createApp({
+      pool: db.pool,
+      webOrigin: 'http://localhost:5173',
+      webDistDir: null,
+      startRemoteTunnel: async targetUrl => {
+        capturedTarget = targetUrl;
+        return {
+          url: Promise.resolve('https://dev-slate-demo.trycloudflare.com'),
+          stop: () => {},
+          onExit: () => {},
+        };
+      },
+    });
+    try {
+      const res = await devApp.inject({
+        method: 'POST',
+        url: '/v1/remote/tunnel/start',
+        headers: { host: 'localhost:5173' },
+        payload: {},
+      });
+      expect(res.statusCode).toBe(200);
+      expect(capturedTarget).toBe('http://127.0.0.1:5173');
+    } finally {
+      await devApp.close();
+    }
+  });
 });

@@ -6,7 +6,11 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    allowedHosts: ['.trycloudflare.com'],
     proxy: { '/v1': { target: process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3100' } },
   },
-  preview: { proxy: { '/v1': { target: process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3100' } } },
+  preview: {
+    allowedHosts: ['.trycloudflare.com'],
+    proxy: { '/v1': { target: process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3100' } },
+  },
 });

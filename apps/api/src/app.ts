@@ -55,19 +55,33 @@ export async function createApp(options: {
   });
 
   const localDir = options.localDir ?? config.localDir;
+  const webOrigin = options.webOrigin ?? config.webOrigin;
+  const webDistDir = options.webDistDir !== undefined ? options.webDistDir : config.webDistDir;
   const getServerOrigin = () => {
     const addr = app.server.address();
     const port = addr && typeof addr === 'object' ? addr.port : config.port;
     return `http://127.0.0.1:${port}`;
   };
+  const getTunnelTargetUrl = () => {
+    if (webDistDir) return getServerOrigin();
+    try {
+      const parsed = new URL(webOrigin);
+      if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+        return `http://127.0.0.1${parsed.port ? `:${parsed.port}` : ''}`;
+      }
+    } catch {
+      /* fallback to API server origin */
+    }
+    return getServerOrigin();
+  };
   const getApiBase = () => `${getServerOrigin()}/v1`;
   const remoteTunnel = new RemoteTunnelManager({
-    getTargetUrl: getServerOrigin,
+    getTargetUrl: getTunnelTargetUrl,
     log: app.log.child({ component: 'remote-tunnel' }, { level: options.logger ? 'info' : 'silent' }),
     localDir,
     ...(options.startRemoteTunnel ? { startTunnel: options.startRemoteTunnel } : {}),
   });
-  await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin, {
+  await registerAuthContext(app, options.pool, webOrigin, {
     getTunnelAuth: () => remoteTunnel.getAuthOverlay(),
   });
   const streams = options.streams ?? new BoardEventStreams();
@@ -95,7 +109,6 @@ export async function createApp(options: {
     await options.pool.query('SELECT 1');
     return { ok: true, version: 'v2' };
   });
-  const webDistDir = options.webDistDir !== undefined ? options.webDistDir : config.webDistDir;
   if (webDistDir) {
     registerStaticWeb(app, webDistDir);
   }
