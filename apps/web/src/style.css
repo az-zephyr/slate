@@ -9823,15 +9823,46 @@ body.is-grabbing-card * {
   border-radius: var(--radius-xs);
 }
 
+.remote-error-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--danger-soft);
+  border: 1px solid rgba(225, 29, 72, 0.2);
+  border-radius: var(--radius-sm);
+}
+
 .remote-popover-error {
   margin: 0;
-  padding: 8px 10px;
   font-size: 12px;
   line-height: 1.45;
   color: var(--danger);
-  background: var(--danger-soft);
-  border-radius: var(--radius-sm);
   word-break: break-word;
+}
+
+.remote-retry-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+  background: var(--surface);
+  border: 1px solid rgba(225, 29, 72, 0.28);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.remote-retry-btn:hover:not(:disabled) {
+  background: var(--surface-subtle);
+}
+
+.remote-retry-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring, 0 0 0 2px var(--danger));
 }
 
 .remote-loading-state {
@@ -10005,8 +10036,6 @@ body.is-grabbing-card * {
 .remote-popover-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
@@ -10014,28 +10043,6 @@ body.is-grabbing-card * {
 .remote-foot-note {
   font-size: 11px;
   color: var(--ink-muted);
-}
-
-.remote-danger-link {
-  flex: none;
-  padding: 4px 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--danger);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-xs);
-  cursor: pointer;
-  transition: background 0.12s ease;
-}
-
-.remote-danger-link:hover:not(:disabled) {
-  background: var(--danger-soft);
-}
-
-.remote-danger-link:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring, 0 0 0 2px var(--danger));
 }
 
 .remote-confirm-bar {

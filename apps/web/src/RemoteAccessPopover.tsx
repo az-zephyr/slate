@@ -1,16 +1,4 @@
-import {
-  Check,
-  Copy,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Globe,
-  Link2,
-  Loader2,
-  Power,
-  RotateCw,
-  ShieldCheck,
-} from 'lucide-react';
+import { Check, Copy, ExternalLink, Eye, EyeOff, Globe, Link2, Loader2, RotateCw, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRemoteTunnelStatus, type RemoteTunnelStatus, startRemoteTunnel, stopRemoteTunnel } from './api';
 import { useI18n } from './i18n';
@@ -198,19 +186,19 @@ export function RemoteAccessPopover() {
                   </span>
                 </div>
                 {tunnel.error ? (
-                  <p className="remote-popover-error" role="alert">
-                    {tunnel.error}
-                  </p>
+                  <div className="remote-error-box" role="alert">
+                    <p className="remote-popover-error">{tunnel.error}</p>
+                    <button
+                      type="button"
+                      className="remote-retry-btn"
+                      disabled={isStarting}
+                      onClick={() => void handleStart()}
+                    >
+                      <RotateCw size={13} aria-hidden="true" />
+                      <span>{t('remote.retryButton')}</span>
+                    </button>
+                  </div>
                 ) : null}
-                <button
-                  type="button"
-                  className="remote-primary-btn"
-                  disabled={isStarting}
-                  onClick={() => void handleStart()}
-                >
-                  {tunnel.error ? <RotateCw size={14} aria-hidden="true" /> : <Power size={14} aria-hidden="true" />}
-                  <span>{tunnel.error ? t('remote.retryButton') : t('remote.startButton')}</span>
-                </button>
               </div>
             ) : (
               <div className="remote-active-state">
@@ -319,14 +307,6 @@ export function RemoteAccessPopover() {
                 ) : (
                   <div className="remote-popover-foot">
                     <span className="remote-foot-note">{t('remote.ephemeralNote')}</span>
-                    <button
-                      type="button"
-                      className="remote-danger-link"
-                      disabled={busy}
-                      onClick={() => setConfirmStop(true)}
-                    >
-                      {t('remote.stopButton')}
-                    </button>
                   </div>
                 )}
               </div>
