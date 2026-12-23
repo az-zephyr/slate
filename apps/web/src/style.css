@@ -9570,6 +9570,9 @@ body.is-grabbing-card * {
   .status-bar-text {
     max-width: 108px;
   }
+  .status-bar:has(.status-bar-center) .status-bar-text {
+    max-width: 136px;
+  }
   .status-popover-wrap.prefs-popover-wrap {
     position: static;
   }

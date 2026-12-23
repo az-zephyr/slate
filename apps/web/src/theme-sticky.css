@@ -2210,12 +2210,22 @@ textarea::placeholder {
   .status-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
     height: auto;
     padding-block: 5px;
+    row-gap: 5px;
   }
-  .status-bar-center {
+  .status-bar:has(.status-bar-center) .status-bar-center {
+    grid-row: 1;
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+  .status-bar:has(.status-bar-center) .status-bar-right {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .status-bar:has(.status-bar-center) .status-bar-left {
     grid-row: 2;
     grid-column: 1 / -1;
-    justify-content: flex-start;
   }
 }
