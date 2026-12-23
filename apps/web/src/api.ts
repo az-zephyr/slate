@@ -122,7 +122,6 @@ export interface RemoteTunnelStatus {
   status: 'stopped' | 'starting' | 'running' | 'error';
   publicUrl: string | null;
   accessToken: string | null;
-  tokenSource: 'configured' | 'generated' | null;
   error: string | null;
   startedAt: string | null;
   canControl: boolean;

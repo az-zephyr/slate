@@ -106,25 +106,13 @@ slate --drivers codex          # Start the board with Codex only
 slate agents --drivers codex   # Start or reconnect Codex to a running board
 ```
 
-### Remote access (One-click Quick Tunnel / Tailscale / Reverse Proxy)
+### Remote access (One-click Quick Tunnel)
 
-Slate always binds strictly to `127.0.0.1` and supports two remote access workflows:
+Slate always binds strictly to `127.0.0.1` and bundles `cloudflared` for zero-config temporary public HTTPS tunnels—no domain or account required:
 
-1. **Zero-config temporary public HTTPS tunnel (built-in `cloudflared`)**:
-   - **In the web UI**: Click **Remote** in the top bar → **Enable remote access** to spin up a temporary `trycloudflare.com` HTTPS URL with an auto-generated access token and a **scannable one-tap QR code** (no domain or Cloudflare account needed).
-   - **From the CLI**: Run `slate --remote` to start the tunnel automatically and print the public URL, access token, and direct link; stopping Slate cleans up the tunnel automatically.
-2. **Tailscale Serve or your own HTTPS reverse proxy**:
-   ```sh
-   # Tailscale Serve (same-origin HTTPS proxies work out of the box)
-   slate
-   tailscale serve --bg 3100
-
-   # Or pin explicit origin(s) and a custom access token (min 8 chars)
-   slate --public-url https://slate.your-tailnet.ts.net --access-token your-secret-passcode
-   ```
-
-- Host-only controls (`Pick local directory`, `Reveal in file manager`, and tunnel start/stop) are automatically blocked for remote/proxied requests.
-- If using Nginx or Caddy, disable proxy buffering (`proxy_buffering off;` / `flush_interval -1`) to keep SSE updates real-time.
+- **In the web UI**: Click **Remote** in the top bar → **Enable remote access** to generate a temporary `trycloudflare.com` HTTPS URL, a random access token, and a **scannable one-tap QR code**.
+- **From the CLI**: Run `slate --remote` to start the tunnel automatically and print the public URL, access token, and direct link; stopping the tunnel or exiting Slate revokes access automatically.
+- Host-only controls (`Pick local directory`, `Reveal in file manager`, and tunnel start/stop) are automatically blocked for remote requests.
 
 ## FAQ
 

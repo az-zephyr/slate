@@ -9,7 +9,6 @@ export interface RemoteTunnelStatus {
   status: RemoteTunnelState;
   publicUrl: string | null;
   accessToken: string | null;
-  tokenSource: 'configured' | 'generated' | null;
   error: string | null;
   startedAt: string | null;
 }
@@ -82,36 +81,31 @@ export class RemoteTunnelManager {
     private readonly options: {
       getTargetUrl: () => string;
       localDir: string;
-      configuredAccessToken: string | null;
       startTunnel?: TunnelStarter;
     },
   ) {}
 
   getStatus(): RemoteTunnelStatus {
-    const activeToken = this.status === 'running' ? (this.options.configuredAccessToken ?? this.generatedToken) : null;
-    const tokenSource =
-      this.status === 'running' ? (this.options.configuredAccessToken ? 'configured' : 'generated') : null;
     return {
       status: this.status,
       publicUrl: this.publicUrl,
-      accessToken: activeToken,
-      tokenSource,
+      accessToken: this.status === 'running' ? this.generatedToken : null,
       error: this.error,
       startedAt: this.startedAt,
     };
   }
 
-  getAuthOverlay(): { publicOrigin: string | null; generatedAccessToken: string | null } {
+  getAuthOverlay(): { publicOrigin: string | null; accessToken: string | null } {
     if (this.status !== 'running' || !this.publicUrl) {
-      return { publicOrigin: null, generatedAccessToken: null };
+      return { publicOrigin: null, accessToken: null };
     }
     try {
       return {
         publicOrigin: new URL(this.publicUrl).origin,
-        generatedAccessToken: this.generatedToken,
+        accessToken: this.generatedToken,
       };
     } catch {
-      return { publicOrigin: null, generatedAccessToken: this.generatedToken };
+      return { publicOrigin: null, accessToken: this.generatedToken };
     }
   }
 
@@ -133,14 +127,13 @@ export class RemoteTunnelManager {
         this.activeHandle = handle;
 
         const resolvedUrl = await handle.url;
-        // Guard against stop() called while starting
         if (this.activeHandle !== handle) {
           handle.stop();
           return this.getStatus();
         }
 
         this.publicUrl = resolvedUrl;
-        this.generatedToken = this.options.configuredAccessToken ? null : randomBytes(12).toString('base64url');
+        this.generatedToken = randomBytes(12).toString('base64url');
         this.status = 'running';
         this.startedAt = new Date().toISOString();
         this.error = null;

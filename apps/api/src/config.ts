@@ -1,7 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config as dotenv } from 'dotenv';
-import { parseAccessToken, parseOriginList } from './auth/context.js';
 import { DEFAULT_MAX_AGENTS_TOTAL } from './domain/agents.js';
 
 export const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -24,8 +23,6 @@ const databasePath = process.env.SQLITE_PATH
     : resolve(repositoryRoot, '.local/slate.sqlite');
 const port = Number(process.env.API_PORT ?? 3100);
 const webDistDir = process.env.SLATE_WEB_DIST ? resolve(process.env.SLATE_WEB_DIST) : null;
-const publicOrigins = parseOriginList(process.env.SLATE_PUBLIC_URL, 'SLATE_PUBLIC_URL');
-const accessToken = parseAccessToken(process.env.SLATE_ACCESS_TOKEN, 'SLATE_ACCESS_TOKEN');
 const maxAgentsTotal = parsePositiveIntEnv(
   process.env.SLATE_MAX_AGENTS_TOTAL,
   DEFAULT_MAX_AGENTS_TOTAL,
@@ -40,8 +37,6 @@ export const config = {
     : resolve(dirname(databasePath), 'uploads'),
   port,
   webOrigin: process.env.WEB_ORIGIN ?? (webDistDir ? `http://127.0.0.1:${port}` : 'http://localhost:5173'),
-  publicOrigins,
-  accessToken,
   webDistDir,
   maxAgentsTotal,
   sandboxRoot: process.env.SLATE_SANDBOX

@@ -18,7 +18,6 @@ declare module 'fastify' {
 export const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export const SESSION_COOKIE_NAME = 'slate_session';
-export const MIN_ACCESS_TOKEN_LENGTH = 8;
 
 const LOCAL_HUMAN: RequestActor = { kind: 'human', id: 'local-user', name: '我' };
 const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
@@ -32,58 +31,16 @@ const PROXY_HEADERS = [
   'tailscale-user-login',
 ] as const;
 
-export function parseOriginList(raw: string | undefined, envName = 'SLATE_PUBLIC_URL'): string[] {
-  if (!raw || raw.trim() === '') return [];
-  const results: string[] = [];
-  for (const part of raw.split(',')) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    let parsed: URL;
-    try {
-      parsed = new URL(trimmed);
-    } catch {
-      throw new Error(`${envName} 包含无效 URL：${trimmed}（应为完整 http:// 或 https:// 地址）`);
+function buildAllowedOrigins(webOrigin: string): Set<string> {
+  const origins = new Set([webOrigin]);
+  try {
+    const parsed = new URL(webOrigin);
+    if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      const altHost = parsed.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      origins.add(`http://${altHost}${parsed.port ? `:${parsed.port}` : ''}`);
     }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new Error(`${envName} 仅支持 http:// 或 https:// 协议：${trimmed}`);
-    }
-    if (!results.includes(parsed.origin)) {
-      results.push(parsed.origin);
-    }
-  }
-  return results;
-}
-
-export function parseAccessToken(raw: string | undefined, envName = 'SLATE_ACCESS_TOKEN'): string | null {
-  if (raw === undefined) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (trimmed.length < MIN_ACCESS_TOKEN_LENGTH) {
-    throw new Error(`${envName} 长度至少为 ${MIN_ACCESS_TOKEN_LENGTH} 个字符`);
-  }
-  return trimmed;
-}
-
-export function buildAllowedOrigins(webOrigin: string, publicOrigins: readonly string[] = []): Set<string> {
-  const origins = new Set<string>();
-  const rawList = [...webOrigin.split(','), ...publicOrigins];
-  for (const raw of rawList) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        origins.add(parsed.origin);
-        if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
-          const altHost = parsed.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
-          origins.add(`http://${altHost}${parsed.port ? `:${parsed.port}` : ''}`);
-        }
-        continue;
-      }
-    } catch {
-      /* keep exact string below */
-    }
-    origins.add(trimmed);
+  } catch {
+    /* keep exact string */
   }
   return origins;
 }
@@ -103,7 +60,7 @@ export function verifyAccessToken(candidate: string, accessToken: string): boole
   return safeEqualText(candidate, accessToken);
 }
 
-export function readCookieValue(cookieHeader: string | undefined, name: string): string | null {
+function readCookieValue(cookieHeader: string | undefined, name: string): string | null {
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(';')) {
     const eqIdx = part.indexOf('=');
@@ -176,37 +133,16 @@ function isPublicAuthPath(rawUrl: string): boolean {
   return pathname === '/v1/auth/status' || pathname === '/v1/auth/login' || pathname === '/v1/auth/logout';
 }
 
-function isSameOriginHttpsProxy(request: FastifyRequest, origin: string): boolean {
-  if (!origin.startsWith('https://')) return false;
-  let originHost: string;
-  try {
-    originHost = new URL(origin).host.toLowerCase();
-  } catch {
-    return false;
-  }
-  const forwardedHost = request.headers['x-forwarded-host'];
-  if (typeof forwardedHost === 'string') {
-    const first = forwardedHost.split(',')[0]?.trim().toLowerCase();
-    if (first && first === originHost) return true;
-  }
-  const host = request.headers.host?.trim().toLowerCase();
-  if (host && host === originHost && isRemoteRequest(request)) return true;
-  return false;
-}
-
 export async function registerAuthContext(
   app: FastifyInstance,
   pool: Pool,
   webOrigin: string,
   options: {
-    publicOrigins?: readonly string[];
-    accessToken?: string | null;
-    getDynamicRemoteState?: () => { publicOrigin: string | null; generatedAccessToken: string | null };
+    getTunnelAuth?: () => { publicOrigin: string | null; accessToken: string | null };
   } = {},
 ) {
-  const allowedOrigins = buildAllowedOrigins(webOrigin, options.publicOrigins ?? []);
-  const configuredAccessToken = options.accessToken ?? null;
-  const getDynamicRemoteState = options.getDynamicRemoteState;
+  const allowedOrigins = buildAllowedOrigins(webOrigin);
+  const getTunnelAuth = options.getTunnelAuth;
   app.decorateRequest('agent', undefined);
   app.decorateRequest('actor', null as never);
 
@@ -250,29 +186,22 @@ export async function registerAuthContext(
       return;
     }
 
-    const dynamicState = getDynamicRemoteState?.() ?? { publicOrigin: null, generatedAccessToken: null };
+    const tunnelAuth = getTunnelAuth?.() ?? { publicOrigin: null, accessToken: null };
 
-    // Browser CSRF guard for mutating requests across loopback, configured origins, active tunnel, and HTTPS same-origin proxies.
+    // Browser CSRF guard for mutating requests across loopback and the active quick tunnel origin.
     if (MUTATING.has(request.method)) {
       const origin = request.headers.origin;
-      if (
-        origin &&
-        !allowedOrigins.has(origin) &&
-        origin !== dynamicState.publicOrigin &&
-        !isSameOriginHttpsProxy(request, origin)
-      ) {
+      if (origin && !allowedOrigins.has(origin) && origin !== tunnelAuth.publicOrigin) {
         throw new HttpError(403, 'Request origin mismatch');
       }
     }
 
-    const remoteRequest = isRemoteRequest(request);
-    const activeAccessToken = configuredAccessToken ?? (remoteRequest ? dynamicState.generatedAccessToken : null);
-
     if (
-      activeAccessToken &&
+      isRemoteRequest(request) &&
+      tunnelAuth.accessToken &&
       isApiPath(request.url) &&
       !isPublicAuthPath(request.url) &&
-      !hasValidHumanSession(request.headers.cookie, activeAccessToken)
+      !hasValidHumanSession(request.headers.cookie, tunnelAuth.accessToken)
     ) {
       throw new HttpError(401, 'Authentication required', { code: 'AUTH_REQUIRED' });
     }

@@ -221,7 +221,6 @@ export function registerRoutes(
     sandboxRoot: string;
     localDir: string;
     uploadsRoot: string;
-    accessToken?: string | null;
     remoteTunnel?: RemoteTunnelManager;
     getApiBase?: () => string;
     revealFile?: (filePath: string) => Promise<void>;
@@ -234,16 +233,14 @@ export function registerRoutes(
 ) {
   const revealFile = options.revealFile ?? revealLocalFile;
   const pickDirectory = options.pickDirectory ?? pickLocalDirectory;
-  const configuredAccessToken = options.accessToken ?? null;
   const remoteTunnel = options.remoteTunnel ?? null;
 
   const resolveActiveAccessToken = (req: FastifyRequest): string | null => {
-    if (configuredAccessToken) return configuredAccessToken;
     if (!isRemoteRequest(req)) return null;
-    return remoteTunnel?.getAuthOverlay().generatedAccessToken ?? null;
+    return remoteTunnel?.getAuthOverlay().accessToken ?? null;
   };
 
-  // ---- Optional Human Session Auth (for remote reverse-proxy / tunnel deployments) ----
+  // ---- Remote Quick Tunnel Session Auth ----
   app.get('/v1/auth/status', async request => {
     const activeToken = resolveActiveAccessToken(request);
     const authRequired = activeToken !== null;
@@ -278,7 +275,6 @@ export function registerRoutes(
       status: 'stopped' as const,
       publicUrl: null,
       accessToken: null,
-      tokenSource: null,
       error: null,
       startedAt: null,
     };

@@ -14,8 +14,6 @@ import { registerStaticWeb } from './http/static-web.js';
 export async function createApp(options: {
   pool: Pool;
   webOrigin?: string;
-  publicOrigins?: readonly string[];
-  accessToken?: string | null;
   sandboxRoot?: string;
   localDir?: string;
   uploadsRoot?: string;
@@ -56,8 +54,6 @@ export async function createApp(options: {
     return reply.code(500).send({ message: 'Internal server error' });
   });
 
-  const publicOrigins = options.publicOrigins ?? config.publicOrigins;
-  const accessToken = options.accessToken !== undefined ? options.accessToken : config.accessToken;
   const localDir = options.localDir ?? config.localDir;
   const getServerOrigin = () => {
     const addr = app.server.address();
@@ -68,13 +64,10 @@ export async function createApp(options: {
   const remoteTunnel = new RemoteTunnelManager({
     getTargetUrl: getServerOrigin,
     localDir,
-    configuredAccessToken: accessToken,
     ...(options.startRemoteTunnel ? { startTunnel: options.startRemoteTunnel } : {}),
   });
   await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin, {
-    publicOrigins,
-    accessToken,
-    getDynamicRemoteState: () => remoteTunnel.getAuthOverlay(),
+    getTunnelAuth: () => remoteTunnel.getAuthOverlay(),
   });
   const streams = options.streams ?? new BoardEventStreams();
   const needsLauncher = !options.redetectAgents || !options.detectDrivers || !options.launchAgentCredential;
@@ -88,7 +81,6 @@ export async function createApp(options: {
     sandboxRoot: options.sandboxRoot ?? config.sandboxRoot,
     localDir,
     uploadsRoot: options.uploadsRoot ?? config.uploadsDir,
-    accessToken,
     remoteTunnel,
     getApiBase,
     ...(options.revealFile ? { revealFile: options.revealFile } : {}),

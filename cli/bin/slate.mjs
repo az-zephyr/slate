@@ -58,8 +58,6 @@ Options:
   --port <port>             监听端口（默认 3100，或使用 API_PORT）
   --home <dir>              本地数据目录（默认 ~/.slate，或使用 SLATE_HOME）
   --remote                  启动后自动开启 Cloudflare 临时公网隧道（零配置 HTTPS + 随机口令）
-  --public-url <url>        允许远程访问的反代/隧道地址（可逗号分隔多个，或使用 SLATE_PUBLIC_URL）
-  --access-token <token>    可选远程访问口令（至少 8 位，或使用 SLATE_ACCESS_TOKEN）
   --no-agents               仅启动看板服务，不自动探测拉起本地 CLI Agent
   --no-open                 启动后不自动打开浏览器
   --drivers <list>          指定要启动的驱动（如 codex,claude-code,antigravity,pi-agent）
@@ -119,8 +117,6 @@ const { values } = parseArgs({
     port: { type: 'string' },
     home: { type: 'string' },
     remote: { type: 'boolean', default: false },
-    'public-url': { type: 'string' },
-    'access-token': { type: 'string' },
     'no-agents': { type: 'boolean', default: false },
     'no-open': { type: 'boolean', default: false },
     drivers: { type: 'string' },
@@ -128,48 +124,6 @@ const { values } = parseArgs({
   },
   strict: true,
 });
-
-function parsePublicUrlOption(raw, label) {
-  if (!raw || raw.trim() === '') return [];
-  const origins = [];
-  for (const part of raw.split(',')) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    let parsed;
-    try {
-      parsed = new URL(trimmed);
-    } catch {
-      console.error(`无效参数 ${label}：${trimmed}（应为完整 http:// 或 https:// 地址）`);
-      process.exit(1);
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      console.error(`无效参数 ${label}：${trimmed}（仅支持 http:// 或 https:// 协议）`);
-      process.exit(1);
-    }
-    if (!origins.includes(parsed.origin)) origins.push(parsed.origin);
-  }
-  return origins;
-}
-
-function parseAccessTokenOption(raw, label) {
-  if (raw === undefined) return '';
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (trimmed.length < 8) {
-    console.error(`无效参数 ${label}：长度至少为 8 个字符`);
-    process.exit(1);
-  }
-  return trimmed;
-}
-
-const publicUrls = parsePublicUrlOption(
-  values['public-url'] ?? process.env.SLATE_PUBLIC_URL,
-  values['public-url'] !== undefined ? '--public-url' : 'SLATE_PUBLIC_URL',
-);
-const accessToken = parseAccessTokenOption(
-  values['access-token'] ?? process.env.SLATE_ACCESS_TOKEN,
-  values['access-token'] !== undefined ? '--access-token' : 'SLATE_ACCESS_TOKEN',
-);
 
 function parsePositiveIntOption(raw, label) {
   if (raw === undefined) return undefined;
@@ -206,8 +160,6 @@ const sharedEnv = {
   ...process.env,
   API_PORT: String(port),
   WEB_ORIGIN: baseUrl,
-  SLATE_PUBLIC_URL: publicUrls.join(','),
-  SLATE_ACCESS_TOKEN: accessToken,
   SLATE_HOME: slateHome,
   SLATE_PACKAGE_ROOT: packageRoot,
   SLATE_WEB_DIST: webDistDir,
@@ -253,22 +205,10 @@ if (subcommand === 'agents') {
     });
   }
 
-  async function startRemoteTunnel(baseUrl, configuredToken) {
-    const headers = { 'content-type': 'application/json' };
-    if (configuredToken) {
-      const loginRes = await fetch(`${baseUrl}/v1/auth/login`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ token: configuredToken }),
-      });
-      const setCookie = loginRes.headers.get('set-cookie');
-      if (setCookie) {
-        headers.cookie = setCookie.split(';')[0];
-      }
-    }
+  async function startRemoteTunnel(baseUrl) {
     const response = await fetch(`${baseUrl}/v1/remote/tunnel/start`, {
       method: 'POST',
-      headers,
+      headers: { 'content-type': 'application/json' },
       body: '{}',
     });
     return response.json().catch(() => null);
@@ -287,12 +227,6 @@ if (subcommand === 'agents') {
   console.log('');
   console.log(`Slate v${pkg.version} 已就绪（仅绑定 127.0.0.1）`);
   console.log(`  看板地址    ${baseUrl}`);
-  if (publicUrls.length > 0) {
-    console.log(`  远程入口    ${publicUrls.join(', ')}（经反代/隧道转发至 ${baseUrl}）`);
-  }
-  if (accessToken) {
-    console.log('  访问鉴权    已启用口令登录保护（HttpOnly Cookie）');
-  }
   console.log(`  数据目录    ${slateHome}`);
   console.log(
     values['no-agents']
@@ -303,7 +237,7 @@ if (subcommand === 'agents') {
 
   if (values.remote) {
     console.log('正在开启 Cloudflare 临时公网隧道（首次启动会自动准备 cloudflared）…');
-    const tunnelInfo = await startRemoteTunnel(baseUrl, accessToken);
+    const tunnelInfo = await startRemoteTunnel(baseUrl);
     if (tunnelInfo?.status === 'running' && tunnelInfo.publicUrl) {
       console.log(`  临时公网    ${tunnelInfo.publicUrl}`);
       if (tunnelInfo.accessToken) {
