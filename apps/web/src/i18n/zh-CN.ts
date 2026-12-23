@@ -600,6 +600,15 @@ export const zhCN = {
   'preview.raw': '原文',
   'preview.closeTooltip': '关闭预览 (Esc)',
   'preview.closeAria': '关闭预览',
+
+  'auth.title': 'Slate 远程访问验证',
+  'auth.description': '当前看板已启用访问口令保护，请输入启动时配置的口令继续。',
+  'auth.tokenLabel': '访问口令',
+  'auth.tokenPlaceholder': '输入访问口令',
+  'auth.submit': '解锁进入看板',
+  'auth.submitting': '验证中…',
+  'auth.invalidToken': '口令不正确，请重试',
+  'auth.loginFailed': '验证失败，请稍后重试',
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

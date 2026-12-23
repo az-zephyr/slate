@@ -608,4 +608,14 @@ export const en: Record<MessageKey, string> = {
   'preview.raw': 'Raw',
   'preview.closeTooltip': 'Close preview (Esc)',
   'preview.closeAria': 'Close preview',
+
+  'auth.title': 'Unlock Slate',
+  'auth.description':
+    'This board is protected with an access token. Enter the token configured at startup to continue.',
+  'auth.tokenLabel': 'Access token',
+  'auth.tokenPlaceholder': 'Enter access token',
+  'auth.submit': 'Unlock board',
+  'auth.submitting': 'Verifying…',
+  'auth.invalidToken': 'Invalid access token. Please try again.',
+  'auth.loginFailed': 'Verification failed. Please try again.',
 };

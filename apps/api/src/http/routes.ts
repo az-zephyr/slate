@@ -36,6 +36,14 @@ import {
 } from '@slate/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import {
+  deriveSessionToken,
+  hasValidHumanSession,
+  isRemoteRequest,
+  isSecureRequest,
+  SESSION_COOKIE_NAME,
+  verifyAccessToken,
+} from '../auth/context.js';
 import { type Pool, transaction } from '../db/pool.js';
 import {
   cancelAgentLogin,
@@ -149,6 +157,20 @@ function requireHuman(req: FastifyRequest, action: string) {
   if (req.actor.kind !== 'human') throw new HttpError(403, `Only the local human operator can ${action}`);
 }
 
+function requireLocalHost(req: FastifyRequest) {
+  if (isRemoteRequest(req)) {
+    throw new HttpError(403, 'This action is only available on the host machine', { code: 'HOST_ONLY' });
+  }
+}
+
+const authLoginSchema = z.object({ token: z.string().min(1).max(256) }).strict();
+
+function buildSessionCookie(value: string, secure: boolean, maxAgeSeconds: number): string {
+  const parts = [`${SESSION_COOKIE_NAME}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAgeSeconds}`];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
+}
+
 function requireAgent(req: FastifyRequest) {
   if (!req.agent || req.actor.kind !== 'agent') throw new HttpError(403, 'Valid agent credentials are required');
   return { agent: req.agent, actor: req.actor };
@@ -198,6 +220,7 @@ export function registerRoutes(
     sandboxRoot: string;
     localDir: string;
     uploadsRoot: string;
+    accessToken?: string | null;
     getApiBase?: () => string;
     revealFile?: (filePath: string) => Promise<void>;
     pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
@@ -209,10 +232,37 @@ export function registerRoutes(
 ) {
   const revealFile = options.revealFile ?? revealLocalFile;
   const pickDirectory = options.pickDirectory ?? pickLocalDirectory;
+  const accessToken = options.accessToken ?? null;
+
+  // ---- Optional Human Session Auth (for remote reverse-proxy / tunnel deployments) ----
+  app.get('/v1/auth/status', async request => {
+    const authRequired = accessToken !== null;
+    const authenticated = !authRequired || hasValidHumanSession(request.headers.cookie, accessToken);
+    return { authRequired, authenticated };
+  });
+
+  app.post('/v1/auth/login', async (request, reply) => {
+    if (!accessToken) {
+      return { ok: true as const };
+    }
+    const { token } = authLoginSchema.parse(request.body ?? {});
+    if (!verifyAccessToken(token.trim(), accessToken)) {
+      throw new HttpError(401, 'Invalid access token', { code: 'INVALID_ACCESS_TOKEN' });
+    }
+    const sessionValue = deriveSessionToken(accessToken);
+    reply.header('set-cookie', buildSessionCookie(sessionValue, isSecureRequest(request), 60 * 60 * 24 * 30));
+    return { ok: true as const };
+  });
+
+  app.post('/v1/auth/logout', async (request, reply) => {
+    reply.header('set-cookie', buildSessionCookie('', isSecureRequest(request), 0));
+    return { ok: true as const };
+  });
 
   // ---- Local Desktop Helpers ----
   app.post('/v1/local/pick-directory', async request => {
     requireHuman(request, 'pick a local directory');
+    requireLocalHost(request);
     const data = localDirectoryPickSchema.parse(request.body ?? {});
     return pickDirectory(data.initialPath);
   });
@@ -414,6 +464,7 @@ export function registerRoutes(
 
   app.post('/v1/attachments/:id/reveal', async request => {
     requireHuman(request, 'reveal files in the local file manager');
+    requireLocalHost(request);
     const localPath = await getAttachmentLocalPath(pool, request.actor, idParam(request), options.uploadsRoot);
     await revealFile(localPath);
     return { ok: true as const, localPath };
@@ -540,6 +591,7 @@ export function registerRoutes(
 
   app.post('/v1/cards/:id/outputs/:outputId/reveal', async request => {
     requireHuman(request, 'reveal output files in the local file manager');
+    requireLocalHost(request);
     const localPath = await getOutputLocalPath(
       pool,
       request.actor,

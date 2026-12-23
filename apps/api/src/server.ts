@@ -20,6 +20,8 @@ if (reconciled.closedRuns > 0 || reconciled.resetParticipants > 0) {
 const app = await createApp({
   pool,
   webOrigin: config.webOrigin,
+  publicOrigins: config.publicOrigins,
+  accessToken: config.accessToken,
   sandboxRoot: config.sandboxRoot,
   uploadsRoot: config.uploadsDir,
   webDistDir: config.webDistDir,

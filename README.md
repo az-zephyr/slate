@@ -106,6 +106,25 @@ slate --drivers codex          # 启动看板，只接入 Codex
 slate agents --drivers codex   # 为已运行的看板单独启动或重连 Codex
 ```
 
+### 远程访问（Tailscale / Cloudflare Tunnel / 反向代理）
+
+Slate 默认始终仅监听 `127.0.0.1`，推荐通过 Tailscale Serve、Cloudflare Tunnel 或自有 HTTPS 反向代理将本机端口转发给自己跨设备使用：
+
+```sh
+# 1. 启动 Slate，显式放行远程访问域名（可逗号分隔多个），可选追加口令保护（至少 8 位）
+slate --public-url https://slate.your-tailnet.ts.net --access-token your-secret-passcode
+
+# 2. 通过 Tailscale Serve 私有转发（私网内自带 HTTPS）
+tailscale serve --bg 3100
+
+# 或通过 Cloudflare Tunnel 转发
+cloudflared tunnel --url http://127.0.0.1:3100
+```
+
+- 仅配置 `--public-url` 时保持免登录，适合 Tailscale 等已自带身份认证的私网；叠加 `--access-token` 后，远程浏览器需输入口令换取 `HttpOnly` Cookie 才能访问 API、SSE 与附件（本地 Agent 凭据不受影响，换口令重启即作废全部旧会话）。
+- 远程访问时，面向宿主机的桌面接口（「选择本机目录」「在文件夹中显示」）会自动拦截，避免在宿主机弹出窗口。
+- 如使用自建 Nginx / Caddy 反向代理，请关闭代理缓冲（Nginx `proxy_buffering off;` / Caddy `flush_interval -1`）以保证 SSE 实时更新不断流。
+
 ## 常见问题
 
 - **需要单独配置 API Key 吗？** 不需要。Slate 直接调用你本机装好的官方 CLI，沿用你原本的登录态和模型配置，不会读取、提取或转发任何凭据。

@@ -13,6 +13,8 @@ import { registerStaticWeb } from './http/static-web.js';
 export async function createApp(options: {
   pool: Pool;
   webOrigin?: string;
+  publicOrigins?: readonly string[];
+  accessToken?: string | null;
   sandboxRoot?: string;
   localDir?: string;
   uploadsRoot?: string;
@@ -52,7 +54,12 @@ export async function createApp(options: {
     return reply.code(500).send({ message: 'Internal server error' });
   });
 
-  await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin);
+  const publicOrigins = options.publicOrigins ?? config.publicOrigins;
+  const accessToken = options.accessToken !== undefined ? options.accessToken : config.accessToken;
+  await registerAuthContext(app, options.pool, options.webOrigin ?? config.webOrigin, {
+    publicOrigins,
+    accessToken,
+  });
   const streams = options.streams ?? new BoardEventStreams();
   const getApiBase = () => {
     const addr = app.server.address();
@@ -69,6 +76,7 @@ export async function createApp(options: {
     sandboxRoot: options.sandboxRoot ?? config.sandboxRoot,
     localDir: options.localDir ?? config.localDir,
     uploadsRoot: options.uploadsRoot ?? config.uploadsDir,
+    accessToken,
     getApiBase,
     ...(options.revealFile ? { revealFile: options.revealFile } : {}),
     ...(options.pickDirectory ? { pickDirectory: options.pickDirectory } : {}),
