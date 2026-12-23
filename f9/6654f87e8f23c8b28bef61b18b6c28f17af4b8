@@ -1,0 +1,23 @@
+apps/web/src/style.css
+  s_4c9db9c391ba3c::t_912bb872ba39d0 9701-9705,9791-9796,9880,9882,9884,9886-9907,9913,9923-9924,9928-9959
+apps/web/src/theme-sticky.css
+  s_4c9db9c391ba3c::t_912bb872ba39d0 1500-1501
+apps/web/src/RemoteAccessPopover.tsx
+  s_4c9db9c391ba3c::t_0bd638a840ad1f 129-132,138-144,146,166,169,180-184,189-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.4.5",
+  "base_commit_sha": "f96654f87e8f23c8b28bef61b18b6c28f17af4b8",
+  "prompts": {},
+  "sessions": {
+    "s_4c9db9c391ba3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a361-b7bb-73d3-8e17-fed2819b45df",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "allenZhang <allenzhang570@gmail.com>"
+    }
+  }
+}
