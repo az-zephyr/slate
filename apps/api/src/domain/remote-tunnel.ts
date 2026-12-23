@@ -1,7 +1,11 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { install as installCloudflared, Tunnel, use as useCloudflaredBin } from 'cloudflared';
+
+const execFileAsync = promisify(execFile);
 
 export type RemoteTunnelState = 'stopped' | 'starting' | 'running' | 'error';
 
@@ -22,18 +26,105 @@ export interface TunnelHandle {
 export type TunnelStarter = (targetUrl: string) => Promise<TunnelHandle>;
 
 const START_TIMEOUT_MS = 45_000;
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+const RELEASE_BASE = 'https://github.com/cloudflare/cloudflared/releases/latest/download';
 
 function defaultBinaryPath(localDir: string): string {
   const filename = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
   return join(localDir, 'bin', filename);
 }
 
-async function defaultStartQuickTunnel(targetUrl: string, localDir: string): Promise<TunnelHandle> {
-  const targetBin = process.env.CLOUDFLARED_BIN?.trim() || defaultBinaryPath(localDir);
-  if (!existsSync(targetBin)) {
+function findInPath(name: string): string | null {
+  const pathEnv = process.env.PATH ?? '';
+  const candidates = process.platform === 'win32' ? [`${name}.exe`, `${name}.cmd`, name] : [name];
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir) continue;
+    for (const candidate of candidates) {
+      const full = join(dir, candidate);
+      if (existsSync(full)) return full;
+    }
+  }
+  return null;
+}
+
+function resolveReleaseAsset(): { url: string; isTgz: boolean } | null {
+  if (process.platform === 'darwin') {
+    const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'amd64' : null;
+    if (!arch) return null;
+    return { url: `${RELEASE_BASE}/cloudflared-darwin-${arch}.tgz`, isTgz: true };
+  }
+  if (process.platform === 'linux') {
+    const archMap: Record<string, string> = { arm64: 'arm64', x64: 'amd64', arm: 'arm', ia32: '386' };
+    const arch = archMap[process.arch];
+    if (!arch) return null;
+    return { url: `${RELEASE_BASE}/cloudflared-linux-${arch}`, isTgz: false };
+  }
+  if (process.platform === 'win32') {
+    const arch = process.arch === 'x64' || process.arch === 'arm64' ? 'amd64' : process.arch === 'ia32' ? '386' : null;
+    if (!arch) return null;
+    return { url: `${RELEASE_BASE}/cloudflared-windows-${arch}.exe`, isTgz: false };
+  }
+  return null;
+}
+
+async function downloadWithCurl(targetBin: string): Promise<boolean> {
+  const asset = resolveReleaseAsset();
+  if (!asset) return false;
+  const dir = dirname(targetBin);
+  mkdirSync(dir, { recursive: true });
+  const tmpFile = join(dir, `.cloudflared-${randomBytes(4).toString('hex')}${asset.isTgz ? '.tgz' : '.tmp'}`);
+  try {
+    await execFileAsync('curl', ['-fsSL', '--retry', '2', '--connect-timeout', '15', '-o', tmpFile, asset.url], {
+      timeout: DOWNLOAD_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    if (asset.isTgz) {
+      await execFileAsync('tar', ['-xzf', tmpFile, '-C', dir, 'cloudflared'], {
+        timeout: 30_000,
+        windowsHide: true,
+      });
+    } else {
+      renameSync(tmpFile, targetBin);
+    }
+    if (process.platform !== 'win32') {
+      chmodSync(targetBin, 0o755);
+    }
+    return existsSync(targetBin);
+  } catch {
+    return false;
+  } finally {
+    rmSync(tmpFile, { force: true });
+  }
+}
+
+async function ensureCloudflaredBinary(localDir: string): Promise<string> {
+  const configured = process.env.CLOUDFLARED_BIN?.trim();
+  if (configured && existsSync(configured)) return configured;
+
+  const fromPath = findInPath('cloudflared');
+  if (fromPath) return fromPath;
+
+  const targetBin = configured || defaultBinaryPath(localDir);
+  if (existsSync(targetBin)) return targetBin;
+
+  if (await downloadWithCurl(targetBin)) {
+    return targetBin;
+  }
+
+  try {
     mkdirSync(dirname(targetBin), { recursive: true });
     await installCloudflared(targetBin);
+    return targetBin;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `无法自动下载 cloudflared 组件（${detail}）。请检查网络/代理连接，或手动安装 cloudflared（macOS 可执行 brew install cloudflared）后重试。`,
+    );
   }
+}
+
+async function defaultStartQuickTunnel(targetUrl: string, localDir: string): Promise<TunnelHandle> {
+  const targetBin = await ensureCloudflaredBinary(localDir);
   useCloudflaredBin(targetBin);
 
   const tunnel = Tunnel.quick(targetUrl);
