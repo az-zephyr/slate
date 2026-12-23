@@ -1491,11 +1491,14 @@ body {
 }
 
 .remote-qr-card,
-.remote-loading-state,
 .remote-detail-control,
 .remote-feature-pill {
   background: var(--surface);
   border-color: var(--edge-subtle);
+}
+
+.remote-loading-state {
+  background: var(--surface);
 }
 
 /* Modal Interiors: Stationery Header, Debossed Inputs & Tactile Mode Switch */

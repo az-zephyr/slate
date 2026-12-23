@@ -126,16 +126,24 @@ export function RemoteAccessPopover() {
       <button
         ref={triggerRef}
         type="button"
-        className={`assistant-trigger remote-trigger has-tooltip ${open ? 'open' : ''} ${isRunning ? 'active remote-running' : ''}`}
-        data-tooltip={isRunning ? t('remote.tooltipRunning') : t('remote.tooltipStopped')}
+        className={`assistant-trigger remote-trigger has-tooltip ${open ? 'open' : ''} ${isRunning ? 'active remote-running' : isStarting ? 'remote-starting' : ''}`}
+        data-tooltip={
+          isRunning ? t('remote.tooltipRunning') : isStarting ? t('remote.statusStarting') : t('remote.tooltipStopped')
+        }
         aria-label={t('remote.buttonLabel')}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(prev => !prev)}
       >
-        {isRunning ? <span className="dot tiny success" aria-hidden="true" /> : <Globe size={14} aria-hidden="true" />}
+        {isRunning ? (
+          <span className="dot tiny success" aria-hidden="true" />
+        ) : isStarting ? (
+          <Loader2 size={13} className="spin" aria-hidden="true" />
+        ) : (
+          <Globe size={14} aria-hidden="true" />
+        )}
         <span className="assistant-trigger-label">
-          {isRunning ? t('remote.buttonRunning') : t('remote.buttonLabel')}
+          {isRunning ? t('remote.buttonRunning') : isStarting ? t('remote.statusStarting') : t('remote.buttonLabel')}
         </span>
       </button>
 
@@ -155,10 +163,10 @@ export function RemoteAccessPopover() {
             <button
               type="button"
               role="switch"
-              aria-checked={isRunning}
+              aria-checked={isRunning || isStarting}
               aria-label={isRunning ? t('remote.stopButton') : t('remote.startButton')}
               disabled={isStarting}
-              className={`remote-switch ${isRunning ? 'checked' : ''}`}
+              className={`remote-switch ${isRunning ? 'checked' : isStarting ? 'starting' : ''}`}
               onClick={handleSwitchToggle}
             >
               <span className="ui-switch" aria-hidden="true">
@@ -169,11 +177,17 @@ export function RemoteAccessPopover() {
 
           <div className="remote-popover-body">
             {isStarting ? (
-              <div className="remote-loading-state">
-                <Loader2 size={20} className="spin" aria-hidden="true" />
+              <div className="remote-loading-state" role="status" aria-live="polite">
+                <div className="remote-loading-medallion" aria-hidden="true">
+                  <span className="remote-loading-ring" />
+                  <Globe size={18} />
+                </div>
                 <div className="remote-loading-text">
                   <strong>{t('remote.startingHint')}</strong>
                   <span>{t('remote.startingSubhint')}</span>
+                </div>
+                <div className="remote-loading-bar" aria-hidden="true">
+                  <span className="remote-loading-bar-fill" />
                 </div>
               </div>
             ) : !isRunning ? (
