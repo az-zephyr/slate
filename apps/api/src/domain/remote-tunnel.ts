@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join, normalize } from 'node:path';
 import { promisify } from 'node:util';
 import { install as installCloudflared, Tunnel, use as useCloudflaredBin } from 'cloudflared';
+import type { FastifyBaseLogger } from 'fastify';
 
 const execFileAsync = promisify(execFile);
 
@@ -34,11 +35,14 @@ function defaultBinaryPath(localDir: string): string {
   return join(localDir, 'bin', filename);
 }
 
-function findInPath(name: string): string | null {
-  const pathEnv = process.env.PATH ?? '';
+export function findCloudflaredInPath(pathEnv: string): string | null {
+  const name = 'cloudflared';
   const candidates = process.platform === 'win32' ? [`${name}.exe`, `${name}.cmd`, name] : [name];
   for (const dir of pathEnv.split(delimiter)) {
     if (!dir) continue;
+    // pnpm injects the package shim, which downloads on first run inside the 45s URL timeout.
+    const directory = normalize(dir);
+    if (basename(directory) === '.bin' && basename(dirname(directory)) === 'node_modules') continue;
     for (const candidate of candidates) {
       const full = join(dir, candidate);
       if (existsSync(full)) return full;
@@ -67,13 +71,14 @@ function resolveReleaseAsset(): { url: string; isTgz: boolean } | null {
   return null;
 }
 
-async function downloadWithCurl(targetBin: string): Promise<boolean> {
+async function downloadWithCurl(targetBin: string, log: FastifyBaseLogger): Promise<boolean> {
   const asset = resolveReleaseAsset();
   if (!asset) return false;
   const dir = dirname(targetBin);
   mkdirSync(dir, { recursive: true });
   const tmpFile = join(dir, `.cloudflared-${randomBytes(4).toString('hex')}${asset.isTgz ? '.tgz' : '.tmp'}`);
   try {
+    log.info('Downloading cloudflared via curl');
     await execFileAsync('curl', ['-fsSL', '--retry', '2', '--connect-timeout', '15', '-o', tmpFile, asset.url], {
       timeout: DOWNLOAD_TIMEOUT_MS,
       windowsHide: true,
@@ -90,29 +95,31 @@ async function downloadWithCurl(targetBin: string): Promise<boolean> {
       chmodSync(targetBin, 0o755);
     }
     return existsSync(targetBin);
-  } catch {
+  } catch (err) {
+    log.warn({ code: (err as NodeJS.ErrnoException).code }, 'cloudflared download or extraction failed');
     return false;
   } finally {
     rmSync(tmpFile, { force: true });
   }
 }
 
-async function ensureCloudflaredBinary(localDir: string): Promise<string> {
+async function ensureCloudflaredBinary(localDir: string, log: FastifyBaseLogger): Promise<string> {
   const configured = process.env.CLOUDFLARED_BIN?.trim();
   if (configured && existsSync(configured)) return configured;
 
-  const fromPath = findInPath('cloudflared');
+  const fromPath = findCloudflaredInPath(process.env.PATH ?? '');
   if (fromPath) return fromPath;
 
   const targetBin = configured || defaultBinaryPath(localDir);
   if (existsSync(targetBin)) return targetBin;
 
-  if (await downloadWithCurl(targetBin)) {
+  if (await downloadWithCurl(targetBin, log)) {
     return targetBin;
   }
 
   try {
     mkdirSync(dirname(targetBin), { recursive: true });
+    log.info('Downloading cloudflared via package installer');
     await installCloudflared(targetBin);
     return targetBin;
   } catch (err) {
@@ -123,15 +130,26 @@ async function ensureCloudflaredBinary(localDir: string): Promise<string> {
   }
 }
 
-async function defaultStartQuickTunnel(targetUrl: string, localDir: string): Promise<TunnelHandle> {
-  const targetBin = await ensureCloudflaredBinary(localDir);
+async function defaultStartQuickTunnel(
+  targetUrl: string,
+  localDir: string,
+  log: FastifyBaseLogger,
+): Promise<TunnelHandle> {
+  const targetBin = await ensureCloudflaredBinary(localDir, log);
   useCloudflaredBin(targetBin);
 
+  log.info({ binary: targetBin }, 'Starting cloudflared and waiting for a public URL');
   const tunnel = Tunnel.quick(targetUrl);
+  // Only report known diagnostics. Raw output can contain credentials and public URLs.
+  tunnel.on('stderr', output => {
+    const reason = output.match(
+      /i\/o timeout|no such host|connection refused|TLS handshake timeout|context deadline exceeded|network is unreachable/i,
+    );
+    if (reason) log.warn({ reason: reason[0] }, 'cloudflared network error');
+  });
   const url = new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => {
-      tunnel.stop();
-      reject(new Error('Cloudflare 临时隧道启动超时，请检查网络连接后重试'));
+      reject(new Error('cloudflared 已启动，但 45 秒内未收到 Cloudflare 临时地址，请检查网络连接后重试'));
     }, START_TIMEOUT_MS);
 
     tunnel.once('url', resolvedUrl => {
@@ -172,6 +190,7 @@ export class RemoteTunnelManager {
     private readonly options: {
       getTargetUrl: () => string;
       localDir: string;
+      log: FastifyBaseLogger;
       startTunnel?: TunnelStarter;
     },
   ) {}
@@ -209,11 +228,14 @@ export class RemoteTunnelManager {
     this.publicUrl = null;
     this.startedAt = null;
 
+    const { log } = this.options;
+    const startTime = Date.now();
+    log.info('Preparing remote tunnel');
     const run = (async () => {
       try {
         const targetUrl = this.options.getTargetUrl();
         const starter =
-          this.options.startTunnel ?? ((url: string) => defaultStartQuickTunnel(url, this.options.localDir));
+          this.options.startTunnel ?? ((url: string) => defaultStartQuickTunnel(url, this.options.localDir, log));
         const handle = await starter(targetUrl);
         this.activeHandle = handle;
 
@@ -229,8 +251,10 @@ export class RemoteTunnelManager {
         this.startedAt = new Date().toISOString();
         this.error = null;
 
-        handle.onExit(() => {
+        log.info({ elapsedMs: Date.now() - startTime }, 'Remote tunnel ready');
+        handle.onExit((code, signal) => {
           if (this.activeHandle !== handle) return;
+          log.warn({ code, signal }, 'Remote tunnel exited unexpectedly');
           this.activeHandle = null;
           this.status = 'stopped';
           this.publicUrl = null;
@@ -240,6 +264,17 @@ export class RemoteTunnelManager {
 
         return this.getStatus();
       } catch (err) {
+        log.error(
+          {
+            stage: this.activeHandle ? 'waiting-for-url' : 'preparing',
+            elapsedMs: Date.now() - startTime,
+            reason:
+              err instanceof Error && err.message.startsWith('cloudflared ')
+                ? err.message
+                : ((err as NodeJS.ErrnoException | null)?.code ?? 'unknown'),
+          },
+          'Remote tunnel failed',
+        );
         this.activeHandle?.stop();
         this.activeHandle = null;
         this.status = 'error';
@@ -266,6 +301,7 @@ export class RemoteTunnelManager {
     this.error = null;
     this.startedAt = null;
     try {
+      if (handle) this.options.log.info('Stopping remote tunnel');
       handle?.stop();
     } catch {
       /* ignore stop errors */
