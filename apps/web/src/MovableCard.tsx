@@ -1,5 +1,9 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
-import { type Point, placeCard } from './card-placement';
+import { isMobilePortraitViewport, type Point, placeCard } from './card-placement';
+
+function isFlowOnlyViewport(): boolean {
+  return typeof window !== 'undefined' && isMobilePortraitViewport(window.innerWidth);
+}
 
 export interface MovableCardProps {
   storageKey?: string;
@@ -11,6 +15,12 @@ export interface MovableCardProps {
 }
 
 function applyPosition(el: HTMLDivElement, next: Point | null, floating: boolean) {
+  if (isFlowOnlyViewport()) {
+    el.style.left = '';
+    el.style.top = '';
+    if (!floating) el.style.zIndex = '';
+    return;
+  }
   const wall = el.parentElement!;
   const pos = next && placeCard(next, wall.clientWidth - el.offsetWidth);
   el.style.left = pos ? `${pos.x - Number(el.dataset.originX)}px` : '';
@@ -96,6 +106,7 @@ export function MovableCard({
           : { position: 'relative', minWidth: 0 }
       }
       onPointerDown={e => {
+        if (isFlowOnlyViewport()) return;
         const target = e.target as HTMLElement;
         const onTape = Boolean(target.closest('.card-tape-handle'));
         if (!e.isPrimary || e.button !== 0 || (!onTape && target.closest('button,a,input,textarea'))) return;

@@ -2176,6 +2176,49 @@ textarea::placeholder {
 }
 
 @media (max-width: 600px) {
+  .app-shell {
+    padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    gap: 6px;
+  }
+  .topbar {
+    border-radius: 12px;
+    padding: 6px 10px;
+  }
+  .kanban-card {
+    transform: none;
+  }
+  .drawer-panel,
+  .output-preview-modal,
+  .audit-modal {
+    border-radius: 0;
+    border: 0;
+  }
+  .assistant-panel,
+  :root[data-theme="dark"] .assistant-panel {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    border-radius: 0;
+    border: 0;
+    background: var(--bg);
+    box-shadow: none;
+    z-index: 95;
+  }
+  .card-slot-sheet.top {
+    background: var(--surface);
+    border-color: var(--border-strong);
+    box-shadow:
+      0 8px 22px -6px rgba(23, 37, 84, 0.24),
+      0 2px 6px rgba(23, 37, 84, 0.1);
+  }
+  :root[data-theme="dark"] .card-slot-sheet.top {
+    box-shadow:
+      0 10px 26px -6px rgba(0, 0, 0, 0.55),
+      0 2px 8px rgba(0, 0, 0, 0.32);
+  }
   .status-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

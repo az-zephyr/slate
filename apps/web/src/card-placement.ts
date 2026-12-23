@@ -2,6 +2,12 @@ export type Point = { x: number; y: number };
 export type Size = { width: number; height: number };
 export type Rect = { left: number; top: number; width: number; height: number };
 
+export const MOBILE_PORTRAIT_MAX_WIDTH = 600;
+
+export function isMobilePortraitViewport(width: number): boolean {
+  return width <= MOBILE_PORTRAIT_MAX_WIDTH;
+}
+
 export function placeCard(point: Point, available: number): Point {
   return { x: Math.max(0, Math.min(available, point.x)), y: Math.max(0, point.y) };
 }

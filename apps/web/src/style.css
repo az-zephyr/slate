@@ -114,7 +114,7 @@ textarea {
 .app-shell {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg);
 }
@@ -9200,4 +9200,345 @@ body.is-grabbing-card * {
 
 .slot-preview[hidden] {
   display: none;
+}
+
+/* =========================================================
+   Mobile Portrait & Touch Adaptation (<= 600px)
+   ========================================================= */
+@media (hover: none) {
+  .has-tooltip::after {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .search-box input,
+  .draft-card-title,
+  .draft-card-body,
+  .tag-add-form input,
+  .inline-add input,
+  .drawer-title-input,
+  .body-editor,
+  .assistant-composer .composer-box textarea,
+  .modal-card input,
+  .modal-card textarea,
+  .status-popover-panel input {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  .app-shell {
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+  }
+
+  /* Compact 2-Row Topbar & Viewport-Safe Popovers */
+  .topbar {
+    position: relative;
+    padding: 6px 10px;
+    gap: 6px;
+    min-height: 0;
+  }
+  .topbar-left {
+    width: 100%;
+    gap: 5px;
+  }
+  .brand-word {
+    font-size: 16.5px;
+  }
+  .project-trigger {
+    max-width: 190px;
+    height: 30px;
+    padding: 0 7px;
+    font-size: 13.5px;
+  }
+  .dropdown-panel {
+    min-width: 220px;
+    max-width: calc(100vw - 24px);
+  }
+  .topbar-right {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .topbar-filters {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  .search-box,
+  .search-box.compact {
+    flex: 1 1 80px;
+    min-width: 0;
+    height: 32px;
+  }
+  .filter-popover-wrap {
+    position: static;
+    flex-shrink: 0;
+  }
+  .filter-popover-panel {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    top: calc(100% + 6px);
+  }
+  .topbar-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .topbar-actions .agent-pill {
+    padding: 0 8px;
+    max-width: 138px;
+    font-size: 12px;
+  }
+  .assistant-trigger {
+    flex-shrink: 0;
+  }
+
+  /* Single-Column Flow Card Wall & Horizontal Signal Bar */
+  .card-wall-shell {
+    padding: 10px 10px 16px;
+    gap: 10px;
+  }
+  .card-wall-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .wall-view-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wall-view-tab {
+    justify-content: center;
+    padding: 6px 8px;
+  }
+  .wall-toolbar-right {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .wall-toolbar-right::-webkit-scrollbar {
+    display: none;
+  }
+  .wall-signal-chips {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+  }
+  .wall-signal-chip,
+  .wall-signal-clear {
+    flex-shrink: 0;
+  }
+  .card-wall-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .kanban-card {
+    transform: none;
+  }
+  .card-tape-handle {
+    display: none;
+  }
+  .wall-frame:has(> .card-slot) .wall-surface {
+    padding-bottom: 72px;
+  }
+
+  /* Compact Click-to-Create Floating Button (replaces sticky stack drag on mobile portrait) */
+  .card-slot {
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    height: 44px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .card-slot-sheet.sheet-blue,
+  .card-slot-sheet.sheet-green,
+  .card-slot-sheet.sheet-yellow,
+  .card-slot-tape,
+  .card-slot-lines,
+  .card-slot-mini-foot {
+    display: none;
+  }
+  .card-slot-sheet.top {
+    position: relative;
+    inset: auto;
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    padding: 0 15px 0 11px;
+    border-radius: 999px;
+    transform: none;
+    box-shadow: var(--shadow-lg);
+  }
+  .card-slot:hover .card-slot-sheet.top,
+  .card-slot:focus-visible .card-slot-sheet.top,
+  .card-slot:active .card-slot-sheet.top {
+    transform: translateY(-1px);
+  }
+  .card-slot-head {
+    margin-top: 0;
+    gap: 7px;
+  }
+  .card-slot-badge {
+    width: 24px;
+    height: 24px;
+  }
+  .card-slot-label {
+    font-size: 13px;
+  }
+
+  /* Full-Screen Drawers (CardDrawer & AgentDrawer) */
+  .drawer-panel,
+  .drawer-panel.narrow,
+  .drawer-panel.wide,
+  .drawer-panel.issue-drawer {
+    width: 100%;
+    max-width: 100%;
+    border-radius: 0;
+    border: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .drawer-header,
+  .issue-drawer .drawer-header {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .issue-drawer .drawer-header-actions {
+    gap: 3px;
+  }
+  .issue-drawer .drawer-header-actions .btn {
+    padding-inline: 8px;
+  }
+  .drawer-body {
+    padding: 14px 12px 24px;
+  }
+  .issue-scroll {
+    padding: 14px 12px 28px;
+    gap: 18px;
+  }
+
+  /* Full-Screen Project Assistant Panel */
+  .assistant-panel {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    border-radius: 0;
+    border: 0;
+    z-index: 95;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .assistant-head {
+    padding: 10px 12px;
+  }
+  .assistant-stream {
+    padding: 12px;
+    gap: 14px;
+  }
+  .assistant-preset-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .msg-user {
+    max-width: 94%;
+  }
+
+  /* Modals, Output Preview & Audit Modal */
+  .modal-overlay {
+    padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+  }
+  .modal-card,
+  .modal-card.wide {
+    width: 100%;
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 16px;
+    border-radius: var(--radius-md);
+  }
+  .output-preview-overlay,
+  .audit-modal-overlay {
+    padding: 0;
+  }
+  .output-preview-modal,
+  .audit-modal {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .output-preview-head,
+  .audit-modal-head {
+    padding: 10px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .output-preview-actions {
+    margin-left: auto;
+  }
+  .output-preview-body,
+  .audit-modal-body {
+    padding: 14px 12px;
+  }
+
+  /* Markdown Horizontal Overflow Guard */
+  .md-content table {
+    display: block;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .md-content pre {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  /* Status Bar, Popovers & Floating Toast */
+  .status-bar {
+    padding: 4px 10px;
+    gap: 4px 8px;
+  }
+  .status-bar-text {
+    max-width: 108px;
+  }
+  .status-popover-wrap.prefs-popover-wrap {
+    position: static;
+  }
+  .status-popover-panel,
+  .status-popover-panel.root-path,
+  .status-popover-panel.default-agent {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+  }
+  .floating-toast {
+    left: 10px;
+    right: 10px;
+    bottom: calc(54px + env(safe-area-inset-bottom));
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 420px) {
+  .filter-trigger > span:not(.filter-active-count) {
+    display: none;
+  }
+  .filter-trigger {
+    padding: 0 9px;
+  }
 }

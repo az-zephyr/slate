@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import { type RefObject, useEffect, useRef } from 'react';
-import { getGrabOffset, type Point, placeCard, type Rect } from './card-placement';
+import { getGrabOffset, isMobilePortraitViewport, type Point, placeCard, type Rect } from './card-placement';
 import { useI18n } from './i18n';
 
 const PREVIEW_SIZE = { width: 228, height: 122 };
@@ -84,6 +84,7 @@ export function CardSlot({
           };
         }}
         onPointerMove={e => {
+          if (typeof window !== 'undefined' && isMobilePortraitViewport(window.innerWidth)) return;
           const d = drag.current;
           if (!d || d.pointerId !== e.pointerId || !e.isPrimary) return;
           if (!d.dragging) {

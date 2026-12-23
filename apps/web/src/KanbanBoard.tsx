@@ -458,7 +458,15 @@ export const KanbanBoard = memo(function KanbanBoard({
         </div>
       </section>
       {wallView === 'open' && !draft && currentProject && !initialLoading && (
-        <CardSlot surface={surface} onDrop={point => setDraft({ point })} />
+        <CardSlot
+          surface={surface}
+          onDrop={point => {
+            setDraft({ point });
+            if (!point) {
+              surface.current?.closest('.card-wall-shell')?.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+          }}
+        />
       )}
     </div>
   );
