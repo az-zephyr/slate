@@ -59,9 +59,17 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
     const first = pickNextAgentName([], 'codex', () => 0);
     expect(first).toBe(AGENT_DEFAULT_NAME_POOL[0]);
     expect(pickNextAgentName([first.toLowerCase()], 'codex', () => 0)).toBe(AGENT_DEFAULT_NAME_POOL[1]);
-    expect(pickNextAgentName(AGENT_DEFAULT_NAME_POOL, 'codex')).toBe('Codex');
-    expect(pickNextAgentName([...AGENT_DEFAULT_NAME_POOL, 'Codex'], 'codex')).toBe('Codex #2');
-    expect(pickNextAgentName([...AGENT_DEFAULT_NAME_POOL, 'Codex', 'Codex #3'], 'codex')).toBe('Codex #2');
+    expect(pickNextAgentName(AGENT_DEFAULT_NAME_POOL, 'codex', () => 0)).toBe(`${AGENT_DEFAULT_NAME_POOL[0]} #2`);
+    expect(pickNextAgentName([...AGENT_DEFAULT_NAME_POOL, `${AGENT_DEFAULT_NAME_POOL[0]} #2`], 'codex', () => 0)).toBe(
+      `${AGENT_DEFAULT_NAME_POOL[1]} #2`,
+    );
+    expect(
+      pickNextAgentName(
+        [...AGENT_DEFAULT_NAME_POOL, ...AGENT_DEFAULT_NAME_POOL.map(name => `${name} #2`)],
+        'codex',
+        () => 0,
+      ),
+    ).toBe(`${AGENT_DEFAULT_NAME_POOL[0]} #3`);
 
     expect(DEFAULT_MAX_AGENTS_TOTAL).toBe(20);
     expect(parsePositiveIntEnv(undefined, 20, 'TEST')).toBe(20);

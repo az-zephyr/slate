@@ -123,7 +123,7 @@ export const AGENT_DEFAULT_NAME_POOL = [
 
 export function pickNextAgentName(
   existingNames: Iterable<string>,
-  driver: DriverType,
+  _driver?: DriverType,
   pickIndex: (length: number) => number = length => randomInt(length),
 ): string {
   const taken = new Set<string>();
@@ -131,19 +131,20 @@ export function pickNextAgentName(
     const trimmed = raw.trim();
     if (trimmed) taken.add(trimmed.toLowerCase());
   }
+  const pickFrom = (candidates: readonly string[]) => {
+    const rawIdx = pickIndex(candidates.length);
+    const idx = Number.isFinite(rawIdx) ? Math.abs(Math.trunc(rawIdx)) % candidates.length : 0;
+    return candidates[idx]!;
+  };
   const available = AGENT_DEFAULT_NAME_POOL.filter(name => !taken.has(name.toLowerCase()));
-  if (available.length > 0) {
-    const rawIdx = pickIndex(available.length);
-    const idx = Number.isFinite(rawIdx) ? Math.abs(Math.trunc(rawIdx)) % available.length : 0;
-    return available[idx]!;
+  if (available.length > 0) return pickFrom(available);
+
+  for (let suffix = 2; ; suffix += 1) {
+    const suffixed = AGENT_DEFAULT_NAME_POOL.map(name => `${name} #${suffix}`).filter(
+      candidate => !taken.has(candidate.toLowerCase()),
+    );
+    if (suffixed.length > 0) return pickFrom(suffixed);
   }
-  const base = driverLabels[driver];
-  if (!taken.has(base.toLowerCase())) return base;
-  let index = 2;
-  while (taken.has(`${base} #${index}`.toLowerCase())) {
-    index += 1;
-  }
-  return `${base} #${index}`;
 }
 
 export async function cleanupAgentLocalFiles(localDir: string, agentId: string): Promise<void> {
