@@ -112,6 +112,7 @@ describe('Project Assistant Run Claiming & Queue Ordering API', () => {
       authMode: reg.agent.authMode,
       projectId: null,
       enabled: true,
+      config: {},
     });
     expect(staleIdentityClaim).toBeNull();
 

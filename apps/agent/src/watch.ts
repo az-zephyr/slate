@@ -9,6 +9,7 @@ export interface WatchableLoop {
 export interface WatchPresence {
   connectionChanged(sseConnected: boolean): void;
   command(): void;
+  syncProfile?(): void;
 }
 
 export interface WatchAssistant {
@@ -102,7 +103,10 @@ export async function watchEvents(
                 else if (payload.command === 'assistant-run') assistant?.trigger();
                 else if (payload.command === 'stop-assistant-run' && payload.runId) assistant?.abortRun(payload.runId);
                 else if (payload.command === 'agent-deleted') onCredentialInvalid?.();
-                else presence?.command();
+                else if (payload.command === 'agent-config-updated') {
+                  if (presence?.syncProfile) presence.syncProfile();
+                  else presence?.command();
+                } else presence?.command();
               } else {
                 presence?.command();
               }

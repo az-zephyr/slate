@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  agentConfigSchema,
   agentLoginProgressSchema,
   agentPresenceReportSchema,
   agentRegisterSchema,
+  agentSpawnSchema,
   agentUpdateSchema,
   assistantProposalApplySchema,
   assistantRunCreateSchema,
@@ -615,4 +617,29 @@ test('localDirectoryPickSchema validates optional initialPath and rejects unknow
   }
   assert.equal(localDirectoryPickSchema.safeParse({ initialPath: 'x'.repeat(1001) }).success, false);
   assert.equal(localDirectoryPickSchema.safeParse({ extra: 1 }).success, false);
+});
+
+test('agentConfigSchema validates model/effort/provider and normalizes empty strings', () => {
+  const parsed = agentConfigSchema.parse({
+    model: ' gpt-5.4 ',
+    effort: 'high',
+    provider: ' openai-codex ',
+  });
+  assert.deepEqual(parsed, { model: 'gpt-5.4', effort: 'high', provider: 'openai-codex' });
+
+  const cleared = agentConfigSchema.parse({ model: '   ', effort: '', provider: '' });
+  assert.deepEqual(cleared, { model: undefined, effort: undefined, provider: undefined });
+
+  assert.equal(agentConfigSchema.safeParse({ effort: 'ultra' }).success, false);
+  assert.equal(agentConfigSchema.safeParse({ model: 'o3', unknownKey: 1 }).success, false);
+
+  assert.equal(
+    agentUpdateSchema.safeParse({ name: 'Codex Fast', config: { model: 'gpt-5.4', effort: 'low' } }).success,
+    true,
+  );
+  assert.equal(
+    agentSpawnSchema.safeParse({ driver: 'pi-agent', name: 'Pi', config: { provider: 'anthropic', model: 'opus' } })
+      .success,
+    true,
+  );
 });

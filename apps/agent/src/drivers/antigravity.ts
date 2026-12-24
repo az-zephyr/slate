@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import type { CardRunStepInput } from '@slate/contracts';
+import type { AgentConfig, AgentDriverModelOption, CardRunStepInput } from '@slate/contracts';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
 import {
@@ -21,7 +21,7 @@ import {
 export function agyArgs(
   prompt: string,
   sessionId?: string,
-  options?: { skipPermissions?: boolean; addDirs?: string[] },
+  options?: { skipPermissions?: boolean; addDirs?: string[]; config?: AgentConfig },
 ) {
   const args = ['--output-format', 'stream-json'];
   const skipPermissions =
@@ -36,11 +36,30 @@ export function agyArgs(
   for (const dir of addDirs) {
     args.push('--add-dir', dir);
   }
-  if (process.env.AGY_MODEL) args.push('--model', process.env.AGY_MODEL);
-  if (process.env.AGY_EFFORT) args.push('--effort', process.env.AGY_EFFORT);
+  const model = options?.config?.model ?? process.env.AGY_MODEL;
+  if (model) args.push('--model', model);
+  const effort = options?.config?.effort ?? process.env.AGY_EFFORT;
+  if (effort) args.push('--effort', effort);
   if (sessionId) args.push('--resume', sessionIdSchema.parse(sessionId));
   args.push(`-p=${prompt}`);
   return args;
+}
+
+export function parseAgyModelsOutput(output: string): AgentDriverModelOption[] {
+  const cleaned = stripAnsi(output);
+  const seen = new Set<string>();
+  const options: AgentDriverModelOption[] = [];
+  for (const rawLine of cleaned.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line?.includes('\t')) continue;
+    const [rawId, ...labelParts] = line.split('\t');
+    const id = rawId?.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const label = labelParts.join('\t').trim();
+    options.push(label ? { id, label } : { id });
+  }
+  return options;
 }
 
 export interface AgyRecentEvent {
@@ -339,6 +358,43 @@ export function createAntigravityDriver(): CliDriver {
         : { loginState: 'logged_out', loginMessage: '未检测到本机 Antigravity 目录，请先运行 agy 完成登录' };
     },
 
+    async listModels(signal: AbortSignal): Promise<AgentDriverModelOption[]> {
+      const bin = resolveBin();
+      if (!bin) return [];
+      const combined = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+      let output = '';
+      const code = await new Promise<number | null>(resolve => {
+        if (combined.aborted) {
+          resolve(null);
+          return;
+        }
+        const env = baseEnv(undefined, ['AGY_ACCOUNT']);
+        const child = spawnCli(bin, ['models'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        let clearKill: (() => void) | undefined;
+        const stop = () => {
+          clearKill = killProcessTree(child);
+        };
+        combined.addEventListener('abort', stop, { once: true });
+        for (const s of [child.stdout, child.stderr]) {
+          s.setEncoding('utf8');
+          s.on('data', (chunk: string) => {
+            output = (output + chunk).slice(-65_536);
+          });
+        }
+        const finish = (c: number | null) => {
+          clearKill?.();
+          combined.removeEventListener('abort', stop);
+          resolve(c);
+        };
+        child.on('error', () => finish(null));
+        child.on('close', finish);
+      });
+      if (code !== 0) {
+        throw new Error(extractAgyStderrSummary(output) ?? 'Failed to fetch Antigravity models');
+      }
+      return parseAgyModelsOutput(output);
+    },
+
     async run(options: DriverRunOptions): Promise<DriverRunResult> {
       const bin = resolveBin();
       const result: DriverRunResult = {
@@ -357,6 +413,7 @@ export function createAntigravityDriver(): CliDriver {
       const args = agyArgs(options.prompt, options.sessionId, {
         skipPermissions: options.skipPermissions,
         addDirs: options.addDirs,
+        config: options.config,
       });
       const recordedArgs = args.map(a => (a.startsWith('-p=') ? `-p=<prompt:${options.prompt.length} chars>` : a));
       const env = baseEnv(options.binDir, ['AGY_ACCOUNT']);

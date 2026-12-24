@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
+  type AgentConfig,
   CARD_RUN_STEP_BATCH_MAX,
   type CardEvent,
   type CardRunStepInput,
@@ -67,6 +68,8 @@ export class AgentLoop {
     private readonly options: {
       agentId: string;
       agentName: string;
+      getAgentName?: () => string;
+      getAgentConfig?: () => AgentConfig;
       credentialFile: string;
       cursorFile: string;
       sessionsFile: string;
@@ -80,8 +83,12 @@ export class AgentLoop {
     this.sessions = new CardSessions(options.sessionsFile, msg => this.log(msg));
   }
 
+  private get currentAgentName() {
+    return this.options.getAgentName?.() ?? this.options.agentName;
+  }
+
   private log(msg: string) {
-    this.options.log?.(`[${this.options.agentName}] ${msg}`);
+    this.options.log?.(`[${this.currentAgentName}] ${msg}`);
   }
 
   private pruneDoneJobs() {
@@ -428,7 +435,7 @@ export class AgentLoop {
       const runOnce = (prev?: SessionBinding) =>
         this.driver.run({
           prompt: buildPrompt({
-            agentName: this.options.agentName,
+            agentName: this.currentAgentName,
             driver: this.driver.type,
             card,
             event: latestJob.event,
@@ -443,6 +450,7 @@ export class AgentLoop {
           signal,
           recordFile: `${this.options.recordsDir}/${this.options.agentId}-${latestJob.event.id}.json`,
           sessionId: prev?.sessionId,
+          config: this.options.getAgentConfig?.(),
           skipPermissions: true,
           onSessionStarted,
           onActivity: text => pushActivity(text),
@@ -482,7 +490,7 @@ export class AgentLoop {
         clearPayload = { runId, eventId: latestJob.event.id, outcome: 'failed', summary: msg };
         await this.api.comment(
           card.id,
-          `登录状态已失效：${result.authFailure.loginMessage ?? '令牌已过期，请在本机重新登录'}。完成后可再次 @${this.options.agentName} 继续。`,
+          `登录状态已失效：${result.authFailure.loginMessage ?? '令牌已过期，请在本机重新登录'}。完成后可再次 @${this.currentAgentName} 继续。`,
           latestJob.event.id,
         );
       } else if (result.outerExit !== 0 || !result.completed) {

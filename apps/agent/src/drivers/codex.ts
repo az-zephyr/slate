@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import type { CardRunStepInput } from '@slate/contracts';
+import type { AgentConfig, CardRunStepInput } from '@slate/contracts';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
 import {
@@ -19,14 +19,20 @@ import {
   stripAnsi,
 } from './types.js';
 
-export function codexArgs(workDir: string, sessionId?: string, opts?: { skipPermissions?: boolean }) {
+export function codexArgs(
+  workDir: string,
+  sessionId?: string,
+  opts?: { skipPermissions?: boolean; config?: AgentConfig },
+) {
   const permissionArgs = opts?.skipPermissions ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--approve-for-me'];
   const args = ['exec'];
-  if (process.env.CODEX_MODEL) {
-    args.push('-m', process.env.CODEX_MODEL);
+  const model = opts?.config?.model ?? process.env.CODEX_MODEL;
+  if (model) {
+    args.push('-m', model);
   }
-  if (process.env.CODEX_REASONING_EFFORT) {
-    args.push('-c', `model_reasoning_effort="${process.env.CODEX_REASONING_EFFORT}"`);
+  const effort = opts?.config?.effort ?? process.env.CODEX_REASONING_EFFORT;
+  if (effort) {
+    args.push('-c', `model_reasoning_effort="${effort}"`);
   }
   args.push(
     ...permissionArgs,
@@ -328,6 +334,7 @@ export function createCodexDriver(): CliDriver {
 
       const args = codexArgs(options.workDir, options.sessionId, {
         skipPermissions: options.skipPermissions,
+        config: options.config,
       });
       const env = baseEnv(options.binDir, ['CODEX_HOME', 'OPENAI_API_KEY']);
       const startedAt = new Date().toISOString();

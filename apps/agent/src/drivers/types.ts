@@ -2,7 +2,14 @@ import { type ChildProcess, type ChildProcessByStdio, spawn } from 'node:child_p
 import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import type { AuthMode, CardRunStepInput, DriverType, LoginState } from '@slate/contracts';
+import type {
+  AgentConfig,
+  AgentDriverModelOption,
+  AuthMode,
+  CardRunStepInput,
+  DriverType,
+  LoginState,
+} from '@slate/contracts';
 
 export interface AuthCheckResult {
   loginState: LoginState;
@@ -16,6 +23,7 @@ export interface DriverRunOptions {
   signal: AbortSignal;
   recordFile: string;
   sessionId?: string;
+  config?: AgentConfig;
   /** Extra directories to expose read-only via CLI `--add-dir` (e.g. staged assistant attachments). */
   addDirs?: string[];
   streamPartial?: boolean;
@@ -60,6 +68,7 @@ export interface CliDriver {
   readonly authMode: AuthMode;
   binaryPath(): string | null;
   checkAuth(signal: AbortSignal, options?: { force?: boolean }): Promise<AuthCheckResult>;
+  listModels?(signal: AbortSignal): Promise<AgentDriverModelOption[]>;
   startDeviceLogin?(signal: AbortSignal, onOutput: (chunk: string) => void): Promise<{ code: number | null }>;
   parseDeviceOutput?(output: string): { verificationUri: string; userCode: string } | null;
   run(options: DriverRunOptions): Promise<DriverRunResult>;

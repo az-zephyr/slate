@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { AgentIdentity } from '@slate/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from '../db/pool.js';
+import { parseAgentConfig } from '../domain/agents.js';
 import { HttpError } from '../http/errors.js';
 
 export type RequestActor =
@@ -165,7 +166,10 @@ export async function registerAuthContext(
           auth_mode: AgentIdentity['authMode'];
           project_id: string | null;
           enabled: number;
-        }>(`SELECT id, name, driver, auth_mode, project_id, enabled FROM agents WHERE token_hash = $1`, [tokenHash])
+          config: string;
+        }>(`SELECT id, name, driver, auth_mode, project_id, enabled, config FROM agents WHERE token_hash = $1`, [
+          tokenHash,
+        ])
       ).rows[0];
       if (!row) throw new HttpError(401, 'Agent credential is invalid or has been deleted');
       request.agent = {
@@ -175,6 +179,7 @@ export async function registerAuthContext(
         authMode: row.auth_mode,
         projectId: row.project_id,
         enabled: !!row.enabled,
+        config: parseAgentConfig(row.config),
       };
       request.actor = {
         kind: 'agent',

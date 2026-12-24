@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import type { CardRunStepInput } from '@slate/contracts';
+import type { AgentConfig, AgentDriverModelOption, CardRunStepInput } from '@slate/contracts';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
 import {
@@ -66,16 +66,42 @@ const PI_PASSTHROUGH_ENV_KEYS = [
   'AWS_REGION',
 ];
 
-export function piArgs(sessionId?: string, opts?: { skipPermissions?: boolean }): string[] {
+export function piArgs(sessionId?: string, opts?: { skipPermissions?: boolean; config?: AgentConfig }): string[] {
   const args = ['--mode', 'json', '-p'];
   if (opts?.skipPermissions) args.push('--approve');
-  if (process.env.PI_MODEL) {
-    if (process.env.PI_PROVIDER) args.push('--provider', process.env.PI_PROVIDER);
-    args.push('--model', process.env.PI_MODEL);
+  const model = opts?.config?.model ?? process.env.PI_MODEL;
+  const provider = opts?.config?.provider ?? process.env.PI_PROVIDER;
+  if (model) {
+    if (provider) args.push('--provider', provider);
+    args.push('--model', model);
   }
-  if (process.env.PI_THINKING) args.push('--thinking', process.env.PI_THINKING);
+  const thinking = opts?.config?.effort ?? process.env.PI_THINKING;
+  if (thinking) args.push('--thinking', thinking);
   if (sessionId !== undefined) args.push('--session', sessionIdSchema.parse(sessionId));
   return args;
+}
+
+export function parsePiModelOptions(output: string): AgentDriverModelOption[] {
+  const cleaned = stripAnsi(output);
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l && !/^warning:/i.test(l));
+  const headerIdx = lines.findIndex(l => /^provider\s+model\b/i.test(l));
+  if (headerIdx < 0) return [];
+  const seen = new Set<string>();
+  const options: AgentDriverModelOption[] = [];
+  for (const line of lines.slice(headerIdx + 1)) {
+    const cols = line.split(/\s+/);
+    const provider = cols[0]?.trim();
+    const id = cols[1]?.trim();
+    if (!provider || !id) continue;
+    const key = `${provider}\0${id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    options.push({ id, provider, label: `${provider}/${id}` });
+  }
+  return options;
 }
 
 export function parsePiModelsOutput(output: string, code: number | null): AuthCheckResult {
@@ -395,6 +421,43 @@ export function createPiAgentDriver(): CliDriver {
       return parsed;
     },
 
+    async listModels(signal: AbortSignal): Promise<AgentDriverModelOption[]> {
+      const bin = resolveBin();
+      if (!bin) return [];
+      const combined = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+      let output = '';
+      const code = await new Promise<number | null>(resolve => {
+        if (combined.aborted) {
+          resolve(null);
+          return;
+        }
+        const env = baseEnv(undefined, PI_PASSTHROUGH_ENV_KEYS);
+        const child = spawnCli(bin, ['--list-models'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        let clearKill: (() => void) | undefined;
+        const stop = () => {
+          clearKill = killProcessTree(child);
+        };
+        combined.addEventListener('abort', stop, { once: true });
+        for (const s of [child.stdout, child.stderr]) {
+          s.setEncoding('utf8');
+          s.on('data', (chunk: string) => {
+            output = (output + chunk).slice(-65_536);
+          });
+        }
+        const finish = (c: number | null) => {
+          clearKill?.();
+          combined.removeEventListener('abort', stop);
+          resolve(c);
+        };
+        child.on('error', () => finish(null));
+        child.on('close', finish);
+      });
+      if (code !== 0) {
+        throw new Error(extractPiStderrSummary(output) ?? 'Failed to fetch Pi Agent models');
+      }
+      return parsePiModelOptions(output);
+    },
+
     async run(options: DriverRunOptions): Promise<DriverRunResult> {
       const bin = resolveBin();
       const result: DriverRunResult = {
@@ -410,7 +473,10 @@ export function createPiAgentDriver(): CliDriver {
         return result;
       }
 
-      const args = piArgs(options.sessionId, { skipPermissions: options.skipPermissions });
+      const args = piArgs(options.sessionId, {
+        skipPermissions: options.skipPermissions,
+        config: options.config,
+      });
       const env = baseEnv(options.binDir, PI_PASSTHROUGH_ENV_KEYS);
       const startedAt = new Date().toISOString();
       let sessionSave: Promise<void> | undefined;

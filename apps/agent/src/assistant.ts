@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { ClaimedAssistantRunPayload } from '@slate/contracts';
+import type { AgentConfig, ClaimedAssistantRunPayload } from '@slate/contracts';
 import { type BoardApi, isCredentialInvalidError } from './api.js';
 import { extractVisibleStreamState, parseAssistantOutput } from './assistant/parser.js';
 import { buildAssistantPrompt } from './assistant/prompt.js';
@@ -25,6 +25,8 @@ export class AssistantRunner {
     private readonly options: {
       agentId: string;
       agentName: string;
+      getAgentName?: () => string;
+      getAgentConfig?: () => AgentConfig;
       recordsDir: string;
       credentialFile?: string;
       cliPreparer?: typeof prepareAssistantReadOnlyCli;
@@ -34,8 +36,12 @@ export class AssistantRunner {
     },
   ) {}
 
+  private get currentAgentName() {
+    return this.options.getAgentName?.() ?? this.options.agentName;
+  }
+
   private log(msg: string) {
-    this.options.log?.(`[${this.options.agentName}] ${msg}`);
+    this.options.log?.(`[${this.currentAgentName}] ${msg}`);
   }
 
   trigger() {
@@ -252,7 +258,7 @@ export class AssistantRunner {
 
       const runOnce = (sessionId?: string) =>
         this.driver.run({
-          prompt: buildAssistantPrompt(payload, this.options.agentName, this.driver.type, effectiveAttachments, {
+          prompt: buildAssistantPrompt(payload, this.currentAgentName, this.driver.type, effectiveAttachments, {
             hasReadOnlyCli,
             isResume: Boolean(sessionId),
           }),
@@ -261,6 +267,7 @@ export class AssistantRunner {
           signal,
           recordFile,
           sessionId,
+          config: this.options.getAgentConfig?.(),
           ...(addDirs.length > 0 ? { addDirs } : {}),
           skipPermissions: true,
           streamPartial: true,

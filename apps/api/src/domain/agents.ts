@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  type AgentConfig,
   type AgentIdentity,
   type AgentInfo,
   type AgentLoginProgress,
@@ -13,6 +14,7 @@ import {
   type AgentSpawnResult,
   type AgentUpdateInput,
   type AuthMode,
+  agentConfigSchema,
   type DriverType,
   driverLabels,
   type LoginState,
@@ -25,6 +27,29 @@ import { notifyAfterCommit, type PublishNotification } from './notifications.js'
 const ACTIVE_LOGIN_STATUSES = ['pending', 'starting', 'waiting_user'];
 export const DEFAULT_MAX_AGENTS_TOTAL = 20;
 const iso = (value: string) => new Date(value).toISOString();
+
+export function normalizeAgentConfig(config?: AgentConfig | null): AgentConfig {
+  if (!config) return {};
+  const next: AgentConfig = {};
+  if (config.model) next.model = config.model;
+  if (config.effort) next.effort = config.effort;
+  if (config.provider) next.provider = config.provider;
+  return next;
+}
+
+export function parseAgentConfig(raw: string | null | undefined): AgentConfig {
+  if (!raw) return {};
+  try {
+    const parsed = agentConfigSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? normalizeAgentConfig(parsed.data) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function serializeAgentConfig(config?: AgentConfig | null): string {
+  return JSON.stringify(normalizeAgentConfig(config));
+}
 
 async function writeAtomicJsonFile(file: string, value: unknown) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -133,6 +158,7 @@ export async function listAgents(pool: Pool, projectId?: string): Promise<AgentI
     auth_mode: AuthMode;
     project_id: string | null;
     enabled: number;
+    config: string;
     host_label: string | null;
     adapter_instance_id: string | null;
     last_heartbeat_at: string | null;
@@ -211,6 +237,7 @@ export async function listAgents(pool: Pool, projectId?: string): Promise<AgentI
     authMode: row.auth_mode,
     projectId: row.project_id,
     enabled: !!row.enabled,
+    config: parseAgentConfig(row.config),
     online: !!row.online,
     sseConnected: !!row.sse_connected,
     hostLabel: row.host_label,
@@ -295,9 +322,17 @@ export async function registerAgent(
       if (!exists.rowCount) throw new HttpError(404, 'Project not found');
     }
     await client.query(
-      `INSERT INTO agents(id, project_id, name, driver, auth_mode, token_hash)
-       VALUES($1, $2, $3, $4, $5, $6)`,
-      [id, input.projectId ?? null, input.name, input.driver, authMode, sha256(token)],
+      `INSERT INTO agents(id, project_id, name, driver, auth_mode, token_hash, config)
+       VALUES($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        id,
+        input.projectId ?? null,
+        input.name,
+        input.driver,
+        authMode,
+        sha256(token),
+        serializeAgentConfig(input.config),
+      ],
     );
     await fillMissingProjectDefaultAgents(client, input.projectId ? [input.projectId] : undefined);
     notifyAfterCommit(client, publish, {
@@ -328,7 +363,8 @@ export async function updateAgent(
       `UPDATE agents SET
          name = COALESCE($2, name),
          enabled = COALESCE($3, enabled),
-         project_id = CASE WHEN $4 = 1 THEN $5 ELSE project_id END
+         project_id = CASE WHEN $4 = 1 THEN $5 ELSE project_id END,
+         config = CASE WHEN $6 = 1 THEN $7 ELSE config END
        WHERE id = $1`,
       [
         agentId,
@@ -336,8 +372,17 @@ export async function updateAgent(
         input.enabled === undefined ? null : Number(input.enabled),
         input.projectId !== undefined ? 1 : 0,
         input.projectId ?? null,
+        input.config !== undefined ? 1 : 0,
+        input.config !== undefined ? serializeAgentConfig(input.config) : '{}',
       ],
     );
+    if (input.name !== undefined || input.config !== undefined) {
+      notifyAfterCommit(client, publish, {
+        type: 'command',
+        command: 'agent-config-updated',
+        agentId,
+      });
+    }
     if (input.projectId) {
       await client.query('UPDATE projects SET default_agent_id = NULL WHERE default_agent_id = $1 AND id <> $2', [
         agentId,
@@ -414,9 +459,9 @@ export async function spawnAgent(
         driver,
       );
     await client.query(
-      `INSERT INTO agents(id, project_id, name, driver, auth_mode, token_hash)
-       VALUES($1, $2, $3, $4, $5, $6)`,
-      [id, effectiveProjectId, createdName, driver, authMode, sha256(token)],
+      `INSERT INTO agents(id, project_id, name, driver, auth_mode, token_hash, config)
+       VALUES($1, $2, $3, $4, $5, $6, $7)`,
+      [id, effectiveProjectId, createdName, driver, authMode, sha256(token), serializeAgentConfig(input.config)],
     );
     await fillMissingProjectDefaultAgents(client, effectiveProjectId ? [effectiveProjectId] : undefined);
 
@@ -607,6 +652,8 @@ export async function reportPresence(
 
   return {
     ok: true,
+    agentName: agent.name,
+    agentConfig: agent.config,
     pendingLoginRequest: row
       ? {
           id: row.id,

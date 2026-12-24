@@ -53,12 +53,40 @@ export interface Project {
   createdAt: string;
 }
 
+export const agentEffortSchema = z.enum(['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+export type AgentEffort = z.infer<typeof agentEffortSchema>;
+
+const optionalConfigText = z
+  .string()
+  .trim()
+  .max(200)
+  .transform(v => (v === '' ? undefined : v))
+  .optional();
+
+export const agentConfigSchema = z
+  .object({
+    model: optionalConfigText,
+    effort: z
+      .union([agentEffortSchema, z.literal('')])
+      .transform(v => (v === '' ? undefined : v))
+      .optional(),
+    provider: optionalConfigText,
+  })
+  .strict();
+
+export interface AgentConfig {
+  model?: string;
+  effort?: AgentEffort;
+  provider?: string;
+}
+
 export const agentRegisterSchema = z
   .object({
     name: shortText,
     driver: driverTypeSchema,
     authMode: authModeSchema.optional(),
     projectId: z.string().uuid().nullable().optional(),
+    config: agentConfigSchema.optional(),
   })
   .strict();
 export type AgentRegisterInput = z.infer<typeof agentRegisterSchema>;
@@ -68,6 +96,7 @@ export const agentUpdateSchema = z
     name: shortText.optional(),
     enabled: z.boolean().optional(),
     projectId: z.string().uuid().nullable().optional(),
+    config: agentConfigSchema.optional(),
   })
   .strict();
 export type AgentUpdateInput = z.infer<typeof agentUpdateSchema>;
@@ -77,9 +106,30 @@ export const agentSpawnSchema = z
     driver: driverTypeSchema.optional(),
     name: shortText.optional(),
     projectId: z.string().uuid().nullable().optional(),
+    config: agentConfigSchema.optional(),
   })
   .strict();
 export type AgentSpawnInput = z.infer<typeof agentSpawnSchema>;
+
+export interface AgentDriverModelOption {
+  id: string;
+  label?: string;
+  provider?: string;
+}
+
+export interface AgentDriversResponse {
+  installed: DriverType[];
+  all: DriverType[];
+  totalAgents: number;
+  maxAgentsTotal: number;
+}
+
+export interface AgentDriverModelsResponse {
+  driver: DriverType;
+  supported: boolean;
+  models: AgentDriverModelOption[];
+  error?: string;
+}
 
 export interface AgentSpawnResult {
   agent: AgentInfo;
@@ -139,6 +189,7 @@ export interface AgentInfo {
   authMode: AuthMode;
   projectId: string | null;
   enabled: boolean;
+  config: AgentConfig;
   online: boolean;
   sseConnected: boolean;
   hostLabel: string | null;
@@ -155,6 +206,8 @@ export interface AgentInfo {
 
 export interface AgentPresenceAck {
   ok: true;
+  agentName?: string;
+  agentConfig?: AgentConfig;
   pendingLoginRequest: Pick<
     AgentLoginRequest,
     'id' | 'status' | 'expiresAt' | 'message' | 'createdAt' | 'updatedAt'
@@ -181,6 +234,7 @@ export interface AgentIdentity {
   authMode: AuthMode;
   projectId: string | null;
   enabled: boolean;
+  config: AgentConfig;
 }
 
 export const localDirectoryPickSchema = z

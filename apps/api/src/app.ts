@@ -1,4 +1,9 @@
-import type { AgentRedetectResult, DriverType, LocalDirectoryPickResult } from '@slate/contracts';
+import type {
+  AgentDriverModelsResponse,
+  AgentRedetectResult,
+  DriverType,
+  LocalDirectoryPickResult,
+} from '@slate/contracts';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import { registerAuthContext } from './auth/context.js';
@@ -22,6 +27,7 @@ export async function createApp(options: {
   pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
   redetectAgents?: () => Promise<AgentRedetectResult>;
   detectDrivers?: () => Promise<DriverType[]>;
+  listDriverModels?: (driver: DriverType, options?: { refresh?: boolean }) => Promise<AgentDriverModelsResponse>;
   launchAgentCredential?: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
   startRemoteTunnel?: TunnelStarter;
   maxAgentsTotal?: number;
@@ -85,7 +91,8 @@ export async function createApp(options: {
     getTunnelAuth: () => remoteTunnel.getAuthOverlay(),
   });
   const streams = options.streams ?? new BoardEventStreams();
-  const needsLauncher = !options.redetectAgents || !options.detectDrivers || !options.launchAgentCredential;
+  const needsLauncher =
+    !options.redetectAgents || !options.detectDrivers || !options.listDriverModels || !options.launchAgentCredential;
   const redetector = needsLauncher ? createAgentRedetector({ getApiBase }) : null;
   app.addHook('preClose', async () => {
     remoteTunnel.stop();
@@ -102,6 +109,7 @@ export async function createApp(options: {
     ...(options.pickDirectory ? { pickDirectory: options.pickDirectory } : {}),
     redetectAgents: options.redetectAgents ?? (() => redetector!.redetect()),
     detectDrivers: options.detectDrivers ?? (() => redetector!.detectDrivers()),
+    listDriverModels: options.listDriverModels ?? ((driver, opts) => redetector!.listDriverModels(driver, opts)),
     launchAgentCredential: options.launchAgentCredential ?? (file => redetector!.launchCredential(file)),
     ...(options.maxAgentsTotal !== undefined ? { maxAgentsTotal: options.maxAgentsTotal } : {}),
   });

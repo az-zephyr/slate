@@ -1,12 +1,22 @@
 import {
+  type AgentConfig,
+  type AgentDriverModelsResponse,
+  type AgentDriversResponse,
   type AgentInfo,
   type AgentRedetectResult,
+  type AgentSpawnResult,
   type DriverType,
   driverLabels,
   type Project,
 } from '@slate/contracts';
-import { KeyRound, Pause, Play, RefreshCw, Star, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { KeyRound, Pause, Play, Plus, RefreshCw, SlidersHorizontal, Star, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AgentConfigFields,
+  type DriverModelProbeState,
+  formatAgentConfigSummary,
+  normalizeConfigDraft,
+} from './AgentConfigFields';
 import { api } from './api';
 import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -67,19 +77,166 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
   const [redetecting, setRedetecting] = useState(false);
   const [removingAgent, setRemovingAgent] = useState<AgentInfo | null>(null);
 
+  // Create new agent panel state
+  const [creating, setCreating] = useState(false);
+  const [driversInfo, setDriversInfo] = useState<AgentDriversResponse | null>(null);
+  const [loadingDrivers, setLoadingDrivers] = useState(false);
+  const [createDriver, setCreateDriver] = useState<DriverType>('codex');
+  const [createName, setCreateName] = useState('');
+  const [createConfig, setCreateConfig] = useState<AgentConfig>({});
+
+  // Inline edit panel state (1 agent at a time)
+  const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editConfig, setEditConfig] = useState<AgentConfig>({});
+
+  // Cached per-driver probed models
+  const [modelProbes, setModelProbes] = useState<Partial<Record<DriverType, DriverModelProbeState>>>({});
+
+  const fetchDriverModels = useCallback(async (driver: DriverType, refresh = false) => {
+    setModelProbes(prev => {
+      const existing = prev[driver];
+      if (!refresh && existing && (existing.loading || existing.data)) return prev;
+      return { ...prev, [driver]: { loading: true, data: existing?.data } };
+    });
+    try {
+      const qs = refresh ? '?refresh=true' : '';
+      const data = await api<AgentDriverModelsResponse>(`/agents/drivers/${driver}/models${qs}`);
+      setModelProbes(prev => ({ ...prev, [driver]: { loading: false, data } }));
+    } catch {
+      setModelProbes(prev => ({
+        ...prev,
+        [driver]: { loading: false, data: { driver, supported: false, models: [] } },
+      }));
+    }
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       if (removingAgent) return;
       e.preventDefault();
+      if (editingAgentId) {
+        setEditingAgentId(null);
+        return;
+      }
+      if (creating) {
+        setCreating(false);
+        return;
+      }
       onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, removingAgent, onClose]);
+  }, [open, removingAgent, editingAgentId, creating, onClose]);
 
   if (!open) return null;
+
+  async function openCreateForm() {
+    if (creating) {
+      setCreating(false);
+      return;
+    }
+    setEditingAgentId(null);
+    setCreating(true);
+    setError('');
+    setNotice('');
+    setCreateName('');
+    setCreateConfig({});
+    setLoadingDrivers(true);
+    try {
+      const info = await api<AgentDriversResponse>('/agents/drivers');
+      setDriversInfo(info);
+      const initialDriver = info.installed[0] ?? info.all[0] ?? 'codex';
+      setCreateDriver(initialDriver);
+      void fetchDriverModels(initialDriver);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('agent.loadDriversFailed'));
+    } finally {
+      setLoadingDrivers(false);
+    }
+  }
+
+  function selectCreateDriver(driver: DriverType) {
+    setCreateDriver(driver);
+    setCreateConfig({});
+    void fetchDriverModels(driver);
+  }
+
+  async function submitCreate(e: React.FormEvent) {
+    e.preventDefault();
+    setPending(true);
+    setError('');
+    setNotice('');
+    try {
+      const normalizedConfig = normalizeConfigDraft(createConfig, createDriver);
+      const trimmedName = createName.trim();
+      const result = await api<AgentSpawnResult>('/agents/spawn', {
+        method: 'POST',
+        body: JSON.stringify({
+          driver: createDriver,
+          ...(trimmedName ? { name: trimmedName } : {}),
+          ...(Object.keys(normalizedConfig).length > 0 ? { config: normalizedConfig } : {}),
+        }),
+      });
+      setCreating(false);
+      setCreateName('');
+      setCreateConfig({});
+      setNotice(
+        result.started
+          ? t('agent.createSuccess', { name: result.agent.name })
+          : result.message || t('agent.createSuccessManual', { name: result.agent.name }),
+      );
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('agent.createFailed'));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function openEditForm(agent: AgentInfo) {
+    if (editingAgentId === agent.id) {
+      setEditingAgentId(null);
+      return;
+    }
+    setCreating(false);
+    setEditingAgentId(agent.id);
+    setEditName(agent.name);
+    setEditConfig({ ...(agent.config ?? {}) });
+    setError('');
+    void fetchDriverModels(agent.driver);
+  }
+
+  async function submitEdit(e: React.FormEvent, agent: AgentInfo) {
+    e.preventDefault();
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setError(t('agent.nameRequired'));
+      return;
+    }
+    setPending(true);
+    setError('');
+    setNotice('');
+    try {
+      const normalizedConfig = normalizeConfigDraft(editConfig, agent.driver);
+      await api(`/agents/${agent.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: trimmedName,
+          config: normalizedConfig,
+        }),
+      });
+      setEditingAgentId(null);
+      setNotice(t('agent.saveSuccess', { name: trimmedName }));
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('agent.updateFailed'));
+    } finally {
+      setPending(false);
+    }
+  }
 
   async function redetect() {
     setRedetecting(true);
@@ -207,6 +364,16 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
           <div className="drawer-header-actions">
             <button
               type="button"
+              className={`btn ${creating ? 'ghost' : 'primary'} xs has-tooltip`}
+              data-tooltip={t('agent.createTooltip')}
+              disabled={pending || redetecting}
+              onClick={() => void openCreateForm()}
+            >
+              <Plus size={14} />
+              {t('agent.createBtn')}
+            </button>
+            <button
+              type="button"
               className="btn ghost xs has-tooltip"
               data-tooltip={t('agent.redetectTooltip')}
               disabled={pending || redetecting}
@@ -230,6 +397,96 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
         <div className="drawer-body compact-drawer-body">
           {error && <div className="banner danger">{error}</div>}
           {notice && <div className="banner info">{notice}</div>}
+
+          {creating && (
+            <form className="agent-form-card" onSubmit={e => void submitCreate(e)}>
+              <div className="agent-form-card-head">
+                <strong>{t('agent.createTitle')}</strong>
+                {driversInfo && (
+                  <span className="agent-quota-hint">
+                    {driversInfo.totalAgents} / {driversInfo.maxAgentsTotal}
+                  </span>
+                )}
+              </div>
+
+              {loadingDrivers ? (
+                <p className="agent-field-hint">{t('agent.loadingDrivers')}</p>
+              ) : driversInfo && driversInfo.installed.length === 0 ? (
+                <p className="agent-err-msg">{t('agent.noInstalledDrivers')}</p>
+              ) : (
+                <>
+                  <div className="agent-form-field">
+                    <span className="agent-field-label">{t('agent.driverLabel')}</span>
+                    <div className="agent-driver-grid" role="group" aria-label={t('agent.driverLabel')}>
+                      {(driversInfo?.all ?? (['codex', 'claude-code', 'antigravity', 'pi-agent'] as DriverType[])).map(
+                        driver => {
+                          const installed = !driversInfo || driversInfo.installed.includes(driver);
+                          const selected = createDriver === driver;
+                          return (
+                            <button
+                              key={driver}
+                              type="button"
+                              className={`agent-driver-option ${selected ? 'selected' : ''}`}
+                              disabled={!installed || pending}
+                              onClick={() => selectCreateDriver(driver)}
+                            >
+                              <ActorMark variant={driver} size="sm" />
+                              <span>{driverLabels[driver]}</span>
+                              {!installed && <small>{t('agent.driverNotInstalled')}</small>}
+                            </button>
+                          );
+                        },
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="agent-form-field">
+                    <label className="agent-field-label" htmlFor="agent-create-name">
+                      {t('agent.nameLabel')}
+                    </label>
+                    <input
+                      id="agent-create-name"
+                      type="text"
+                      className="agent-form-input"
+                      value={createName}
+                      disabled={pending}
+                      maxLength={200}
+                      placeholder={t('agent.createNamePlaceholder', { driver: driverLabels[createDriver] })}
+                      onChange={e => setCreateName(e.target.value)}
+                    />
+                  </div>
+
+                  <AgentConfigFields
+                    key={`create-${createDriver}`}
+                    driver={createDriver}
+                    value={createConfig}
+                    onChange={setCreateConfig}
+                    probe={modelProbes[createDriver]}
+                    onRefreshModels={() => void fetchDriverModels(createDriver, true)}
+                    disabled={pending}
+                  />
+
+                  <div className="agent-form-actions">
+                    <button
+                      type="button"
+                      className="btn ghost xs"
+                      disabled={pending}
+                      onClick={() => setCreating(false)}
+                    >
+                      {t('common.cancel')}
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn primary xs"
+                      disabled={pending || !driversInfo?.installed.includes(createDriver)}
+                    >
+                      {pending ? t('agent.creating') : t('agent.createConfirm')}
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
+          )}
 
           {agents.length === 0 ? (
             <div className="empty-state">
@@ -271,6 +528,9 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                         ? 'accent'
                         : 'success';
 
+                const isEditing = editingAgentId === agent.id;
+                const configChips = formatAgentConfigSummary(agent.config);
+
                 return (
                   <div
                     key={agent.id}
@@ -289,6 +549,16 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                         )}
                       </div>
                       <div className="agent-card-actions">
+                        <button
+                          type="button"
+                          className={`icon-btn agent-action-btn has-tooltip ${isEditing ? 'is-active' : ''}`}
+                          data-tooltip={t('agent.editTooltip')}
+                          aria-label={t('agent.editTooltip')}
+                          disabled={pending}
+                          onClick={() => openEditForm(agent)}
+                        >
+                          <SlidersHorizontal size={15} />
+                        </button>
                         {currentProject && (
                           <button
                             type="button"
@@ -356,6 +626,61 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                       </span>
                       {agent.hostLabel && <span className="agent-host">· {agent.hostLabel}</span>}
                     </div>
+
+                    {configChips.length > 0 && !isEditing && (
+                      <div className="agent-config-chips">
+                        {configChips.map(chip => (
+                          <span key={chip} className="agent-config-chip">
+                            {chip}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {isEditing && (
+                      <form className="agent-inline-edit" onSubmit={e => void submitEdit(e, agent)}>
+                        <div className="agent-form-field">
+                          <label className="agent-field-label" htmlFor={`agent-edit-name-${agent.id}`}>
+                            {t('agent.nameLabel')}
+                          </label>
+                          <input
+                            id={`agent-edit-name-${agent.id}`}
+                            type="text"
+                            className="agent-form-input"
+                            value={editName}
+                            disabled={pending}
+                            maxLength={200}
+                            onChange={e => setEditName(e.target.value)}
+                          />
+                        </div>
+
+                        <AgentConfigFields
+                          key={`edit-${agent.id}`}
+                          driver={agent.driver}
+                          value={editConfig}
+                          onChange={setEditConfig}
+                          probe={modelProbes[agent.driver]}
+                          onRefreshModels={() => void fetchDriverModels(agent.driver, true)}
+                          disabled={pending}
+                        />
+
+                        <p className="agent-field-hint">{t('agent.configNextTurnHint')}</p>
+
+                        <div className="agent-form-actions">
+                          <button
+                            type="button"
+                            className="btn ghost xs"
+                            disabled={pending}
+                            onClick={() => setEditingAgentId(null)}
+                          >
+                            {t('common.cancel')}
+                          </button>
+                          <button type="submit" className="btn primary xs" disabled={pending}>
+                            {pending ? t('common.saving') : t('common.save')}
+                          </button>
+                        </div>
+                      </form>
+                    )}
 
                     {authBad && agent.loginMessage && <p className="agent-err-msg">{agent.loginMessage}</p>}
 

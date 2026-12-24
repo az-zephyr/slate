@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import type { AgentConfig } from '@slate/contracts';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
 import {
@@ -19,7 +20,7 @@ import {
 
 export function claudeArgs(
   sessionId?: string,
-  opts?: { streamPartial?: boolean; skipPermissions?: boolean; addDirs?: string[] },
+  opts?: { streamPartial?: boolean; skipPermissions?: boolean; addDirs?: string[]; config?: AgentConfig },
 ) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
   if (opts?.skipPermissions) {
@@ -32,7 +33,10 @@ export function claudeArgs(
     args.push('--add-dir', dir);
   }
   if (opts?.streamPartial) args.push('--include-partial-messages');
-  if (process.env.CLAUDE_MODEL) args.push('--model', process.env.CLAUDE_MODEL);
+  const model = opts?.config?.model ?? process.env.CLAUDE_MODEL;
+  if (model) args.push('--model', model);
+  const effort = opts?.config?.effort ?? process.env.CLAUDE_EFFORT;
+  if (effort) args.push('--effort', effort);
   if (sessionId) args.push('--resume', sessionIdSchema.parse(sessionId));
   return args;
 }
@@ -191,6 +195,7 @@ export function createClaudeCodeDriver(): CliDriver {
         streamPartial: options.streamPartial,
         skipPermissions: options.skipPermissions,
         addDirs: options.addDirs,
+        config: options.config,
       });
       const env = baseEnv(options.binDir, ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']);
       const startedAt = new Date().toISOString();

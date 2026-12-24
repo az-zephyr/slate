@@ -10,12 +10,12 @@
 - `apps/web`（`@slate/web`）：二态（未完成 / 已完成）自适应卡片墙与多 Agent 协作信号筛选（运行中 / 待拍板 / 未读）、AI 建卡与手动建卡弹窗、停靠式项目助手面板、单栏活文档 + Issue 评论区与待确认决策抽屉、独立只读审计弹窗与本机 Agent 管理面板。
 - `scripts/slate-cli.mjs` & `skills/slate-card/SKILL.md`：供本地 CLI 调用的统一 `slate` 工具与协作说明。
 
-## 数据模型（`001`–`015` 迁移）
+## 数据模型（`001`–`019` 迁移）
 
 | 表 | 职责 |
 | --- | --- |
 | `projects` | 项目、绑定真实本机目录 `root_path`、项目默认 Agent `default_agent_id` 与工作区隔离策略 `parallel_mode` |
-| `agents` | 已注册的本地 CLI Agent（`codex / claude-code / antigravity / pi-agent`，`015_relax_driver_check.sql` 起以小写安全 slug 结构约束兜底）、Bearer 凭据哈希、`auth_mode`、心跳在线态与登录态 |
+| `agents` | 已注册的本地 CLI Agent（`codex / claude-code / antigravity / pi-agent`，`015_relax_driver_check.sql` 起以小写安全 slug 结构约束兜底）、实例级运行参数 `config`（`019_agent_config.sql`，含 `model / effort / provider`）、Bearer 凭据哈希、`auth_mode`、心跳在线态与登录态 |
 | `agent_login_requests` | 仅用于 `device_flow` 类驱动（如 Codex）的设备授权登录流程 |
 | `cards` | 人机共编的任务卡片：标题、Markdown `body`、`status (open/done)`（`017_simplify_card_status.sql` 收敛为人类二态生命周期标记）、优先级、可选预设颜色 `color (red/orange/yellow/green/blue/purple/gray)`（`010_card_color.sql`）、标签、`checklist`、`outputs`、卡片默认 Agent `default_agent_id`（`004_card_default_agent.sql`）、看板自由摆放坐标 `wall_placements` 与人类已读游标 `human_read_seq`（`018_card_board_state.sql`，支持跨端/远程一致同步）、父子关系与归档 |
 | `card_revisions` | 每次卡片内容编辑自动保存的只读 `before_snapshot / after_snapshot` 审计快照 |

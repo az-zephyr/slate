@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { type DriverType, driverTypeSchema } from '@slate/contracts';
 import { runAgentProcess } from './cli.js';
-import { DRIVER_SPECS, detectInstalledDrivers } from './drivers/index.js';
+import { createDriver, DRIVER_SPECS, detectInstalledDrivers } from './drivers/index.js';
 import { discoverValidCredentials, loadCredential } from './local.js';
 
 const rawArgs = process.argv.slice(2);
@@ -15,6 +15,7 @@ const { values } = parseArgs({
     project: { type: 'string' },
     credential: { type: 'string' },
     detect: { type: 'boolean', default: false },
+    'list-models': { type: 'string' },
     optional: { type: 'boolean', default: false },
     report: { type: 'boolean', default: false },
   },
@@ -28,6 +29,26 @@ function emitReport(payload: Record<string, unknown>, force = false) {
 
 if (values.detect) {
   emitReport({ event: 'detected', drivers: detectInstalledDrivers() }, true);
+  process.exit(0);
+}
+
+if (values['list-models']) {
+  const driverType = driverTypeSchema.parse(values['list-models']);
+  const driver = createDriver(driverType);
+  if (!driver.listModels) {
+    process.stdout.write(`SLATE_MODELS:${JSON.stringify({ driver: driverType, supported: false, models: [] })}\n`);
+    process.exit(0);
+  }
+  const ac = new AbortController();
+  try {
+    const models = await driver.listModels(ac.signal);
+    process.stdout.write(`SLATE_MODELS:${JSON.stringify({ driver: driverType, supported: true, models })}\n`);
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    process.stdout.write(
+      `SLATE_MODELS:${JSON.stringify({ driver: driverType, supported: true, models: [], error })}\n`,
+    );
+  }
   process.exit(0);
 }
 

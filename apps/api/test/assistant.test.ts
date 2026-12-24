@@ -282,6 +282,7 @@ describe('Project Assistant & AI Drafting API', () => {
       authMode: regCodex.agent.authMode,
       projectId: regCodex.agent.projectId as string | null,
       enabled: true,
+      config: {},
     };
 
     await streamAssistantRunDelta(

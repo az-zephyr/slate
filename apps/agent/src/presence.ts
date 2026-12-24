@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
-import type { AgentLoginProgress, AgentPresenceAck } from '@slate/contracts';
+import type { AgentConfig, AgentLoginProgress, AgentPresenceAck } from '@slate/contracts';
 import { type BoardApi, isCredentialInvalidError } from './api.js';
 import type { CliDriver } from './drivers/index.js';
 
@@ -42,6 +42,7 @@ export class AgentPresenceReporter {
     },
     private readonly log: (msg: string) => void = () => {},
     private readonly onCredentialInvalid?: () => void,
+    private readonly onProfileSync?: (profile: { name?: string; config?: AgentConfig }) => void,
   ) {}
 
   async start() {
@@ -59,6 +60,10 @@ export class AgentPresenceReporter {
 
   command = () => {
     void this.report({ forceAuthCheck: true });
+  };
+
+  syncProfile = () => {
+    void this.report();
   };
 
   report(options?: { forceAuthCheck?: boolean }): Promise<void> {
@@ -84,7 +89,15 @@ export class AgentPresenceReporter {
             loginState: auth.loginState,
             ...(auth.loginMessage ? { loginMessage: auth.loginMessage } : {}),
           });
-          if (!this.stopping.signal.aborted) this.acceptLogin(ack.pendingLoginRequest);
+          if (!this.stopping.signal.aborted) {
+            if (ack.agentName !== undefined || ack.agentConfig !== undefined) {
+              this.onProfileSync?.({
+                ...(ack.agentName !== undefined ? { name: ack.agentName } : {}),
+                ...(ack.agentConfig !== undefined ? { config: ack.agentConfig } : {}),
+              });
+            }
+            this.acceptLogin(ack.pendingLoginRequest);
+          }
         } catch (err) {
           if (isCredentialInvalidError(err)) {
             this.onCredentialInvalid?.();

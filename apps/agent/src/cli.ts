@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { type DriverType, driverTypeSchema } from '@slate/contracts';
+import { type AgentConfig, type DriverType, driverTypeSchema } from '@slate/contracts';
 import { BoardApi } from './api.js';
 import { AssistantRunner } from './assistant.js';
 import { createDriver } from './drivers/index.js';
@@ -36,10 +36,16 @@ export async function runAgentProcess(options: {
 
   const driver = createDriver(credential.driver);
   const api = new BoardApi(credential);
+  const runtimeProfile: { name: string; config: AgentConfig } = {
+    name: credential.name,
+    config: {},
+  };
   let presence: AgentPresenceReporter | undefined;
   const loop = new AgentLoop(api, driver, {
     agentId: credential.agentId,
     agentName: credential.name,
+    getAgentName: () => runtimeProfile.name,
+    getAgentConfig: () => runtimeProfile.config,
     credentialFile: file,
     cursorFile: path.join(local, `agent-cursor-${credential.agentId}.json`),
     sessionsFile: path.join(local, `agent-sessions-${credential.agentId}.json`),
@@ -57,7 +63,7 @@ export async function runAgentProcess(options: {
   const handleCredentialInvalid = () => {
     if (credentialInvalidated || stopSignal.aborted) return;
     credentialInvalidated = true;
-    console.log(`[${credential.name}] 凭据已失效或 Agent 已被移除，停止接入进程`);
+    console.log(`[${runtimeProfile.name}] 凭据已失效或 Agent 已被移除，停止接入进程`);
     internalStop.abort();
   };
 
@@ -65,12 +71,18 @@ export async function runAgentProcess(options: {
     api,
     driver,
     loop,
-    msg => console.log(`[${credential.name}] ${msg}`),
+    msg => console.log(`[${runtimeProfile.name}] ${msg}`),
     handleCredentialInvalid,
+    profile => {
+      if (profile.name) runtimeProfile.name = profile.name;
+      if (profile.config) runtimeProfile.config = profile.config;
+    },
   );
   const assistant = new AssistantRunner(api, driver, {
     agentId: credential.agentId,
     agentName: credential.name,
+    getAgentName: () => runtimeProfile.name,
+    getAgentConfig: () => runtimeProfile.config,
     credentialFile: file,
     recordsDir,
     onAuthChanged: () => {
@@ -90,17 +102,17 @@ export async function runAgentProcess(options: {
     await loop.init();
     await presence.start();
     if (stopSignal.aborted) return;
-    options.onReady?.({ agentId: credential.agentId, name: credential.name, driver: credential.driver });
+    options.onReady?.({ agentId: credential.agentId, name: runtimeProfile.name, driver: credential.driver });
     const bin = driver.binaryPath() ?? '未找到可执行文件';
     const scopeSuffix = credential.projectId ? ` · 项目=${credential.projectId}` : '';
     console.log(
-      `[${credential.name}] 已接入看板 (${credential.driver})${scopeSuffix} · CLI=${bin} · 凭据=${path.basename(file)}`,
+      `[${runtimeProfile.name}] 已接入看板 (${credential.driver})${scopeSuffix} · CLI=${bin} · 凭据=${path.basename(file)}`,
     );
     await watchEvents(
       loop,
       api.eventStream.bind(api),
       stopSignal,
-      msg => console.log(`[${credential.name}] ${msg}`),
+      msg => console.log(`[${runtimeProfile.name}] ${msg}`),
       presence,
       assistant,
       handleCredentialInvalid,

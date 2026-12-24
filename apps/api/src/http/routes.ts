@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 import {
+  type AgentDriverModelsResponse,
   type AgentRedetectResult,
   agentLoginProgressSchema,
   agentPresenceReportSchema,
@@ -27,6 +28,7 @@ import {
   cardUpdateSchema,
   commentCreateSchema,
   type DriverType,
+  driverTypeSchema,
   type LocalDirectoryPickResult,
   localDirectoryPickSchema,
   type Project,
@@ -48,6 +50,7 @@ import {
 import { type Pool, transaction } from '../db/pool.js';
 import {
   cancelAgentLogin,
+  DEFAULT_MAX_AGENTS_TOTAL,
   deleteAgent,
   listAgents,
   pickFallbackProjectDefaultAgent,
@@ -230,6 +233,7 @@ export function registerRoutes(
     pickDirectory?: (initialPath?: string) => Promise<LocalDirectoryPickResult>;
     redetectAgents?: () => Promise<AgentRedetectResult>;
     detectDrivers?: () => Promise<DriverType[]>;
+    listDriverModels?: (driver: DriverType, options?: { refresh?: boolean }) => Promise<AgentDriverModelsResponse>;
     launchAgentCredential?: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
     maxAgentsTotal?: number;
   },
@@ -760,6 +764,28 @@ export function registerRoutes(
       throw new HttpError(403, 'This agent does not have access to this project');
     }
     return { agents: await listAgents(pool, effectiveProjectId) };
+  });
+
+  app.get('/v1/agents/drivers', async request => {
+    requireHuman(request, 'inspect installed local CLI drivers');
+    const installed = options.detectDrivers ? await options.detectDrivers() : [];
+    const countRow = (await pool.query<{ c: number }>('SELECT COUNT(*) AS c FROM agents')).rows[0];
+    return {
+      installed,
+      all: [...driverTypeSchema.options],
+      totalAgents: Number(countRow?.c ?? 0),
+      maxAgentsTotal: options.maxAgentsTotal ?? DEFAULT_MAX_AGENTS_TOTAL,
+    };
+  });
+
+  app.get('/v1/agents/drivers/:driver/models', async request => {
+    requireHuman(request, 'inspect available driver models');
+    const driver = driverTypeSchema.parse((request.params as Record<string, string>).driver);
+    const query = z.object({ refresh: optionalQueryBoolean }).strict().parse(request.query);
+    if (!options.listDriverModels) {
+      return { driver, supported: false, models: [] } satisfies AgentDriverModelsResponse;
+    }
+    return options.listDriverModels(driver, { refresh: query.refresh === true });
   });
 
   app.get('/v1/agents/me', async request => {
