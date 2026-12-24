@@ -1,4 +1,5 @@
 import {
+  AGENT_DEFAULT_NAME_POOL,
   type AgentConfig,
   type AgentDriverModelsResponse,
   type AgentDriversResponse,
@@ -9,7 +10,7 @@ import {
   driverLabels,
   type Project,
 } from '@slate/contracts';
-import { KeyRound, Pause, Play, Plus, RefreshCw, SlidersHorizontal, Star, Trash2, X } from 'lucide-react';
+import { KeyRound, Pause, Play, Plus, RefreshCw, Shuffle, SlidersHorizontal, Star, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   AgentConfigFields,
@@ -67,6 +68,29 @@ function summarizeRedetect(
   const colon = locale === 'en' ? ': ' : '：';
   const error = result.failed.map(f => `${driverLabels[f.driver]}${colon}${f.message}`).join(sep);
   return { notice: parts.join(sep), error };
+}
+
+function pickSuggestedShortName(agents: AgentInfo[], exclude?: string): string {
+  const taken = new Set<string>();
+  for (const agent of agents) {
+    const trimmed = agent.name.trim();
+    if (trimmed) taken.add(trimmed.toLowerCase());
+  }
+  const excludeKey = exclude?.trim().toLowerCase();
+  const pickRandom = (list: readonly string[]) => list[Math.floor(Math.random() * list.length)]!;
+
+  const baseCandidates = AGENT_DEFAULT_NAME_POOL.filter(n => !taken.has(n.toLowerCase()));
+  if (baseCandidates.length > 0) {
+    const distinct = excludeKey ? baseCandidates.filter(n => n.toLowerCase() !== excludeKey) : baseCandidates;
+    return pickRandom(distinct.length > 0 ? distinct : baseCandidates);
+  }
+  for (let suffix = 2; ; suffix += 1) {
+    const suffixed = AGENT_DEFAULT_NAME_POOL.map(n => `${n} #${suffix}`).filter(n => !taken.has(n.toLowerCase()));
+    if (suffixed.length > 0) {
+      const distinct = excludeKey ? suffixed.filter(n => n.toLowerCase() !== excludeKey) : suffixed;
+      return pickRandom(distinct.length > 0 ? distinct : suffixed);
+    }
+  }
 }
 
 export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, onOpenCard }: AgentDrawerProps) {
@@ -142,7 +166,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
     setCreating(true);
     setError('');
     setNotice('');
-    setCreateName('');
+    setCreateName(pickSuggestedShortName(agents));
     setCreateConfig({});
     setLoadingDrivers(true);
     try {
@@ -441,9 +465,21 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                   </div>
 
                   <div className="agent-form-field">
-                    <label className="agent-field-label" htmlFor="agent-create-name">
-                      {t('agent.nameLabel')}
-                    </label>
+                    <div className="agent-field-header">
+                      <label className="agent-field-label" htmlFor="agent-create-name">
+                        {t('agent.nameLabel')}
+                      </label>
+                      <button
+                        type="button"
+                        className="agent-field-refresh"
+                        disabled={pending}
+                        onClick={() => setCreateName(pickSuggestedShortName(agents, createName))}
+                        title={t('agent.shuffleName')}
+                      >
+                        <Shuffle size={11} />
+                        <span>{t('agent.shuffleName')}</span>
+                      </button>
+                    </div>
                     <input
                       id="agent-create-name"
                       type="text"

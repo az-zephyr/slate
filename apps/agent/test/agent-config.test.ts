@@ -1,8 +1,8 @@
 import type { AgentPresenceAck } from '@slate/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { agyArgs, parseAgyModelsOutput } from '../src/drivers/antigravity.js';
-import { claudeArgs } from '../src/drivers/claude-code.js';
-import { codexArgs } from '../src/drivers/codex.js';
+import { claudeArgs, parseClaudeHelpModelAliases } from '../src/drivers/claude-code.js';
+import { codexArgs, parseCodexModelsCache } from '../src/drivers/codex.js';
 import { parsePiModelOptions, piArgs } from '../src/drivers/pi-agent.js';
 import type { CliDriver } from '../src/drivers/types.js';
 import { AgentPresenceReporter } from '../src/presence.js';
@@ -77,6 +77,26 @@ describe('Agent instance config, model parsing & profile hot-sync', () => {
     expect(parsePiModelOptions(piRaw)).toEqual([
       { id: 'gpt-6-sol', provider: 'openai-codex', label: 'openai-codex/gpt-6-sol' },
       { id: 'claude-opus', provider: 'anthropic', label: 'anthropic/claude-opus' },
+    ]);
+
+    const codexCache = JSON.stringify({
+      models: [
+        { slug: 'gpt-6-sol', display_name: 'GPT-6-Sol', visibility: 'list', priority: 2 },
+        { slug: 'gpt-reserve', display_name: 'GPT-Reserve', visibility: 'hide', priority: 0 },
+        { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3-Astra', visibility: 'list', priority: 1 },
+      ],
+    });
+    expect(parseCodexModelsCache(codexCache)).toEqual([
+      { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' },
+      { id: 'gpt-6-sol', label: 'GPT-6-Sol' },
+    ]);
+
+    const claudeHelp = `  --model <model>  Provide an alias (e.g. 'opus', 'sonnet') or full name ('claude-sonnet-4-6').`;
+    expect(parseClaudeHelpModelAliases(claudeHelp)).toEqual([
+      { id: 'opus', label: 'Opus' },
+      { id: 'sonnet', label: 'Sonnet' },
+      { id: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
+      { id: 'haiku', label: 'Haiku' },
     ]);
   });
 

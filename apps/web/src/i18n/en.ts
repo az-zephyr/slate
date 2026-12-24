@@ -307,6 +307,7 @@ export const en: Record<MessageKey, string> = {
   'agent.driverLabel': 'CLI Driver',
   'agent.driverNotInstalled': 'Not installed',
   'agent.nameLabel': 'Agent Name',
+  'agent.shuffleName': 'Shuffle',
   'agent.createNamePlaceholder': 'Leave blank for a short name (e.g. Atlas / Nova / Sage)',
   'agent.nameRequired': 'Agent name is required',
   'agent.editTooltip': 'Rename & configure model',

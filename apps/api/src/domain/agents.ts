@@ -2,6 +2,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  AGENT_DEFAULT_NAME_POOL,
   type AgentConfig,
   type AgentIdentity,
   type AgentInfo,
@@ -68,58 +69,7 @@ async function writeAtomicJsonFile(file: string, value: unknown) {
   }
 }
 
-export const AGENT_DEFAULT_NAME_POOL = [
-  'Amber',
-  'Ash',
-  'Aspen',
-  'Atlas',
-  'Bay',
-  'Birch',
-  'Brook',
-  'Cedar',
-  'Clay',
-  'Cloud',
-  'Cove',
-  'Dawn',
-  'Dew',
-  'Dune',
-  'Dusk',
-  'Echo',
-  'Elm',
-  'Fern',
-  'Flint',
-  'Frost',
-  'Gale',
-  'Glen',
-  'Grove',
-  'Halo',
-  'Haze',
-  'Heath',
-  'Ivy',
-  'Larch',
-  'Lark',
-  'Leaf',
-  'Lyra',
-  'Mist',
-  'Moss',
-  'Nova',
-  'Oak',
-  'Onyx',
-  'Opal',
-  'Orion',
-  'Peak',
-  'Pine',
-  'Quartz',
-  'Rain',
-  'Reed',
-  'Ridge',
-  'River',
-  'Sage',
-  'Sky',
-  'Sol',
-  'Tide',
-  'Vega',
-] as const;
+export { AGENT_DEFAULT_NAME_POOL };
 
 export function pickNextAgentName(
   existingNames: Iterable<string>,

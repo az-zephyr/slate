@@ -1,7 +1,8 @@
 import { statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import type { AgentConfig, CardRunStepInput } from '@slate/contracts';
+import type { AgentConfig, AgentDriverModelOption, CardRunStepInput } from '@slate/contracts';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
 import {
@@ -47,6 +48,39 @@ export function codexArgs(
     args.push('resume', sessionIdSchema.parse(sessionId));
   }
   return [...args, '-'];
+}
+
+export function parseCodexModelsCache(raw: string): AgentDriverModelOption[] {
+  try {
+    const parsed = JSON.parse(raw) as {
+      models?: Array<{
+        slug?: unknown;
+        display_name?: unknown;
+        visibility?: unknown;
+        priority?: unknown;
+      }>;
+    };
+    if (!Array.isArray(parsed.models)) return [];
+    const visible = parsed.models
+      .filter(m => m && typeof m.slug === 'string' && m.slug.trim() && m.visibility !== 'hide')
+      .map((m, index) => ({
+        id: (m.slug as string).trim(),
+        label: typeof m.display_name === 'string' && m.display_name.trim() ? m.display_name.trim() : undefined,
+        priority: typeof m.priority === 'number' && Number.isFinite(m.priority) ? m.priority : index,
+        index,
+      }))
+      .sort((a, b) => a.priority - b.priority || a.index - b.index);
+    const seen = new Set<string>();
+    const options: AgentDriverModelOption[] = [];
+    for (const item of visible) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      options.push(item.label ? { id: item.id, label: item.label } : { id: item.id });
+    }
+    return options;
+  } catch {
+    return [];
+  }
 }
 
 export function parseCodexLoginStatus(output: string, code: number | null): AuthCheckResult {
@@ -313,6 +347,16 @@ export function createCodexDriver(): CliDriver {
 
     startDeviceLogin(signal, onOutput) {
       return spawnLoginCmd(['login', '--device-auth'], signal, onOutput);
+    },
+
+    async listModels(_signal: AbortSignal): Promise<AgentDriverModelOption[]> {
+      const codexHome = process.env.CODEX_HOME?.trim() || path.join(homedir(), '.codex');
+      try {
+        const raw = await readFile(path.join(codexHome, 'models_cache.json'), 'utf8');
+        return parseCodexModelsCache(raw);
+      } catch {
+        return [];
+      }
     },
 
     parseDeviceOutput: parseCodexDeviceOutput,

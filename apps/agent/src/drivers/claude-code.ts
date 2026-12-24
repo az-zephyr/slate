@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import type { AgentConfig } from '@slate/contracts';
+import type { AgentConfig, AgentDriverModelOption } from '@slate/contracts';
 import { atomicJson } from '../local.js';
 import { sessionIdSchema } from '../sessions.js';
 import {
@@ -39,6 +39,30 @@ export function claudeArgs(
   if (effort) args.push('--effort', effort);
   if (sessionId) args.push('--resume', sessionIdSchema.parse(sessionId));
   return args;
+}
+
+const DEFAULT_CLAUDE_MODEL_ALIASES = ['sonnet', 'opus', 'haiku'] as const;
+
+export function parseClaudeHelpModelAliases(helpOutput: string): AgentDriverModelOption[] {
+  const cleaned = stripAnsi(helpOutput);
+  const blockMatch = cleaned.match(/--model\s+<model>[\s\S]{0,400}/i);
+  const block = blockMatch?.[0] ?? '';
+  const discovered: string[] = [];
+  for (const match of block.matchAll(/'([a-z0-9][a-z0-9._-]{1,40})'/gi)) {
+    const token = match[1]?.trim();
+    if (token) discovered.push(token);
+  }
+  const ordered = [...discovered, ...DEFAULT_CLAUDE_MODEL_ALIASES];
+  const seen = new Set<string>();
+  const options: AgentDriverModelOption[] = [];
+  for (const id of ordered) {
+    const key = id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const label = /^[a-z]+$/i.test(id) ? id.charAt(0).toUpperCase() + id.slice(1) : id;
+    options.push({ id, label });
+  }
+  return options;
 }
 
 export function parseClaudeAuthStatus(output: string, code: number | null): AuthCheckResult {
@@ -174,6 +198,40 @@ export function createClaudeCodeDriver(): CliDriver {
         cachedAuth = { result: parsed, fingerprint };
       }
       return parsed;
+    },
+
+    async listModels(signal: AbortSignal): Promise<AgentDriverModelOption[]> {
+      const bin = resolveBin();
+      if (!bin) return [];
+      const combined = AbortSignal.any([signal, AbortSignal.timeout(5_000)]);
+      let output = '';
+      await new Promise<void>(resolve => {
+        if (combined.aborted) {
+          resolve();
+          return;
+        }
+        const env = baseEnv();
+        const child = spawnCli(bin, ['--help'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        let clearKill: (() => void) | undefined;
+        const stop = () => {
+          clearKill = killProcessTree(child);
+        };
+        combined.addEventListener('abort', stop, { once: true });
+        for (const s of [child.stdout, child.stderr]) {
+          s.setEncoding('utf8');
+          s.on('data', (chunk: string) => {
+            output = (output + chunk).slice(-32_768);
+          });
+        }
+        const finish = () => {
+          clearKill?.();
+          combined.removeEventListener('abort', stop);
+          resolve();
+        };
+        child.on('error', finish);
+        child.on('close', finish);
+      });
+      return parseClaudeHelpModelAliases(output);
     },
 
     async run(options: DriverRunOptions): Promise<DriverRunResult> {
