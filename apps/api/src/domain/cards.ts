@@ -26,6 +26,7 @@ import { getCardDetail } from './cards/queries.js';
 import {
   appendEvent,
   assertAgentProjectAccess,
+  assertCardParticipantCapacity,
   buildCardSummary,
   type EventRow,
   getEffectiveCardDefaultAgent,
@@ -147,6 +148,7 @@ export async function createCard(
         targetActorIds = mentionAgents.map(a => a.id);
         routingReason = 'mention';
       }
+      await assertCardParticipantCapacity(client, cardId, [actor.id, ...targetActorIds]);
       await touchParticipant(client, cardId, actor.id, `创建了任务卡片「${input.title}」`);
     }
 

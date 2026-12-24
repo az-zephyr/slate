@@ -190,6 +190,7 @@ interface CardCommentsSectionProps {
   comments: CardEvent[];
   agents: AgentInfo[];
   projectAgents: AgentInfo[];
+  participantIds: string[];
   effectiveDefaultAgent: AgentInfo | null;
   pending: boolean;
   onSubmitComment: (payload: CommentCreateInput) => Promise<string | null>;
@@ -202,6 +203,7 @@ export function CardCommentsSection({
   comments,
   agents,
   projectAgents,
+  participantIds,
   effectiveDefaultAgent,
   pending,
   onSubmitComment,
@@ -491,6 +493,7 @@ export function CardCommentsSection({
         cardId={cardId}
         projectId={projectId}
         projectAgents={projectAgents}
+        participantIds={participantIds}
         agentById={agentById}
         effectiveDefaultAgent={effectiveDefaultAgent}
         pending={pending}

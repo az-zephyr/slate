@@ -75,6 +75,7 @@ interface CardCommentComposerProps {
   cardId: string;
   projectId: string;
   projectAgents: AgentInfo[];
+  participantIds: string[];
   agentById: ReadonlyMap<string, AgentInfo>;
   effectiveDefaultAgent: AgentInfo | null;
   pending: boolean;
@@ -97,6 +98,7 @@ export function CardCommentComposer({
   cardId,
   projectId,
   projectAgents,
+  participantIds,
   agentById,
   effectiveDefaultAgent,
   pending,
@@ -160,8 +162,8 @@ export function CardCommentComposer({
   const enabledProjectAgents = useMemo(() => projectAgents.filter(a => a.enabled), [projectAgents]);
 
   const mentionOptions = useMemo(
-    () => buildMentionOptions(projectAgents, mentionQuery, COMMENT_MAX_MENTIONS),
-    [projectAgents, mentionQuery],
+    () => buildMentionOptions(projectAgents, mentionQuery, COMMENT_MAX_MENTIONS, participantIds),
+    [projectAgents, mentionQuery, participantIds],
   );
   const activeMentionIdx = mentionIdx < mentionOptions.length ? mentionIdx : 0;
 

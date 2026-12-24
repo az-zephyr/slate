@@ -1,19 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  CardColor,
-  CardDecision,
-  CardEvent,
-  CardEventType,
-  CardOutput,
-  CardParticipant,
-  CardStatus,
-  CardSummary,
-  CardWallPlacements,
-  ChecklistItem,
-  DecisionOption,
-  DriverType,
-  ParticipantOutcome,
-  Priority,
+import {
+  CARD_MAX_PARTICIPANTS,
+  type CardColor,
+  type CardDecision,
+  type CardEvent,
+  type CardEventType,
+  type CardOutput,
+  type CardParticipant,
+  type CardStatus,
+  type CardSummary,
+  type CardWallPlacements,
+  type ChecklistItem,
+  type DecisionOption,
+  type DriverType,
+  type ParticipantOutcome,
+  type Priority,
 } from '@slate/contracts';
 import type { RequestActor } from '../../auth/context.js';
 import type { Client, Pool } from '../../db/pool.js';
@@ -528,7 +529,35 @@ export async function readCardRow(db: Queryable, cardId: string): Promise<CardRo
   return row;
 }
 
+export async function assertCardParticipantCapacity(
+  client: Client,
+  cardId: string,
+  candidateAgentIds: readonly string[],
+) {
+  const uniqueCandidates = [...new Set(candidateAgentIds)];
+  if (uniqueCandidates.length === 0) return;
+  const { rows } = await client.query<{ agent_id: string }>(
+    'SELECT agent_id FROM card_participants WHERE card_id = $1',
+    [cardId],
+  );
+  const existing = new Set(rows.map(r => r.agent_id));
+  let nextTotal = existing.size;
+  for (const id of uniqueCandidates) {
+    if (!existing.has(id)) nextTotal += 1;
+  }
+  if (nextTotal > CARD_MAX_PARTICIPANTS) {
+    const remaining = Math.max(0, CARD_MAX_PARTICIPANTS - existing.size);
+    throw new HttpError(
+      400,
+      remaining > 0
+        ? `A card can have at most ${CARD_MAX_PARTICIPANTS} collaborating agents (${existing.size} already joined; at most ${remaining} more can be added)`
+        : `A card can have at most ${CARD_MAX_PARTICIPANTS} collaborating agents (limit reached)`,
+    );
+  }
+}
+
 export async function touchParticipant(client: Client, cardId: string, agentId: string, activityText?: string) {
+  await assertCardParticipantCapacity(client, cardId, [agentId]);
   await client.query(
     `INSERT INTO card_participants(card_id, agent_id, activity_text, updated_at)
      VALUES($1, $2, $3, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))

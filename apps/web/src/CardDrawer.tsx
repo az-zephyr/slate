@@ -845,6 +845,7 @@ export function CardDrawer({
                 comments={comments}
                 agents={agents}
                 projectAgents={projectAgents}
+                participantIds={card.participants.map(p => p.agentId)}
                 effectiveDefaultAgent={effectiveDefaultAgent}
                 pending={pending}
                 onSubmitComment={submitComment}

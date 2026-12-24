@@ -1,4 +1,10 @@
-import { type AgentInfo, type CardEvent, type ChecklistOp, COMMENT_MAX_MENTIONS } from '@slate/contracts';
+import {
+  type AgentInfo,
+  CARD_MAX_PARTICIPANTS,
+  type CardEvent,
+  type ChecklistOp,
+  COMMENT_MAX_MENTIONS,
+} from '@slate/contracts';
 
 export type PatchCardFn = (
   body: Record<string, unknown>,
@@ -91,16 +97,29 @@ export function filterMentionCandidates(projectAgents: readonly AgentInfo[], que
 }
 
 /**
- * Select enabled project agents targeted by `@All`, capped to the server-side
- * mention limit (preferring online agents if the project exceeds the cap).
+ * Select enabled project agents targeted by `@All`, respecting both the
+ * per-comment mention cap and the single-card participant limit (keeping
+ * already-joined participants first, then preferring online agents).
  */
 export function getAllMentionTargets(
   projectAgents: readonly AgentInfo[],
   maxMentions = COMMENT_MAX_MENTIONS,
+  participantIds?: readonly string[],
 ): AgentInfo[] {
   const enabled = projectAgents.filter(a => a.enabled);
-  if (enabled.length <= maxMentions) return enabled;
-  return [...enabled.filter(a => a.online), ...enabled.filter(a => !a.online)].slice(0, maxMentions);
+  const existingSet = new Set(participantIds ?? []);
+  if (existingSet.size === 0) {
+    if (enabled.length <= maxMentions) return enabled;
+    return [...enabled.filter(a => a.online), ...enabled.filter(a => !a.online)].slice(0, maxMentions);
+  }
+  const joinedEnabled = enabled.filter(a => existingSet.has(a.id));
+  const newEnabled = enabled.filter(a => !existingSet.has(a.id));
+  const remainingSlots = Math.max(0, CARD_MAX_PARTICIPANTS - existingSet.size);
+  const pickedNew =
+    newEnabled.length <= remainingSlots
+      ? newEnabled
+      : [...newEnabled.filter(a => a.online), ...newEnabled.filter(a => !a.online)].slice(0, remainingSlots);
+  return [...joinedEnabled, ...pickedNew].slice(0, maxMentions);
 }
 
 /**
@@ -122,10 +141,11 @@ export function buildMentionOptions(
   projectAgents: readonly AgentInfo[],
   query: string | null,
   maxMentions = COMMENT_MAX_MENTIONS,
+  participantIds?: readonly string[],
 ): MentionOption[] {
   if (query === null) return [];
   const options: MentionOption[] = [];
-  const allTargets = getAllMentionTargets(projectAgents, maxMentions);
+  const allTargets = getAllMentionTargets(projectAgents, maxMentions, participantIds);
   if (matchesAllMentionQuery(query, allTargets.length)) {
     options.push({ kind: 'all', agents: allTargets });
   }

@@ -146,6 +146,16 @@ test('buildMentionOptions prepends @All when >=2 enabled agents match query and 
     ['on-1', 'on-2'],
   );
 
+  // Respects existing card participants (10-agent single-card cap): keeps joined enabled agents and fills only remaining slots
+  const twelve = Array.from({ length: 12 }, (_, i) =>
+    makeAgent({ id: `ag-${i + 1}`, name: `Agent ${i + 1}`, enabled: true, online: i >= 10 }),
+  );
+  const existingNine = twelve.slice(0, 9).map(a => a.id);
+  assert.deepEqual(
+    getAllMentionTargets(twelve, 10, existingNine).map(a => a.id),
+    [...existingNine, 'ag-11'],
+  );
+
   // Merging mentions deduplicates and enforces maxMentions
   assert.deepEqual(mergeMentionIds(['a-codex'], ['a-codex', 'a-agy', 'a-extra'], 2), ['a-codex', 'a-agy']);
 });

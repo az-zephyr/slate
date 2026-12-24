@@ -20,6 +20,7 @@ import { finalizeCardRun, stopRunningCardRuns, upsertCardRunStart } from './runs
 import {
   appendEvent,
   assertAgentProjectAccess,
+  assertCardParticipantCapacity,
   bodyPreview,
   decodeEvent,
   type EventRow,
@@ -128,7 +129,12 @@ export async function addComment(
         targetActorIds = mentionAgents.map(a => a.id);
         routingReason = 'mention';
       }
+      await assertCardParticipantCapacity(client, cardId, [actor.id, ...targetActorIds]);
       await touchParticipant(client, cardId, actor.id, bodyPreview(input.text || '添加了附件评论'));
+    }
+
+    if (actor.kind === 'human' && targetActorIds.length > 0) {
+      await assertCardParticipantCapacity(client, cardId, targetActorIds);
     }
 
     await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
@@ -197,6 +203,8 @@ export async function requestCardClarify(
         throw new HttpError(400, 'No enabled agent is configured to clarify this card');
       }
     }
+
+    await assertCardParticipantCapacity(client, cardId, [targetAgent.id]);
 
     const note = input.note?.trim() || '';
 
@@ -320,6 +328,8 @@ export async function retryCardAgent(
       throw new HttpError(409, `Agent "${agent.name}" is already processing this card`);
     }
 
+    await assertCardParticipantCapacity(client, cardId, [agent.id]);
+
     const previousOutcome = participant?.last_outcome || null;
     const previousSummary = participant?.last_outcome_summary || null;
 
@@ -401,6 +411,8 @@ export async function startCardAgent(
       throw new HttpError(409, `Agent "${agent.name}" is already processing this card`);
     }
 
+    await assertCardParticipantCapacity(client, cardId, [agent.id]);
+
     await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
       cardId,
     ]);
@@ -434,6 +446,7 @@ export async function reportProcessing(
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
     assertAgentProjectAccess(actor, current.project_id);
+    await assertCardParticipantCapacity(client, cardId, [actor.id]);
     await client.query(
       `INSERT INTO card_participants(card_id, agent_id, activity_text, work_dir, branch, processing_event_id, processing_until, updated_at)
        VALUES($1, $2, $3, $4, $5, $6, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+120 seconds'), strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))

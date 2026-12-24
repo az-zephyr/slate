@@ -19,7 +19,7 @@
 | `agent_login_requests` | 仅用于 `device_flow` 类驱动（如 Codex）的设备授权登录流程 |
 | `cards` | 人机共编的任务卡片：标题、Markdown `body`、`status (open/done)`（`017_simplify_card_status.sql` 收敛为人类二态生命周期标记）、优先级、可选预设颜色 `color (red/orange/yellow/green/blue/purple/gray)`（`010_card_color.sql`）、标签、`checklist`、`outputs`、卡片默认 Agent `default_agent_id`（`004_card_default_agent.sql`）、看板自由摆放坐标 `wall_placements` 与人类已读游标 `human_read_seq`（`018_card_board_state.sql`，支持跨端/远程一致同步）、父子关系与归档 |
 | `card_revisions` | 每次卡片内容编辑自动保存的只读 `before_snapshot / after_snapshot` 审计快照 |
-| `card_participants` | 单卡多 Agent 实时参与情况、工作目录/分支、120s 可续租的处理租约 `processing_until`，以及上轮执行终态 `last_outcome / last_outcome_event_id / last_outcome_summary`（`007_participant_last_outcome.sql`、`014_drop_participant_state.sql` 移除冗余 `state` 列） |
+| `card_participants` | 单卡多 Agent 实时参与情况（单卡上限 `CARD_MAX_PARTICIPANTS = 10`，与单次 `COMMENT_MAX_MENTIONS = 10` 对齐）、工作目录/分支、120s 可续租的处理租约 `processing_until`，以及上轮执行终态 `last_outcome / last_outcome_event_id / last_outcome_summary`（`007_participant_last_outcome.sql`、`014_drop_participant_state.sql` 移除冗余 `state` 列） |
 | `event_counter / card_events` | 全局单调 `server_seq` 事件流，持久化服务端解析出的 `mentions`、`targetActorIds` 与 `routingReason` |
 | `project_assistant_runs` | 项目级 AI 助手对话与 AI 建卡草稿任务（`002_project_assistant.sql`），记录 `thread_id`、`session_id` 复用、输入附件 `attachment_ids`（`005_card_attachments.sql`）、结构化草稿/提案及已应用的动作 ID |
 | `card_decisions` | Agent 执行卡片遇阻时通过 `slate ask` 发起的结构化待确认决策（`003_card_decisions.sql`），支持选项列表与人一键拍板/忽略 |

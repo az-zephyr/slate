@@ -48,7 +48,8 @@ export const cardPlacementUpdateSchema = z
   .strict();
 export type CardPlacementUpdateInput = z.infer<typeof cardPlacementUpdateSchema>;
 
-export const COMMENT_MAX_MENTIONS = 10;
+export const CARD_MAX_PARTICIPANTS = 10;
+export const COMMENT_MAX_MENTIONS = CARD_MAX_PARTICIPANTS;
 
 export const cardCreateSchema = z
   .object({
