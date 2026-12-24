@@ -1,7 +1,7 @@
 import { type AgentInfo, driverLabels, type Project } from '@slate/contracts';
 import { Check, Folder, FolderOpen, Star } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { pickLocalDirectory } from './api';
+import { isLocalHostClient, pickLocalDirectory } from './api';
 import { DriverGlyph } from './BrandMarks';
 import { useI18n } from './i18n';
 
@@ -194,15 +194,17 @@ export function StatusBarProjectControls({
                   placeholder="~/Documents/my-workspace"
                   disabled={busy}
                 />
-                <button
-                  type="button"
-                  className="btn path-picker-btn compact"
-                  disabled={busy}
-                  onClick={() => void handlePickDirectory()}
-                >
-                  <FolderOpen size={13} />
-                  {picking ? t('projectModal.picking') : t('projectModal.pickDir')}
-                </button>
+                {isLocalHostClient() && (
+                  <button
+                    type="button"
+                    className="btn path-picker-btn compact"
+                    disabled={busy}
+                    onClick={() => void handlePickDirectory()}
+                  >
+                    <FolderOpen size={13} />
+                    {picking ? t('projectModal.picking') : t('projectModal.pickDir')}
+                  </button>
+                )}
               </div>
             </div>
             {popoverError && (

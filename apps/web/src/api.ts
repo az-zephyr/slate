@@ -8,6 +8,20 @@ import type {
 } from '@slate/contracts';
 import { translate } from './i18n';
 
+export const AUTH_REQUIRED_EVENT = 'slate:auth-required';
+
+export function isLocalHostClient(): boolean {
+  if (typeof window === 'undefined') return true;
+  const host = window.location.hostname.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
+function notifyAuthRequired(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
+  }
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -28,6 +42,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith('/auth/')) {
+      notifyAuthRequired();
+    }
     throw new ApiError(
       response.status,
       String(payload.message ?? translate('common.requestFailed', { status: response.status })),
@@ -61,6 +78,9 @@ export async function uploadAttachment(options: {
   });
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
+    if (response.status === 401) {
+      notifyAuthRequired();
+    }
     throw new ApiError(
       response.status,
       String(payload.message ?? translate('attachment.uploadFailedStatus', { status: response.status })),

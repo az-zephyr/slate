@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
-import { ApiError, getAuthStatus, loginWithAccessToken } from './api';
+import { ApiError, AUTH_REQUIRED_EVENT, getAuthStatus, loginWithAccessToken } from './api';
 import { useI18n } from './i18n';
 
 type GateState = 'checking' | 'locked' | 'ready';
@@ -51,6 +51,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [t]);
+
+  useEffect(() => {
+    const onAuthRequired = () => {
+      setError('');
+      setState('locked');
+    };
+    window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+  }, []);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();

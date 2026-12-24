@@ -20,6 +20,7 @@ import {
   stopRemoteTunnel,
 } from './api';
 import { buildRemoteAccessUrl } from './board-state';
+import { copyTextToClipboard } from './clipboard';
 import { useI18n } from './i18n';
 import { QrCodeSvg } from './QrCodeSvg';
 
@@ -138,15 +139,11 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
   }
 
   async function copyText(field: 'url' | 'token' | 'direct', value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedField(field);
-      window.setTimeout(() => {
-        setCopiedField(prev => (prev === field ? null : prev));
-      }, 1600);
-    } catch {
-      /* ignore clipboard denial */
-    }
+    if (!(await copyTextToClipboard(value))) return;
+    setCopiedField(field);
+    window.setTimeout(() => {
+      setCopiedField(prev => (prev === field ? null : prev));
+    }, 1600);
   }
 
   return (

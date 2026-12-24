@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Copy,
   CornerDownRight,
+  Download,
   FileText,
   FolderOpen,
   Reply,
@@ -30,9 +31,10 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { previewAttachment, revealAttachment } from '../api';
+import { isLocalHostClient, previewAttachment, revealAttachment } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
 import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
+import { copyTextToClipboard } from '../clipboard';
 import { type TranslateFn, useI18n } from '../i18n';
 import { type InlineCommentRef, MarkdownContent } from '../MarkdownContent';
 import {
@@ -405,18 +407,14 @@ export function CardCommentsSection({
 
   async function copyQuotedSelection() {
     if (!quotePopover) return;
-    try {
-      await navigator.clipboard.writeText(quotePopover.text);
-      setQuoteCopied(true);
-      window.clearTimeout(quoteCopyTimerRef.current);
-      quoteCopyTimerRef.current = window.setTimeout(() => {
-        setQuoteCopied(false);
-        setQuotePopover(null);
-        window.getSelection()?.removeAllRanges();
-      }, 650);
-    } catch {
-      /* ignore clipboard failure */
-    }
+    if (!(await copyTextToClipboard(quotePopover.text))) return;
+    setQuoteCopied(true);
+    window.clearTimeout(quoteCopyTimerRef.current);
+    quoteCopyTimerRef.current = window.setTimeout(() => {
+      setQuoteCopied(false);
+      setQuotePopover(null);
+      window.getSelection()?.removeAllRanges();
+    }, 650);
   }
 
   useImperativeHandle(ref, () => ({
@@ -439,14 +437,10 @@ export function CardCommentsSection({
   }));
 
   async function copyText(id: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedId(id);
-      window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1800);
-    } catch {
-      /* ignore clipboard failure */
-    }
+    if (!(await copyTextToClipboard(value))) return;
+    setCopiedId(id);
+    window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1800);
   }
 
   async function handleReveal(att: CardAttachment, inLightbox = false) {
@@ -684,39 +678,65 @@ export function CardCommentsSection({
               {evFiles.map(file => {
                 const canPreview = isTextPreviewableAttachment(file);
                 const isCopied = copiedId === file.id;
+                const isLocalHost = isLocalHostClient();
                 return (
                   <div key={file.id} className="comment-file-chip">
-                    <button
-                      type="button"
-                      className="comment-file-main"
-                      disabled={previewLoadingId === file.id || revealingId === file.id}
-                      title={
-                        canPreview
-                          ? t('card.attachments.previewTitle', { filename: file.filename })
-                          : t('card.comments.revealFileTitle', { filename: file.filename })
-                      }
-                      onClick={() => {
-                        if (canPreview) void openCommentFilePreview(file);
-                        else void handleReveal(file);
-                      }}
-                    >
-                      <FileText size={13} aria-hidden="true" />
-                      <span className="comment-file-name">
-                        {previewLoadingId === file.id ? t('common.loading') : file.filename}
-                      </span>
-                      <small className="muted xs comment-file-size">{formatFileSize(file.sizeBytes)}</small>
-                    </button>
-                    <div className="comment-file-tools">
+                    {canPreview || isLocalHost ? (
                       <button
                         type="button"
-                        className="comment-file-tool"
-                        disabled={revealingId === file.id}
-                        title={t('card.attachments.revealTooltip', { path: file.localPath })}
-                        aria-label={t('card.comments.revealFileTitle', { filename: file.filename })}
-                        onClick={() => void handleReveal(file)}
+                        className="comment-file-main"
+                        disabled={previewLoadingId === file.id || revealingId === file.id}
+                        title={
+                          canPreview
+                            ? t('card.attachments.previewTitle', { filename: file.filename })
+                            : t('card.comments.revealFileTitle', { filename: file.filename })
+                        }
+                        onClick={() => {
+                          if (canPreview) void openCommentFilePreview(file);
+                          else void handleReveal(file);
+                        }}
                       >
-                        <FolderOpen size={12} />
+                        <FileText size={13} aria-hidden="true" />
+                        <span className="comment-file-name">
+                          {previewLoadingId === file.id ? t('common.loading') : file.filename}
+                        </span>
+                        <small className="muted xs comment-file-size">{formatFileSize(file.sizeBytes)}</small>
                       </button>
+                    ) : (
+                      <a
+                        href={file.url}
+                        download={file.filename}
+                        className="comment-file-main"
+                        title={t('common.download')}
+                      >
+                        <FileText size={13} aria-hidden="true" />
+                        <span className="comment-file-name">{file.filename}</span>
+                        <small className="muted xs comment-file-size">{formatFileSize(file.sizeBytes)}</small>
+                      </a>
+                    )}
+                    <div className="comment-file-tools">
+                      {isLocalHost ? (
+                        <button
+                          type="button"
+                          className="comment-file-tool"
+                          disabled={revealingId === file.id}
+                          title={t('card.attachments.revealTooltip', { path: file.localPath })}
+                          aria-label={t('card.comments.revealFileTitle', { filename: file.filename })}
+                          onClick={() => void handleReveal(file)}
+                        >
+                          <FolderOpen size={12} />
+                        </button>
+                      ) : (
+                        <a
+                          href={file.url}
+                          download={file.filename}
+                          className="comment-file-tool"
+                          title={t('common.download')}
+                          aria-label={t('common.download')}
+                        >
+                          <Download size={12} />
+                        </a>
+                      )}
                       <button
                         type="button"
                         className="comment-file-tool"
@@ -836,17 +856,23 @@ export function CardCommentsSection({
                 </span>
               </div>
               <div className="lightbox-actions">
-                <button
-                  type="button"
-                  className="lightbox-btn"
-                  disabled={revealingId === activeLightboxImage.id}
-                  onClick={() => void handleReveal(activeLightboxImage, true)}
-                >
-                  <FolderOpen size={14} />{' '}
-                  {revealingId === activeLightboxImage.id
-                    ? t('card.attachments.opening')
-                    : t('card.attachments.revealFull')}
-                </button>
+                {isLocalHostClient() ? (
+                  <button
+                    type="button"
+                    className="lightbox-btn"
+                    disabled={revealingId === activeLightboxImage.id}
+                    onClick={() => void handleReveal(activeLightboxImage, true)}
+                  >
+                    <FolderOpen size={14} />{' '}
+                    {revealingId === activeLightboxImage.id
+                      ? t('card.attachments.opening')
+                      : t('card.attachments.revealFull')}
+                  </button>
+                ) : (
+                  <a href={activeLightboxImage.url} download={activeLightboxImage.filename} className="lightbox-btn">
+                    <Download size={14} /> {t('common.download')}
+                  </a>
+                )}
                 <button
                   type="button"
                   className="lightbox-btn"
@@ -961,9 +987,13 @@ export function CardCommentsSection({
           key={filePreview.attachmentId}
           preview={filePreview.doc}
           localPath={filePreview.doc.localPath}
-          onReveal={async () => {
-            await revealAttachment(filePreview.attachmentId);
-          }}
+          onReveal={
+            isLocalHostClient()
+              ? async () => {
+                  await revealAttachment(filePreview.attachmentId);
+                }
+              : undefined
+          }
           onClose={() => setFilePreview(null)}
         />
       )}

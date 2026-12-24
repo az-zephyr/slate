@@ -1,6 +1,7 @@
 import type { CardColor, CardEvent, CardRevision, CardStatus, ChecklistItem, Priority } from '@slate/contracts';
 import { ArrowRight, Check, CircleCheck, CircleHelp, Copy, FileDiff, ListTree, Play, RotateCw, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { copyTextToClipboard } from '../clipboard';
 import { getCardColorLabel, getCardStatusLabel, getPriorityLabel, type TranslateFn, useI18n } from '../i18n';
 import { formatEventTime } from './utils';
 
@@ -178,14 +179,10 @@ export function CardAuditModal({ open, auditEvents, revisions, onClose }: CardAu
 
   async function copyOldContent(rev: CardRevision, fields: string[]) {
     const text = fields.map(f => formatSnapshotField(rev.beforeSnapshot, f, t)).join('\n\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedRevId(rev.id);
-      window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => setCopiedRevId(prev => (prev === rev.id ? null : prev)), 1800);
-    } catch {
-      /* ignore clipboard failure */
-    }
+    if (!(await copyTextToClipboard(text))) return;
+    setCopiedRevId(rev.id);
+    window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopiedRevId(prev => (prev === rev.id ? null : prev)), 1800);
   }
 
   return (

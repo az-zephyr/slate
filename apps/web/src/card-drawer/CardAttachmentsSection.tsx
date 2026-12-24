@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   Eye,
   FileText,
   FolderOpen,
@@ -23,7 +24,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { deleteAttachment, previewAttachment, revealAttachment, uploadAttachment } from '../api';
+import { deleteAttachment, isLocalHostClient, previewAttachment, revealAttachment, uploadAttachment } from '../api';
 import {
   formatFileSize,
   isTextPreviewableAttachment,
@@ -31,6 +32,7 @@ import {
   validateAttachmentFiles,
 } from '../attachments-utils';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { copyTextToClipboard } from '../clipboard';
 import { useI18n } from '../i18n';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
 
@@ -184,14 +186,10 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
     );
 
     async function copyLocalPath(att: CardAttachment) {
-      try {
-        await navigator.clipboard.writeText(att.localPath);
-        setCopiedId(att.id);
-        window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1800);
-      } catch {
-        /* ignore clipboard failure */
-      }
+      if (!(await copyTextToClipboard(att.localPath))) return;
+      setCopiedId(att.id);
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1800);
     }
 
     async function handleReveal(att: CardAttachment, inLightbox = false) {
@@ -403,16 +401,24 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                             <Eye size={12} /> {previewLoadingId === file.id ? t('common.loading') : t('common.preview')}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="btn ghost xs"
-                          disabled={revealingId === file.id}
-                          onClick={() => void handleReveal(file)}
-                          title={t('card.attachments.revealTooltip', { path: file.localPath })}
-                        >
-                          <FolderOpen size={12} />{' '}
-                          {revealingId === file.id ? t('card.attachments.opening') : t('card.attachments.revealShort')}
-                        </button>
+                        {isLocalHostClient() ? (
+                          <button
+                            type="button"
+                            className="btn ghost xs"
+                            disabled={revealingId === file.id}
+                            onClick={() => void handleReveal(file)}
+                            title={t('card.attachments.revealTooltip', { path: file.localPath })}
+                          >
+                            <FolderOpen size={12} />{' '}
+                            {revealingId === file.id
+                              ? t('card.attachments.opening')
+                              : t('card.attachments.revealShort')}
+                          </button>
+                        ) : (
+                          <a href={file.url} download={file.filename} className="btn ghost xs">
+                            <Download size={12} /> {t('common.download')}
+                          </a>
+                        )}
                         <button
                           type="button"
                           className="icon-btn xs has-tooltip tooltip-right"
@@ -476,17 +482,23 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
                   </span>
                 </div>
                 <div className="lightbox-actions">
-                  <button
-                    type="button"
-                    className="lightbox-btn"
-                    disabled={revealingId === activeLightboxImage.id}
-                    onClick={() => void handleReveal(activeLightboxImage, true)}
-                  >
-                    <FolderOpen size={14} />{' '}
-                    {revealingId === activeLightboxImage.id
-                      ? t('card.attachments.opening')
-                      : t('card.attachments.revealFull')}
-                  </button>
+                  {isLocalHostClient() ? (
+                    <button
+                      type="button"
+                      className="lightbox-btn"
+                      disabled={revealingId === activeLightboxImage.id}
+                      onClick={() => void handleReveal(activeLightboxImage, true)}
+                    >
+                      <FolderOpen size={14} />{' '}
+                      {revealingId === activeLightboxImage.id
+                        ? t('card.attachments.opening')
+                        : t('card.attachments.revealFull')}
+                    </button>
+                  ) : (
+                    <a href={activeLightboxImage.url} download={activeLightboxImage.filename} className="lightbox-btn">
+                      <Download size={14} /> {t('common.download')}
+                    </a>
+                  )}
                   <button
                     type="button"
                     className="lightbox-btn"
@@ -562,9 +574,13 @@ export const CardAttachmentsSection = forwardRef<CardAttachmentsHandle, CardAtta
             key={filePreview.attachmentId}
             preview={filePreview.doc}
             localPath={filePreview.doc.localPath}
-            onReveal={async () => {
-              await revealAttachment(filePreview.attachmentId);
-            }}
+            onReveal={
+              isLocalHostClient()
+                ? async () => {
+                    await revealAttachment(filePreview.attachmentId);
+                  }
+                : undefined
+            }
             onClose={() => setFilePreview(null)}
           />
         )}

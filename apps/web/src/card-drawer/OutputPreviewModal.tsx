@@ -1,6 +1,7 @@
 import { Check, Code2, Copy, Eye, FileText, FolderOpen, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { copyTextToClipboard } from '../clipboard';
 import { useI18n } from '../i18n';
 import { MarkdownContent } from '../MarkdownContent';
 
@@ -48,26 +49,18 @@ export function OutputPreviewModal({ preview, localPath, onReveal, onClose }: Ou
   const effectiveLocalPath = localPath ?? preview.localPath;
 
   async function copyContent() {
-    try {
-      await navigator.clipboard.writeText(preview.content);
-      setCopied(true);
-      window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      /* ignore clipboard failure */
-    }
+    if (!(await copyTextToClipboard(preview.content))) return;
+    setCopied(true);
+    window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
   }
 
   async function copyLocalPath() {
     if (!effectiveLocalPath) return;
-    try {
-      await navigator.clipboard.writeText(effectiveLocalPath);
-      setCopiedPath(true);
-      window.clearTimeout(pathTimerRef.current);
-      pathTimerRef.current = window.setTimeout(() => setCopiedPath(false), 1800);
-    } catch {
-      /* ignore clipboard failure */
-    }
+    if (!(await copyTextToClipboard(effectiveLocalPath))) return;
+    setCopiedPath(true);
+    window.clearTimeout(pathTimerRef.current);
+    pathTimerRef.current = window.setTimeout(() => setCopiedPath(false), 1800);
   }
 
   async function handleReveal() {

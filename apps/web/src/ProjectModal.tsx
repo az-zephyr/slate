@@ -10,7 +10,7 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { api, pickLocalDirectory } from './api';
+import { api, isLocalHostClient, pickLocalDirectory } from './api';
 import { useI18n } from './i18n';
 import { Select } from './Select';
 
@@ -216,15 +216,17 @@ function ProjectModalDialog({ mode, project, agents, onClose, onSaved }: Project
               onKeyDown={preventImeEnterSubmit}
               placeholder="~/Documents/my-workspace"
             />
-            <button
-              type="button"
-              className="btn path-picker-btn"
-              disabled={busy}
-              onClick={() => void handlePickDirectory()}
-            >
-              <FolderOpen size={14} />
-              {picking ? t('projectModal.picking') : t('projectModal.pickDir')}
-            </button>
+            {isLocalHostClient() && (
+              <button
+                type="button"
+                className="btn path-picker-btn"
+                disabled={busy}
+                onClick={() => void handlePickDirectory()}
+              >
+                <FolderOpen size={14} />
+                {picking ? t('projectModal.picking') : t('projectModal.pickDir')}
+              </button>
+            )}
           </div>
         </div>
         <div className="form-row">

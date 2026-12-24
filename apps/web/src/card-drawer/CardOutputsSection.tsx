@@ -1,11 +1,12 @@
 import type { CardAttachment, CardOutput, OutputPreview } from '@slate/contracts';
-import { Check, Copy, ExternalLink, FileText, FolderOpen, GitBranch, Trash2, X, ZoomIn } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, FileText, FolderOpen, GitBranch, Trash2, X, ZoomIn } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api, deleteCardOutput, revealAttachment, revealCardOutput } from '../api';
+import { api, deleteCardOutput, isLocalHostClient, revealAttachment, revealCardOutput } from '../api';
 import { formatFileSize, isTextPreviewableAttachment } from '../attachments-utils';
 import { DriverGlyph } from '../BrandMarks';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { copyTextToClipboard } from '../clipboard';
 import { useI18n } from '../i18n';
 import { OutputPreviewModal } from './OutputPreviewModal';
 
@@ -130,14 +131,10 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
   }
 
   async function copyOutputLightboxPath(att: CardAttachment) {
-    try {
-      await navigator.clipboard.writeText(att.localPath);
-      setCopiedLightboxPath(true);
-      window.clearTimeout(lightboxCopyTimerRef.current);
-      lightboxCopyTimerRef.current = window.setTimeout(() => setCopiedLightboxPath(false), 1800);
-    } catch {
-      /* ignore clipboard failure */
-    }
+    if (!(await copyTextToClipboard(att.localPath))) return;
+    setCopiedLightboxPath(true);
+    window.clearTimeout(lightboxCopyTimerRef.current);
+    lightboxCopyTimerRef.current = window.setTimeout(() => setCopiedLightboxPath(false), 1800);
   }
 
   function openLightbox(att: CardAttachment) {
@@ -247,15 +244,21 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                           {displayName}
                         </button>
                       ) : att ? (
-                        <button
-                          type="button"
-                          className="output-title-btn"
-                          disabled={isRevealing}
-                          onClick={() => void handleRevealOutput(out)}
-                          title={t('card.comments.revealFileTitle', { filename: att.filename })}
-                        >
-                          {displayName}
-                        </button>
+                        isLocalHostClient() ? (
+                          <button
+                            type="button"
+                            className="output-title-btn"
+                            disabled={isRevealing}
+                            onClick={() => void handleRevealOutput(out)}
+                            title={t('card.comments.revealFileTitle', { filename: att.filename })}
+                          >
+                            {displayName}
+                          </button>
+                        ) : (
+                          <a href={att.url} download={att.filename} className="output-title-btn" title={displayName}>
+                            {displayName}
+                          </a>
+                        )
                       ) : out.url ? (
                         <a href={out.url} target="_blank" rel="noreferrer" className="output-title-btn" title={out.url}>
                           {displayName}
@@ -300,35 +303,54 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                         {t('card.outputs.view')}
                       </button>
                     )}
-                    {att && !canPreviewAtt && !isImage && (
-                      <button
-                        type="button"
-                        className="output-preview-btn"
-                        disabled={isRevealing}
-                        onClick={() => void handleRevealOutput(out)}
-                        title={t('card.attachments.revealTooltip', { path: att.localPath })}
-                      >
-                        <FolderOpen size={12} />{' '}
-                        {isRevealing ? t('card.attachments.opening') : t('card.attachments.revealShort')}
-                      </button>
-                    )}
+                    {att &&
+                      !canPreviewAtt &&
+                      !isImage &&
+                      (isLocalHostClient() ? (
+                        <button
+                          type="button"
+                          className="output-preview-btn"
+                          disabled={isRevealing}
+                          onClick={() => void handleRevealOutput(out)}
+                          title={t('card.attachments.revealTooltip', { path: att.localPath })}
+                        >
+                          <FolderOpen size={12} />{' '}
+                          {isRevealing ? t('card.attachments.opening') : t('card.attachments.revealShort')}
+                        </button>
+                      ) : (
+                        <a href={att.url} download={att.filename} className="output-preview-btn">
+                          <Download size={12} /> {t('common.download')}
+                        </a>
+                      ))}
                     {out.url && (
                       <a href={out.url} target="_blank" rel="noreferrer" className="output-preview-btn">
                         <ExternalLink size={12} /> {t('card.outputs.open')}
                       </a>
                     )}
-                    {canReveal && (canOpenPreview || isImage) && (
-                      <button
-                        type="button"
-                        className="output-icon-action has-tooltip tooltip-right"
-                        data-tooltip={t('card.attachments.revealFull')}
-                        disabled={isRevealing}
-                        onClick={() => void handleRevealOutput(out)}
-                        aria-label={t('card.comments.revealFileTitle', { filename: displayName })}
-                      >
-                        <FolderOpen size={14} />
-                      </button>
-                    )}
+                    {canReveal &&
+                      (canOpenPreview || isImage) &&
+                      (isLocalHostClient() ? (
+                        <button
+                          type="button"
+                          className="output-icon-action has-tooltip tooltip-right"
+                          data-tooltip={t('card.attachments.revealFull')}
+                          disabled={isRevealing}
+                          onClick={() => void handleRevealOutput(out)}
+                          aria-label={t('card.comments.revealFileTitle', { filename: displayName })}
+                        >
+                          <FolderOpen size={14} />
+                        </button>
+                      ) : att ? (
+                        <a
+                          href={att.url}
+                          download={att.filename}
+                          className="output-icon-action has-tooltip tooltip-right"
+                          data-tooltip={t('common.download')}
+                          aria-label={t('common.download')}
+                        >
+                          <Download size={14} />
+                        </a>
+                      ) : null)}
                     <button
                       type="button"
                       className="output-icon-action danger has-tooltip tooltip-right"
@@ -352,7 +374,7 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
           key={preview.outputId}
           preview={preview}
           localPath={preview.localPath ?? matchedPreviewAtt?.localPath}
-          onReveal={matchedPreviewOut ? () => revealOutputStrict(matchedPreviewOut) : undefined}
+          onReveal={isLocalHostClient() && matchedPreviewOut ? () => revealOutputStrict(matchedPreviewOut) : undefined}
           onClose={() => setPreview(null)}
         />
       )}
@@ -373,17 +395,23 @@ export const CardOutputsSection = forwardRef<CardOutputsHandle, CardOutputsSecti
                   <span className="lightbox-size">{formatFileSize(outputLightbox.sizeBytes)}</span>
                 </div>
                 <div className="lightbox-actions">
-                  <button
-                    type="button"
-                    className="lightbox-btn"
-                    disabled={revealingOutputId === outputLightbox.id}
-                    onClick={() => void handleRevealOutputLightbox(outputLightbox)}
-                  >
-                    <FolderOpen size={13} />{' '}
-                    {revealingOutputId === outputLightbox.id
-                      ? t('card.attachments.opening')
-                      : t('card.attachments.revealFull')}
-                  </button>
+                  {isLocalHostClient() ? (
+                    <button
+                      type="button"
+                      className="lightbox-btn"
+                      disabled={revealingOutputId === outputLightbox.id}
+                      onClick={() => void handleRevealOutputLightbox(outputLightbox)}
+                    >
+                      <FolderOpen size={13} />{' '}
+                      {revealingOutputId === outputLightbox.id
+                        ? t('card.attachments.opening')
+                        : t('card.attachments.revealFull')}
+                    </button>
+                  ) : (
+                    <a href={outputLightbox.url} download={outputLightbox.filename} className="lightbox-btn">
+                      <Download size={13} /> {t('common.download')}
+                    </a>
+                  )}
                   <button
                     type="button"
                     className="lightbox-btn"
