@@ -638,16 +638,10 @@ body {
   color: var(--ink);
 }
 
-:root[data-theme="dark"] .wall-signal-chip {
+:root[data-theme="dark"] .wall-signal-chip:not(.active) {
   background: var(--surface);
   border-color: var(--border-strong);
   color: var(--ink-secondary);
-}
-
-:root[data-theme="dark"] .wall-signal-chip.decision.has-alert {
-  border-color: rgba(251, 191, 36, 0.45);
-  background: rgba(245, 158, 11, 0.16);
-  color: #fbbf24;
 }
 
 :root[data-theme="dark"] .card-stop-btn {

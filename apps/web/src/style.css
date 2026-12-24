@@ -1491,13 +1491,6 @@ textarea {
   color: var(--citrus-cta);
 }
 
-.wall-signal-chip.decision.has-alert {
-  opacity: 1;
-  border-color: rgba(217, 119, 6, 0.45);
-  background: rgba(245, 158, 11, 0.12);
-  color: #b45309;
-}
-
 .wall-signal-chip.decision.active {
   border-color: #d97706;
   background: #d97706;

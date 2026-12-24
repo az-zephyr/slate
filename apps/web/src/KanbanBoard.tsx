@@ -355,7 +355,7 @@ export const KanbanBoard = memo(function KanbanBoard({
               <button
                 type="button"
                 aria-pressed={signalFilters.pendingDecision}
-                className={`wall-signal-chip decision ${signalFilters.pendingDecision ? 'active' : ''} ${signalCounts.pendingDecision > 0 ? 'has-alert' : 'is-zero'}`}
+                className={`wall-signal-chip decision ${signalFilters.pendingDecision ? 'active' : ''} ${signalCounts.pendingDecision > 0 ? 'has-count' : 'is-zero'}`}
                 onClick={() => onToggleSignalFilter('pendingDecision')}
               >
                 <span className="wall-signal-dot decision" aria-hidden="true" />
