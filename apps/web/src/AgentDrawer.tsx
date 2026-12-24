@@ -168,6 +168,14 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
     setNotice('');
     setCreateName(pickSuggestedShortName(agents));
     setCreateConfig({});
+    if (driversInfo) {
+      const targetDriver = driversInfo.installed.includes(createDriver)
+        ? createDriver
+        : (driversInfo.installed[0] ?? driversInfo.all[0] ?? 'codex');
+      setCreateDriver(targetDriver);
+      void fetchDriverModels(targetDriver);
+      return;
+    }
     setLoadingDrivers(true);
     try {
       const info = await api<AgentDriversResponse>('/agents/drivers');
@@ -274,6 +282,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       const summary = summarizeRedetect(result, t, locale);
       setNotice(summary.notice);
       setError(summary.error);
+      setDriversInfo(null);
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('agent.redetectFailed'));
@@ -428,7 +437,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                 <strong>{t('agent.createTitle')}</strong>
                 {driversInfo && (
                   <span className="agent-quota-hint">
-                    {driversInfo.totalAgents} / {driversInfo.maxAgentsTotal}
+                    {agents.length} / {driversInfo.maxAgentsTotal}
                   </span>
                 )}
               </div>

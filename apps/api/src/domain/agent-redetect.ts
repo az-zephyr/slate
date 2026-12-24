@@ -19,7 +19,6 @@ const execFileAsync = promisify(execFile);
 export const REDETECT_REPORT_PREFIX = 'SLATE_REDETECT:';
 export const MODEL_LIST_REPORT_PREFIX = 'SLATE_MODELS:';
 const DEFAULT_REDETECT_TIMEOUT_MS = 12_000;
-const MODEL_LIST_CACHE_TTL_MS = 60_000;
 
 const driverModelsEventSchema = z.object({
   driver: driverTypeSchema,
@@ -124,8 +123,12 @@ export function resolveAgentMultiLauncher(options?: {
 
 export function createAgentRedetector(options: { getApiBase: () => string; timeoutMs?: number }) {
   const children = new Set<ChildProcess>();
+  let closed = false;
   let inFlight: Promise<AgentRedetectResult> | null = null;
-  const modelsCache = new Map<DriverType, { fetchedAt: number; result: AgentDriverModelsResponse }>();
+  let cachedDrivers: DriverType[] | null = null;
+  let driversInFlight: Promise<DriverType[]> | null = null;
+  const modelsCache = new Map<DriverType, AgentDriverModelsResponse>();
+  const modelsInFlight = new Map<DriverType, Promise<AgentDriverModelsResponse>>();
 
   async function runRedetect(): Promise<AgentRedetectResult> {
     const launcher = resolveAgentMultiLauncher();
@@ -267,67 +270,121 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
     });
   }
 
-  return {
-    async detectDrivers(): Promise<DriverType[]> {
-      const launcher = resolveAgentMultiLauncher();
-      if (!launcher) {
-        throw new HttpError(500, 'Local agent launcher not found.');
-      }
-      try {
-        const { stdout } = await execFileAsync(launcher.command, [...launcher.args, '--detect'], {
-          cwd: launcher.cwd,
-          env: process.env,
-          timeout: Math.min(options.timeoutMs ?? DEFAULT_REDETECT_TIMEOUT_MS, 8_000),
-          windowsHide: true,
-        });
-        for (const line of stdout.split(/\r?\n/)) {
-          const evt = parseRedetectEventLine(line);
-          if (evt?.event === 'detected') return evt.drivers;
+  async function probeInstalledDrivers(): Promise<DriverType[]> {
+    const launcher = resolveAgentMultiLauncher();
+    if (!launcher) {
+      throw new HttpError(500, 'Local agent launcher not found.');
+    }
+    try {
+      const { stdout } = await execFileAsync(launcher.command, [...launcher.args, '--detect'], {
+        cwd: launcher.cwd,
+        env: process.env,
+        timeout: Math.min(options.timeoutMs ?? DEFAULT_REDETECT_TIMEOUT_MS, 8_000),
+        windowsHide: true,
+      });
+      for (const line of stdout.split(/\r?\n/)) {
+        const evt = parseRedetectEventLine(line);
+        if (evt?.event === 'detected') {
+          cachedDrivers = [...evt.drivers];
+          return [...evt.drivers];
         }
-        return [];
-      } catch {
-        throw new HttpError(500, 'Failed to detect installed local CLI drivers');
       }
-    },
-    async listDriverModels(driver: DriverType, opts?: { refresh?: boolean }): Promise<AgentDriverModelsResponse> {
-      const cached = modelsCache.get(driver);
-      if (!opts?.refresh && cached && Date.now() - cached.fetchedAt < MODEL_LIST_CACHE_TTL_MS) {
-        return cached.result;
-      }
-      const launcher = resolveAgentMultiLauncher();
-      if (!launcher) {
-        return {
-          driver,
-          supported: false,
-          models: [],
-          error: 'Local agent launcher not found.',
-        };
-      }
-      try {
-        const { stdout } = await execFileAsync(launcher.command, [...launcher.args, '--list-models', driver], {
-          cwd: launcher.cwd,
-          env: process.env,
-          timeout: Math.min(options.timeoutMs ?? DEFAULT_REDETECT_TIMEOUT_MS, 10_000),
-          windowsHide: true,
-        });
-        for (const line of stdout.split(/\r?\n/)) {
-          const parsed = parseDriverModelsLine(line);
-          if (parsed) {
-            if (!parsed.error) {
-              modelsCache.set(driver, { fetchedAt: Date.now(), result: parsed });
-            }
-            return parsed;
+      cachedDrivers = [];
+      return [];
+    } catch {
+      throw new HttpError(500, 'Failed to detect installed local CLI drivers');
+    }
+  }
+
+  async function detectDrivers(opts?: { refresh?: boolean }): Promise<DriverType[]> {
+    if (!opts?.refresh && cachedDrivers !== null) {
+      return [...cachedDrivers];
+    }
+    if (!driversInFlight) {
+      driversInFlight = probeInstalledDrivers().finally(() => {
+        driversInFlight = null;
+      });
+    }
+    return driversInFlight;
+  }
+
+  async function probeDriverModels(driver: DriverType): Promise<AgentDriverModelsResponse> {
+    const launcher = resolveAgentMultiLauncher();
+    if (!launcher) {
+      return {
+        driver,
+        supported: false,
+        models: [],
+        error: 'Local agent launcher not found.',
+      };
+    }
+    try {
+      const { stdout } = await execFileAsync(launcher.command, [...launcher.args, '--list-models', driver], {
+        cwd: launcher.cwd,
+        env: process.env,
+        timeout: Math.min(options.timeoutMs ?? DEFAULT_REDETECT_TIMEOUT_MS, 10_000),
+        windowsHide: true,
+      });
+      for (const line of stdout.split(/\r?\n/)) {
+        const parsed = parseDriverModelsLine(line);
+        if (parsed) {
+          if (!parsed.error) {
+            modelsCache.set(driver, parsed);
           }
+          return parsed;
         }
-        return { driver, supported: false, models: [] };
-      } catch {
-        return {
-          driver,
-          supported: true,
-          models: [],
-          error: 'Failed to probe available models from local CLI',
-        };
       }
+      const fallback: AgentDriverModelsResponse = { driver, supported: false, models: [] };
+      modelsCache.set(driver, fallback);
+      return fallback;
+    } catch {
+      return {
+        driver,
+        supported: true,
+        models: [],
+        error: 'Failed to probe available models from local CLI',
+      };
+    }
+  }
+
+  async function listDriverModels(
+    driver: DriverType,
+    opts?: { refresh?: boolean },
+  ): Promise<AgentDriverModelsResponse> {
+    if (!opts?.refresh) {
+      const cached = modelsCache.get(driver);
+      if (cached) return cached;
+      const pending = modelsInFlight.get(driver);
+      if (pending) return pending;
+    }
+    const promise = probeDriverModels(driver).finally(() => {
+      if (modelsInFlight.get(driver) === promise) {
+        modelsInFlight.delete(driver);
+      }
+    });
+    modelsInFlight.set(driver, promise);
+    return promise;
+  }
+
+  function warmDriverModels(drivers: readonly DriverType[]) {
+    if (closed) return;
+    for (const driver of drivers) {
+      if (!modelsCache.has(driver) && !modelsInFlight.has(driver)) {
+        void listDriverModels(driver).catch(() => {});
+      }
+    }
+  }
+
+  return {
+    detectDrivers,
+    listDriverModels,
+    warmup() {
+      if (closed) return;
+      void detectDrivers()
+        .then(drivers => {
+          warmDriverModels(drivers);
+        })
+        .catch(() => {});
     },
     async launchCredential(credentialFile: string): Promise<{ started: boolean; message?: string }> {
       const launcher = resolveAgentMultiLauncher();
@@ -354,13 +411,20 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
     },
     redetect(): Promise<AgentRedetectResult> {
       if (!inFlight) {
-        inFlight = runRedetect().finally(() => {
-          inFlight = null;
-        });
+        inFlight = runRedetect()
+          .then(result => {
+            cachedDrivers = [...result.detected];
+            warmDriverModels(result.detected);
+            return result;
+          })
+          .finally(() => {
+            inFlight = null;
+          });
       }
       return inFlight;
     },
     close() {
+      closed = true;
       for (const child of children) {
         if (!child.killed) child.kill('SIGTERM');
       }

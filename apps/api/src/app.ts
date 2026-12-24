@@ -31,6 +31,7 @@ export async function createApp(options: {
   launchAgentCredential?: (credentialFile: string) => Promise<{ started: boolean; message?: string }>;
   startRemoteTunnel?: TunnelStarter;
   maxAgentsTotal?: number;
+  warmupAgentProbe?: boolean;
   streams?: BoardEventStreams;
   logger?: boolean;
 }) {
@@ -94,6 +95,9 @@ export async function createApp(options: {
   const needsLauncher =
     !options.redetectAgents || !options.detectDrivers || !options.listDriverModels || !options.launchAgentCredential;
   const redetector = needsLauncher ? createAgentRedetector({ getApiBase }) : null;
+  if (options.warmupAgentProbe && redetector) {
+    redetector.warmup();
+  }
   app.addHook('preClose', async () => {
     remoteTunnel.stop();
     streams.close();

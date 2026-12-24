@@ -24,6 +24,7 @@ const app = await createApp({
   uploadsRoot: config.uploadsDir,
   webDistDir: config.webDistDir,
   maxAgentsTotal: config.maxAgentsTotal,
+  warmupAgentProbe: true,
   logger: true,
 });
 await app.listen({ host: '127.0.0.1', port: config.port });
