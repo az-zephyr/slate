@@ -1,7 +1,7 @@
 {
   "name": "slate",
   "version": "0.4.2",
-  "description": "Local-first human-agent collaborative kanban board",
+  "description": "Freeform card wall to swarm Codex, Claude Code, Antigravity & Pi Agent — with autonomous @-collaboration, isolated Git worktrees, and human-in-the-loop decisions",
   "license": "MIT",
   "repository": {
     "type": "git",

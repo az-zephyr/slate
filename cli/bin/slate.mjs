@@ -48,7 +48,7 @@ if (subcommand !== 'start' && subcommand !== 'agents') {
 }
 
 function printHelp() {
-  console.log(`Slate v${pkg.version} — Local-first human-agent collaborative kanban board
+  console.log(`Slate v${pkg.version} — Freeform card wall to swarm Codex, Claude Code, Antigravity & Pi Agent
 
 Usage:
   slate [start] [options]   启动 Slate 看板（默认仅绑定 127.0.0.1:3100）并自动探测本地 CLI

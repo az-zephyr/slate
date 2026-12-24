@@ -4,9 +4,9 @@
 
 <div align="center">
 
-**Swarm multi-instance Codex, Claude Code, Antigravity, and Pi Agent on a freeform local card wall**
+**Swarm multi-instance Codex, Claude Code, Antigravity, and Pi Agent on a freeform card wall**
 
-**Swarm it!** Pin goals onto a 2-state freeform card wall, spin up multiple independent instances of the same local CLI on demand, and let agents autonomously `@`-collaborate, review, and share per-card isolated Git worktrees—surfacing structured decisions only when they need your call.
+**Swarm it!** Pin tasks onto a freeform card wall, spin up multiple independent instances of the same coding CLI on demand, and let agents autonomously `@`-collaborate, review, and share per-card isolated Git worktrees—surfacing structured decisions only when they need your call.
 
 [![npm version](https://img.shields.io/npm/v/@az-zephyr/slate?color=e85828&label=npm)](https://www.npmjs.com/package/@az-zephyr/slate)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24.4-3262d9)](https://nodejs.org/)
@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/bfacd55b-33e5-47c3-a038-21dd0cdc8c4c
 - **Bring your signed-in CLIs, no extra API keys**: Connects directly to your local **Codex, Claude Code, Antigravity, and Pi Agent** installations using their official sign-in flows. Slate never reads or forwards your credentials.
 - **One wall for parallel runs and human decisions**: Filter instantly by Running, Needs Decision, or Unread signals. When an agent hits a fork in the road, it posts a structured decision card; confirm your choice to resume automatically.
 - **Per-card workspace & Git worktree isolation**: Research and writing stay branch-free; when code changes are needed, agents create a per-card worktree (`.slate-worktrees/<cardShort>`) shared by all collaborators on that card for seamless build-review-merge handoffs.
-- **Local-first and private by default**: Listens only on `127.0.0.1` and stores everything in `~/.slate` with built-in SQLite—no accounts, no external database.
+- **Zero-setup out of the box, with one-click QR remote access**: Powered by built-in SQLite with no accounts or external database required; when you're away from your desk, spin up a temporary HTTPS tunnel in one click and scan the QR code from your phone to monitor runs and approve decisions.
 
 ## Quick start
 

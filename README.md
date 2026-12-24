@@ -4,9 +4,9 @@
 
 <div align="center">
 
-**在本地卡片墙上，让多个 Codex、Claude Code、Antigravity 与 Pi Agent 并行协作**
+**把任务贴上自由卡片墙，让多个 Codex、Claude Code、Antigravity 与 Pi Agent 组队并行协作**
 
-**Swarm it!** 把任务像便签一样贴在墙上，同一个本地 CLI 可以同时开多个实例一起干活。Agent 之间能在卡片评论区互相 `@` 讨论、做评审，共用同一条隔离分支接力写代码，拿不准时再请你拍板——哪些在跑、哪些等你定，扫一眼墙面就一目了然。
+**Swarm it!** 把任务像便签一样贴在墙上，同一个 CLI 工具可以同时开多个实例并行干活。Agent 之间能在卡片评论区互相 `@` 讨论、做评审，共用同一条隔离分支接力写代码，拿不准时弹出选项请你拍板——哪些在跑、哪些等你定，扫一眼墙面就一目了然。
 
 [![npm version](https://img.shields.io/npm/v/@az-zephyr/slate?color=e85828&label=npm)](https://www.npmjs.com/package/@az-zephyr/slate)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24.4-3262d9)](https://nodejs.org/)
@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/bfacd55b-33e5-47c3-a038-21dd0cdc8c4c
 - **直接用你登录好的官方 CLI，无需另配 API Key**：开箱接入本机的 **Codex、Claude Code、Antigravity、Pi Agent**；各 CLI 照常用自己的登录态，Slate 不读取也不转发任何凭据。
 - **多卡并行一目了然，卡住时再请你拍板**：顶部可以按「运行中 / 待拍板 / 未读」快速筛选；Agent 拿不准主意时，会在卡片里给出选项等你定夺，选完就会接着往下干。
 - **每张卡独立隔离，改代码自动开分支**：调研和写文档默认不建分支，不会动你的原仓库；需要改代码时，按卡片单独开一个 Git Worktree 分支（`.slate-worktrees/<cardShort>`），同一张卡上的多个 Agent 共用这条分支，开发、评审、合入顺畅接力。
-- **纯本机运行，不依赖外部服务**：默认只监听 `127.0.0.1`，所有数据都存在 `~/.slate`（内置 SQLite），不用注册账号，也不用另装数据库。
+- **零配置开箱即用，也支持手机扫码远程掌管**：内置 SQLite 无需另装数据库或注册账号；出门在外时，一键开启临时 HTTPS 隧道，手机扫码即可随时查看进度、批复拍板。
 
 ## 快速开始
 
