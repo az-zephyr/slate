@@ -4,6 +4,7 @@ import {
   buildCardsQueryString,
   buildCardUrl,
   buildProjectUrl,
+  buildRemoteAccessUrl,
   countWallSignals,
   EMPTY_WALL_SIGNALS,
   filterAndSortWallCards,
@@ -66,6 +67,25 @@ test('buildCardUrl preserves project query param when opening and closing a card
   assert.equal(buildCardUrl('/', `?project=${PROJECT_A}`, null), `/?project=${PROJECT_A}`);
   assert.equal(buildCardUrl('/', '', CARD_1), `/#card=${CARD_1}`);
   assert.equal(buildCardUrl('/', '', null), '/');
+});
+
+test('buildRemoteAccessUrl includes current project query param and access token hash', () => {
+  assert.equal(
+    buildRemoteAccessUrl('https://demo.trycloudflare.com/', PROJECT_A, 'tok+1'),
+    `https://demo.trycloudflare.com/?project=${PROJECT_A}#access-token=tok%2B1`,
+  );
+  assert.equal(
+    buildRemoteAccessUrl('https://demo.trycloudflare.com', PROJECT_A, null),
+    `https://demo.trycloudflare.com/?project=${PROJECT_A}`,
+  );
+  assert.equal(
+    buildRemoteAccessUrl('https://demo.trycloudflare.com', null, 'tok'),
+    'https://demo.trycloudflare.com/#access-token=tok',
+  );
+  assert.equal(
+    buildRemoteAccessUrl('https://demo.trycloudflare.com/', 'invalid', null),
+    'https://demo.trycloudflare.com',
+  );
 });
 
 test('deriveTitleFromBody strips leading markdown markers and truncates long first lines', () => {

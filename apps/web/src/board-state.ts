@@ -36,6 +36,19 @@ export function buildCardUrl(pathname: string, search: string, cardId: string | 
   return `${pathname}${search}${cardId ? `#card=${cardId}` : ''}`;
 }
 
+export function buildRemoteAccessUrl(
+  publicUrl: string,
+  projectId?: string | null,
+  accessToken?: string | null,
+): string {
+  const base = publicUrl.replace(/\/+$/, '');
+  const normalizedProjectId = normalizeProjectId(projectId);
+  const query = normalizedProjectId ? `?${PROJECT_QUERY_PARAM}=${normalizedProjectId}` : '';
+  const hash = accessToken ? `#access-token=${encodeURIComponent(accessToken)}` : '';
+  if (!query && !hash) return base;
+  return `${base}/${query}${hash}`;
+}
+
 export interface BoardCardFilterParams {
   projectId?: string;
   search?: string;

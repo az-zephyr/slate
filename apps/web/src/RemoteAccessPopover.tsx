@@ -19,10 +19,11 @@ import {
   startRemoteTunnel,
   stopRemoteTunnel,
 } from './api';
+import { buildRemoteAccessUrl } from './board-state';
 import { useI18n } from './i18n';
 import { QrCodeSvg } from './QrCodeSvg';
 
-export function RemoteAccessPopover() {
+export function RemoteAccessPopover({ projectId }: { projectId?: string | null }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [tunnel, setTunnel] = useState<RemoteTunnelStatus | null>(null);
@@ -94,10 +95,8 @@ export function RemoteAccessPopover() {
   const isRunning = tunnel.status === 'running' && !!tunnel.publicUrl;
   const isStarting = busy || tunnel.status === 'starting';
   const activeMode: RemoteAccessMode = tunnel.mode ?? selectedMode;
-  const directUrl =
-    tunnel.publicUrl && tunnel.accessToken
-      ? `${tunnel.publicUrl}/#access-token=${encodeURIComponent(tunnel.accessToken)}`
-      : tunnel.publicUrl;
+  const shareUrl = tunnel.publicUrl ? buildRemoteAccessUrl(tunnel.publicUrl, projectId) : null;
+  const directUrl = tunnel.publicUrl ? buildRemoteAccessUrl(tunnel.publicUrl, projectId, tunnel.accessToken) : null;
 
   async function handleStart(mode: RemoteAccessMode = selectedMode) {
     if (isStarting) return;
@@ -300,17 +299,17 @@ export function RemoteAccessPopover() {
                 ) : null}
 
                 <div className="remote-details">
-                  {tunnel.publicUrl ? (
+                  {tunnel.publicUrl && shareUrl ? (
                     <div className="remote-detail-row">
                       <span className="remote-detail-label">{t('remote.urlLabel')}</span>
                       <div className="remote-detail-control">
-                        <code className="remote-detail-code" title={tunnel.publicUrl}>
+                        <code className="remote-detail-code" title={shareUrl}>
                           {tunnel.publicUrl.replace(/^https?:\/\//, '')}
                         </code>
                         <button
                           type="button"
                           className="remote-icon-btn"
-                          onClick={() => void copyText('url', tunnel.publicUrl!)}
+                          onClick={() => void copyText('url', shareUrl)}
                           aria-label={t('remote.copyUrl')}
                           title={t('remote.copyUrl')}
                         >
@@ -318,7 +317,7 @@ export function RemoteAccessPopover() {
                         </button>
                         <a
                           className="remote-icon-btn"
-                          href={tunnel.publicUrl}
+                          href={shareUrl}
                           target="_blank"
                           rel="noreferrer"
                           aria-label={t('remote.openUrl')}

@@ -146,7 +146,7 @@ export function BoardTopbar({
                 ? t('topbar.agentsRunning', { count: runningAgents.length })
                 : t('topbar.agentsOnline', { count: onlineAgents.length })}
           </button>
-          <RemoteAccessPopover />
+          <RemoteAccessPopover projectId={currentProject?.id ?? null} />
           <button
             type="button"
             className={`assistant-trigger has-tooltip ${assistantOpen ? 'active' : ''}`}

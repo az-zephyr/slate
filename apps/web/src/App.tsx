@@ -383,7 +383,7 @@ export function App() {
         {/* Workspace Split: Adaptive Card Wall + Optional Docked Project Assistant */}
         <div className="workspace-split">
           <KanbanBoard
-            key={currentProject?.id}
+            key={`board-${currentProject?.id ?? 'none'}`}
             cards={visibleWallCards}
             wallView={wallView}
             openCount={cardsByColumn.open.length}
@@ -410,7 +410,7 @@ export function App() {
 
           {/* Docked Right Split Panel: Project Assistant */}
           <ProjectAssistantPanel
-            key={currentProject?.id ?? 'none'}
+            key={`assistant-${currentProject?.id ?? 'none'}`}
             open={assistantOpen}
             project={currentProject}
             agents={agents}
