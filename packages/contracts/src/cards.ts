@@ -48,6 +48,8 @@ export const cardPlacementUpdateSchema = z
   .strict();
 export type CardPlacementUpdateInput = z.infer<typeof cardPlacementUpdateSchema>;
 
+export const COMMENT_MAX_MENTIONS = 10;
+
 export const cardCreateSchema = z
   .object({
     projectId: z.string().uuid(),
@@ -60,7 +62,7 @@ export const cardCreateSchema = z
     color: cardColorSchema.nullable().optional(),
     tags: z.array(tagSchema).max(20).default([]),
     checklist: checklistSchema.default([]),
-    mentions: z.array(z.string().uuid()).max(10).default([]),
+    mentions: z.array(z.string().uuid()).max(COMMENT_MAX_MENTIONS).default([]),
     attachmentIds: z.array(z.string().uuid()).max(CARD_MAX_ATTACHMENTS).default([]),
     placement: cardPlacementPointSchema.nullable().optional(),
     autoStart: z.boolean().default(false),
@@ -165,7 +167,7 @@ const commentReplyRefSchema = z.union([
 export const commentCreateSchema = z
   .object({
     text: z.string().trim().max(20000).default(''),
-    mentions: z.array(z.string().uuid()).max(10).default([]),
+    mentions: z.array(z.string().uuid()).max(COMMENT_MAX_MENTIONS).default([]),
     attachmentIds: z.array(z.string().uuid()).max(COMMENT_MAX_ATTACHMENTS).default([]),
     replyTo: commentReplyRefSchema.optional(),
     relatesTo: z.string().uuid().optional(),

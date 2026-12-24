@@ -3,10 +3,11 @@ import {
   type CardAttachment,
   type CardEvent,
   COMMENT_MAX_ATTACHMENTS,
+  COMMENT_MAX_MENTIONS,
   type CommentCreateInput,
   driverLabels,
 } from '@slate/contracts';
-import { AtSign, CornerDownRight, FileText, Loader2, Paperclip, Reply, X } from 'lucide-react';
+import { AtSign, CornerDownRight, FileText, Loader2, Paperclip, Reply, Users, X } from 'lucide-react';
 import {
   type ClipboardEvent,
   type Dispatch,
@@ -32,7 +33,14 @@ import {
 import { DriverGlyph, shouldShowDriverBadge } from '../BrandMarks';
 import { useI18n } from '../i18n';
 import { formatQuotedCommentText } from './comment-display-utils';
-import { filterMentionCandidates, getCommentRoutingHint, isAgentBusyOnCard, isAgentEligibleForProject } from './utils';
+import {
+  buildMentionOptions,
+  getCommentRoutingHint,
+  isAgentBusyOnCard,
+  isAgentEligibleForProject,
+  type MentionOption,
+  mergeMentionIds,
+} from './utils';
 
 export interface CardCommentComposerHandle {
   jumpToComposer: () => void;
@@ -151,11 +159,11 @@ export function CardCommentComposer({
 
   const enabledProjectAgents = useMemo(() => projectAgents.filter(a => a.enabled), [projectAgents]);
 
-  const mentionCandidates = useMemo(
-    () => filterMentionCandidates(projectAgents, mentionQuery),
+  const mentionOptions = useMemo(
+    () => buildMentionOptions(projectAgents, mentionQuery, COMMENT_MAX_MENTIONS),
     [projectAgents, mentionQuery],
   );
-  const activeMentionIdx = mentionIdx < mentionCandidates.length ? mentionIdx : 0;
+  const activeMentionIdx = mentionIdx < mentionOptions.length ? mentionIdx : 0;
 
   function jumpToCommentBox() {
     commentBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -163,10 +171,16 @@ export function CardCommentComposer({
     jumpTimerRef.current = window.setTimeout(() => textareaRef.current?.focus(), 200);
   }
 
-  function assignAgent(agent: AgentInfo) {
-    if (!agent.enabled) return;
+  function selectMentionOption(option: MentionOption) {
+    let addedIds: string[] = [];
+    if (option.kind === 'all') {
+      addedIds = option.agents.map(a => a.id);
+    } else if (option.agent.enabled) {
+      addedIds = [option.agent.id];
+    }
+    if (addedIds.length === 0) return;
     updateDraft(current => ({
-      mentions: current.mentions.includes(agent.id) ? current.mentions : [...current.mentions, agent.id],
+      mentions: mergeMentionIds(current.mentions, addedIds, COMMENT_MAX_MENTIONS),
       text:
         mentionQuery === null ? current.text : current.text.replace(/(^|\n)[ \t]*@[^\s@]*$|([ \t]+)@[^\s@]*$/, '$1'),
     }));
@@ -295,21 +309,21 @@ export function CardCommentComposer({
 
   function handleComposerKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;
-    if (mentionQuery !== null && mentionCandidates.length > 0) {
+    if (mentionQuery !== null && mentionOptions.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setMentionIdx(i => (i + 1) % mentionCandidates.length);
+        setMentionIdx(i => (i + 1) % mentionOptions.length);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setMentionIdx(i => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+        setMentionIdx(i => (i - 1 + mentionOptions.length) % mentionOptions.length);
         return;
       }
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
-        const chosen = mentionCandidates[activeMentionIdx] ?? mentionCandidates[0];
-        if (chosen) assignAgent(chosen);
+        const chosen = mentionOptions[activeMentionIdx] ?? mentionOptions[0];
+        if (chosen) selectMentionOption(chosen);
         return;
       }
       if (e.key === 'Escape') {
@@ -444,37 +458,68 @@ export function CardCommentComposer({
               </span>
             );
           })}
+          {mentions.length >= 2 && (
+            <button
+              type="button"
+              className="comment-action-btn"
+              disabled={pending}
+              onClick={() => updateDraft(() => ({ mentions: [] }))}
+            >
+              {t('card.comments.clearAllMentions')}
+            </button>
+          )}
         </div>
       )}
 
       <div className="composer-input-wrap">
-        {mentionQuery !== null && mentionCandidates.length > 0 && (
+        {mentionQuery !== null && mentionOptions.length > 0 && (
           <div className="mention-popover" role="listbox" aria-label={t('card.comments.mentionListAria')}>
-            {mentionCandidates.map((a, idx) => (
-              <button
-                key={a.id}
-                type="button"
-                role="option"
-                aria-selected={idx === activeMentionIdx}
-                className={`mention-option ${idx === activeMentionIdx ? 'active' : ''}`}
-                onMouseDown={e => e.preventDefault()}
-                onClick={() => assignAgent(a)}
-              >
-                <span className={`dot tiny ${a.online ? 'success' : 'warning'}`} />
-                <DriverGlyph variant={a.driver} size={13} />
-                <strong>{a.name}</strong>
-                {shouldShowDriverBadge(a.name, a.driver) && (
-                  <span className="driver-badge xs">{driverLabels[a.driver]}</span>
-                )}
-                <span className="muted xs">
-                  {a.online
-                    ? isAgentBusyOnCard(a, cardId)
-                      ? t('card.comments.agentBusy')
-                      : t('card.comments.agentIdle')
-                    : t('common.offline')}
-                </span>
-              </button>
-            ))}
+            {mentionOptions.map((option, idx) =>
+              option.kind === 'all' ? (
+                <button
+                  key="__all__"
+                  type="button"
+                  role="option"
+                  aria-selected={idx === activeMentionIdx}
+                  className={`mention-option mention-option-all ${idx === activeMentionIdx ? 'active' : ''}`}
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => selectMentionOption(option)}
+                >
+                  <span className="mention-all-badge" aria-hidden="true">
+                    <Users size={12} />
+                  </span>
+                  <strong>@All</strong>
+                  <span className="driver-badge xs">{t('card.comments.mentionAllBadge')}</span>
+                  <span className="muted xs">
+                    {t('card.comments.mentionAllCount', { count: option.agents.length })}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  key={option.agent.id}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === activeMentionIdx}
+                  className={`mention-option ${idx === activeMentionIdx ? 'active' : ''}`}
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => selectMentionOption(option)}
+                >
+                  <span className={`dot tiny ${option.agent.online ? 'success' : 'warning'}`} />
+                  <DriverGlyph variant={option.agent.driver} size={13} />
+                  <strong>{option.agent.name}</strong>
+                  {shouldShowDriverBadge(option.agent.name, option.agent.driver) && (
+                    <span className="driver-badge xs">{driverLabels[option.agent.driver]}</span>
+                  )}
+                  <span className="muted xs">
+                    {option.agent.online
+                      ? isAgentBusyOnCard(option.agent, cardId)
+                        ? t('card.comments.agentBusy')
+                        : t('card.comments.agentIdle')
+                      : t('common.offline')}
+                  </span>
+                </button>
+              ),
+            )}
           </div>
         )}
         <textarea

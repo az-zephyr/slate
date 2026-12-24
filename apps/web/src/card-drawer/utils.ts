@@ -1,4 +1,4 @@
-import type { AgentInfo, CardEvent, ChecklistOp } from '@slate/contracts';
+import { type AgentInfo, type CardEvent, type ChecklistOp, COMMENT_MAX_MENTIONS } from '@slate/contracts';
 
 export type PatchCardFn = (
   body: Record<string, unknown>,
@@ -74,6 +74,10 @@ export function formatChecklistMutationError(
   };
 }
 
+const ALL_MENTION_KEYWORDS = ['all', 'everyone', '所有人', '全部', '全员'] as const;
+
+export type MentionOption = { kind: 'all'; agents: AgentInfo[] } | { kind: 'agent'; agent: AgentInfo };
+
 /**
  * Filter project agents eligible for `@` mention autocomplete (enabled only,
  * aligned with server-side `resolveMentionAgents`).
@@ -84,6 +88,68 @@ export function filterMentionCandidates(projectAgents: readonly AgentInfo[], que
   return projectAgents.filter(
     a => a.enabled && (a.name.toLowerCase().includes(q) || a.driver.toLowerCase().includes(q)),
   );
+}
+
+/**
+ * Select enabled project agents targeted by `@All`, capped to the server-side
+ * mention limit (preferring online agents if the project exceeds the cap).
+ */
+export function getAllMentionTargets(
+  projectAgents: readonly AgentInfo[],
+  maxMentions = COMMENT_MAX_MENTIONS,
+): AgentInfo[] {
+  const enabled = projectAgents.filter(a => a.enabled);
+  if (enabled.length <= maxMentions) return enabled;
+  return [...enabled.filter(a => a.online), ...enabled.filter(a => !a.online)].slice(0, maxMentions);
+}
+
+/**
+ * Whether the `@All` option should appear for the current `@` query.
+ * Only shown when at least 2 enabled agents exist in the project.
+ */
+export function matchesAllMentionQuery(query: string | null, enabledCount: number): boolean {
+  if (query === null || enabledCount < 2) return false;
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return ALL_MENTION_KEYWORDS.some(keyword => keyword.includes(q));
+}
+
+/**
+ * Build the `@` mention popover option list, placing `@All` at the top when
+ * multiple enabled agents exist and the query matches.
+ */
+export function buildMentionOptions(
+  projectAgents: readonly AgentInfo[],
+  query: string | null,
+  maxMentions = COMMENT_MAX_MENTIONS,
+): MentionOption[] {
+  if (query === null) return [];
+  const options: MentionOption[] = [];
+  const allTargets = getAllMentionTargets(projectAgents, maxMentions);
+  if (matchesAllMentionQuery(query, allTargets.length)) {
+    options.push({ kind: 'all', agents: allTargets });
+  }
+  for (const agent of filterMentionCandidates(projectAgents, query)) {
+    options.push({ kind: 'agent', agent });
+  }
+  return options;
+}
+
+/**
+ * Merge newly selected mention IDs into the current selection without
+ * duplicates, respecting the maximum mention count.
+ */
+export function mergeMentionIds(
+  currentIds: readonly string[],
+  addedIds: readonly string[],
+  maxMentions = COMMENT_MAX_MENTIONS,
+): string[] {
+  const next = [...currentIds];
+  for (const id of addedIds) {
+    if (next.length >= maxMentions) break;
+    if (!next.includes(id)) next.push(id);
+  }
+  return next;
 }
 
 /**

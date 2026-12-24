@@ -5212,6 +5212,29 @@ textarea {
 .mention-option .muted {
   margin-left: auto;
 }
+.mention-option-all {
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  margin-bottom: 2px;
+  padding-bottom: 8px;
+}
+.mention-option-all:only-child {
+  border-bottom: 0;
+  border-radius: var(--radius-sm);
+  margin-bottom: 0;
+  padding-bottom: 7px;
+}
+.mention-all-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--citrus-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
 
 /* Agent Drawer Cards & Modals */
 .tip-card {

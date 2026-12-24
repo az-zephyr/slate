@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildChecklistOpPatch,
+  buildMentionOptions,
   filterEligibleAgentsForProject,
   filterMentionCandidates,
   formatChecklistMutationError,
+  getAllMentionTargets,
   getCommentRoutingHint,
   getEffectiveDefaultAgent,
   isAgentBusyOnCard,
   isAgentEligibleForProject,
   isVersionConflictError,
+  matchesAllMentionQuery,
+  mergeMentionIds,
 } from '../src/card-drawer/utils.ts';
 
 function makeAgent(overrides = {}) {
@@ -91,6 +95,59 @@ test('filterMentionCandidates excludes disabled agents and matches name or drive
     filterMentionCandidates(list, 'codex').map(a => a.id),
     ['a-codex'],
   );
+});
+
+test('buildMentionOptions prepends @All when >=2 enabled agents match query and respects cap', () => {
+  const codex = makeAgent({ id: 'a-codex', name: 'Codex', driver: 'codex', enabled: true, online: true });
+  const pausedClaude = makeAgent({ id: 'a-claude', name: 'Claude', driver: 'claude-code', enabled: false });
+  const agy = makeAgent({ id: 'a-agy', name: 'Antigravity', driver: 'antigravity', enabled: true, online: false });
+  const list = [codex, pausedClaude, agy];
+
+  assert.equal(matchesAllMentionQuery(null, 2), false);
+  assert.equal(matchesAllMentionQuery('', 1), false);
+  assert.equal(matchesAllMentionQuery('', 2), true);
+  assert.equal(matchesAllMentionQuery('ALl', 2), true);
+  assert.equal(matchesAllMentionQuery('所有人', 2), true);
+  assert.equal(matchesAllMentionQuery('codex', 2), false);
+
+  const emptyQueryOptions = buildMentionOptions(list, '');
+  assert.equal(emptyQueryOptions[0]?.kind, 'all');
+  if (emptyQueryOptions[0]?.kind === 'all') {
+    assert.deepEqual(
+      emptyQueryOptions[0].agents.map(a => a.id),
+      ['a-codex', 'a-agy'],
+    );
+  }
+  assert.deepEqual(
+    emptyQueryOptions.slice(1).map(o => (o.kind === 'agent' ? o.agent.id : null)),
+    ['a-codex', 'a-agy'],
+  );
+
+  // Typing "@all" shows only @All (no agent named "all")
+  const allOnly = buildMentionOptions(list, 'all');
+  assert.equal(allOnly.length, 1);
+  assert.equal(allOnly[0]?.kind, 'all');
+
+  // Single enabled agent hides @All
+  const singleEnabled = buildMentionOptions([codex, pausedClaude], '');
+  assert.deepEqual(
+    singleEnabled.map(o => (o.kind === 'agent' ? o.agent.id : 'all')),
+    ['a-codex'],
+  );
+
+  // Exceeding cap prefers online agents first
+  const many = [
+    makeAgent({ id: 'off-1', name: 'Off1', enabled: true, online: false }),
+    makeAgent({ id: 'on-1', name: 'On1', enabled: true, online: true }),
+    makeAgent({ id: 'on-2', name: 'On2', enabled: true, online: true }),
+  ];
+  assert.deepEqual(
+    getAllMentionTargets(many, 2).map(a => a.id),
+    ['on-1', 'on-2'],
+  );
+
+  // Merging mentions deduplicates and enforces maxMentions
+  assert.deepEqual(mergeMentionIds(['a-codex'], ['a-codex', 'a-agy', 'a-extra'], 2), ['a-codex', 'a-agy']);
 });
 
 test('getEffectiveDefaultAgent and isAgentEligibleForProject skip disabled and cross-project agents', () => {
