@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   canRetryCollaborator,
+  canStartCollaborator,
   formatAgentRunsToggleLabel,
   formatRunDuration,
+  getAddableCollaborators,
   getCollaboratorStatusInfo,
   getRunStatusTone,
   groupRunsByParticipants,
@@ -186,6 +188,36 @@ test('canRetryCollaborator only allows non-running abnormal outcomes on retryabl
   for (const c of cases) {
     assert.equal(canRetryCollaborator(c.p, { cardRetryable: c.cardRetryable }), c.expected);
   }
+});
+
+test('canStartCollaborator only allows idle/completed collaborators on startable cards', () => {
+  const cases = [
+    { p: { processing: false, lastOutcome: null }, cardStartable: true, expected: true },
+    { p: { processing: false, lastOutcome: 'completed' }, cardStartable: true, expected: true },
+    { p: { processing: false, lastOutcome: 'failed' }, cardStartable: true, expected: false },
+    { p: { processing: false, lastOutcome: 'stopped' }, cardStartable: true, expected: false },
+    { p: { processing: false, lastOutcome: 'no_write' }, cardStartable: true, expected: false },
+    { p: { processing: true, lastOutcome: null }, cardStartable: true, expected: false },
+    { p: { processing: false, lastOutcome: null }, cardStartable: false, expected: false },
+  ];
+  for (const c of cases) {
+    assert.equal(canStartCollaborator(c.p, { cardStartable: c.cardStartable }), c.expected);
+  }
+});
+
+test('getAddableCollaborators excludes disabled and existing participants and sorts online first', () => {
+  const agents = [
+    { id: 'a1', name: 'Existing', enabled: true, online: true },
+    { id: 'a2', name: 'Disabled', enabled: false, online: true },
+    { id: 'a3', name: 'Offline Alpha', enabled: true, online: false },
+    { id: 'a4', name: 'Online Beta', enabled: true, online: true },
+    { id: 'a5', name: 'Online Alpha', enabled: true, online: true },
+  ];
+  const result = getAddableCollaborators(agents, [makeParticipant({ agentId: 'a1', agentName: 'Existing' })]);
+  assert.deepEqual(
+    result.map(a => a.id),
+    ['a5', 'a4', 'a3'],
+  );
 });
 
 test('formatAgentRunsToggleLabel and getRunStatusTone summarize round/duration toggles concisely', () => {

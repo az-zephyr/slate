@@ -864,4 +864,137 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
     });
     expect(doneRes.statusCode).toBe(400);
   });
+
+  it('supports manually adding collaborators and stopping all running agents on a card in one click', async () => {
+    const project = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '手动加人与一键停止' } })
+    ).json();
+    const otherProject = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: '其他空间' } })
+    ).json();
+    const regA = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Codex', driver: 'codex' } })
+    ).json();
+    const regB = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Claude', driver: 'claude-code' } })
+    ).json();
+    const regC = (
+      await app.inject({ method: 'POST', url: '/v1/agents', payload: { name: 'Antigravity', driver: 'antigravity' } })
+    ).json();
+    const regForeign = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/agents',
+        payload: { name: 'Foreign', driver: 'codex', projectId: otherProject.id },
+      })
+    ).json();
+
+    const card = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/cards',
+        payload: { projectId: project.id, title: '多协作者管理测试' },
+      })
+    ).json();
+
+    // Manually add Codex (idempotent on second call)
+    const addRes1 = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/participants`,
+      payload: { agentId: regA.agent.id },
+    });
+    expect(addRes1.statusCode).toBe(201);
+    expect(addRes1.json()).toEqual({ added: true, agentId: regA.agent.id, agentName: 'Codex' });
+
+    const addRes2 = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/participants`,
+      payload: { agentId: regA.agent.id },
+    });
+    expect(addRes2.statusCode).toBe(201);
+    expect(addRes2.json().added).toBe(false);
+
+    // Reject foreign project, disabled agent, and agent caller
+    const foreignRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/participants`,
+      payload: { agentId: regForeign.agent.id },
+    });
+    expect(foreignRes.statusCode).toBe(403);
+
+    const agentCallerRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/participants`,
+      headers: { authorization: `Bearer ${regA.token}` },
+      payload: { agentId: regB.agent.id },
+    });
+    expect(agentCallerRes.statusCode).toBe(403);
+
+    await app.inject({ method: 'PATCH', url: `/v1/agents/${regB.agent.id}`, payload: { enabled: false } });
+    const disabledAddRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/participants`,
+      payload: { agentId: regB.agent.id },
+    });
+    expect(disabledAddRes.statusCode).toBe(400);
+    await app.inject({ method: 'PATCH', url: `/v1/agents/${regB.agent.id}`, payload: { enabled: true } });
+
+    // Start two agents running while leaving regC idle
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/participants`,
+      payload: { agentId: regC.agent.id },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${regA.token}` },
+      payload: { activityText: 'Codex 处理中' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${regB.token}` },
+      payload: { activityText: 'Claude 处理中' },
+    });
+
+    // One-click stop stops both running agents and leaves idle regC untouched
+    const stopAllRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/stop`,
+      payload: {},
+    });
+    expect(stopAllRes.statusCode).toBe(201);
+    expect(stopAllRes.json().stoppedAgentIds.sort()).toEqual([regA.agent.id, regB.agent.id].sort());
+    expect(stopAllRes.json().events).toHaveLength(2);
+
+    const detail = (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}` })).json();
+    const byId = new Map(
+      detail.participants.map((p: { agentId: string; processing: boolean; lastOutcome: string | null }) => [
+        p.agentId,
+        p,
+      ]),
+    );
+    expect(byId.get(regA.agent.id)).toMatchObject({ processing: false, lastOutcome: 'stopped' });
+    expect(byId.get(regB.agent.id)).toMatchObject({ processing: false, lastOutcome: 'stopped' });
+    expect(byId.get(regC.agent.id)).toMatchObject({ processing: false, lastOutcome: null });
+
+    // Calling stop again when none are running is a safe no-op
+    const stopAgainRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/stop`,
+      payload: {},
+    });
+    expect(stopAgainRes.statusCode).toBe(201);
+    expect(stopAgainRes.json()).toEqual({ stoppedAgentIds: [], events: [] });
+
+    // Adding participant to done card returns 400
+    await app.inject({ method: 'POST', url: `/v1/cards/${card.id}/status`, payload: { status: 'done' } });
+    const doneAddRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/participants`,
+      payload: { agentId: regA.agent.id },
+    });
+    expect(doneAddRes.statusCode).toBe(400);
+  });
 });

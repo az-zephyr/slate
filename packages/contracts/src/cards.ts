@@ -156,6 +156,13 @@ export const cardStartSchema = z
   .strict();
 export type CardStartInput = z.infer<typeof cardStartSchema>;
 
+export const cardParticipantAddSchema = z
+  .object({
+    agentId: z.string().uuid(),
+  })
+  .strict();
+export type CardParticipantAddInput = z.infer<typeof cardParticipantAddSchema>;
+
 const commentReplyRefSchema = z.union([
   z.string().uuid(),
   z

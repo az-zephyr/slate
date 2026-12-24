@@ -1,6 +1,7 @@
 import type {
   CardClarifyInput,
   CardEvent,
+  CardParticipantAddInput,
   CardStartInput,
   CommentCreateInput,
   DriverType,
@@ -279,6 +280,127 @@ export async function stopCardAgent(
     );
     notifyAfterCommit(client, publish, { type: 'command', command: 'stop-agent', agentId, cardId });
     return event;
+  });
+}
+
+export async function addCardParticipant(
+  pool: Pool,
+  cardId: string,
+  input: CardParticipantAddInput,
+  publish?: PublishNotification,
+): Promise<{ added: boolean; agentId: string; agentName: string }> {
+  return transaction(pool, async client => {
+    const current = await readCardRow(client, cardId);
+    if (current.archived_at) {
+      throw new HttpError(400, 'Archived cards cannot add collaborators');
+    }
+    if (current.status === 'done') {
+      throw new HttpError(400, 'Completed cards cannot add collaborators');
+    }
+
+    const agent = (
+      await client.query<{ id: string; name: string; project_id: string | null; enabled: number }>(
+        'SELECT id, name, project_id, enabled FROM agents WHERE id = $1',
+        [input.agentId],
+      )
+    ).rows[0];
+    if (!agent) throw new HttpError(404, 'Agent not found');
+    if (agent.project_id && agent.project_id !== current.project_id) {
+      throw new HttpError(403, `Agent "${agent.name}" does not belong to this project`);
+    }
+    if (!agent.enabled) {
+      throw new HttpError(400, `Agent "${agent.name}" is disabled`);
+    }
+
+    const existing = (
+      await client.query<{ agent_id: string }>(
+        'SELECT agent_id FROM card_participants WHERE card_id = $1 AND agent_id = $2',
+        [cardId, agent.id],
+      )
+    ).rows[0];
+
+    await touchParticipant(client, cardId, agent.id);
+    await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
+      cardId,
+    ]);
+    notifyAfterCommit(client, publish, {
+      type: 'board_updated',
+      projectId: current.project_id,
+      cardId,
+      reason: 'participant_added',
+    });
+
+    return {
+      added: !existing,
+      agentId: agent.id,
+      agentName: agent.name,
+    };
+  });
+}
+
+export async function stopAllCardAgents(
+  pool: Pool,
+  actor: RequestActor,
+  cardId: string,
+  publish?: PublishNotification,
+): Promise<{ stoppedAgentIds: string[]; events: CardEvent[] }> {
+  return transaction(pool, async client => {
+    const current = await readCardRow(client, cardId);
+    const activeRows = (
+      await client.query<{ agent_id: string; agent_name: string }>(
+        `SELECT cp.agent_id, a.name AS agent_name
+         FROM card_participants cp
+         JOIN agents a ON a.id = cp.agent_id
+         WHERE cp.card_id = $1
+           AND (
+             (cp.processing_until IS NOT NULL AND cp.processing_until > strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
+             OR EXISTS (
+               SELECT 1 FROM card_agent_runs r
+               WHERE r.card_id = cp.card_id AND r.agent_id = cp.agent_id AND r.status = 'running'
+             )
+           )
+         ORDER BY cp.updated_at ASC`,
+        [cardId],
+      )
+    ).rows;
+
+    const stoppedAgentIds: string[] = [];
+    const events: CardEvent[] = [];
+
+    for (const row of activeRows) {
+      await client.query(
+        `UPDATE card_participants SET
+           activity_text = '',
+           processing_event_id = NULL,
+           processing_until = NULL,
+           last_outcome = 'stopped',
+           last_outcome_event_id = COALESCE(processing_event_id, last_outcome_event_id),
+           last_outcome_summary = '已请求停止',
+           updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+         WHERE card_id = $1 AND agent_id = $2`,
+        [cardId, row.agent_id],
+      );
+      await stopRunningCardRuns(client, { cardId, agentId: row.agent_id, summary: '已请求停止' }, publish);
+      const event = await appendEvent(
+        client,
+        current.project_id,
+        cardId,
+        actor,
+        'agent_stop_requested',
+        { agentId: row.agent_id, agentName: row.agent_name, targetActorIds: [row.agent_id], routingReason: 'stop' },
+        publish,
+      );
+      notifyAfterCommit(client, publish, {
+        type: 'command',
+        command: 'stop-agent',
+        agentId: row.agent_id,
+        cardId,
+      });
+      stoppedAgentIds.push(row.agent_id);
+      events.push(event);
+    }
+
+    return { stoppedAgentIds, events };
   });
 }
 

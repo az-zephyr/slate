@@ -20,6 +20,7 @@ import {
   cardDecisionCreateSchema,
   cardDecisionResolveSchema,
   cardOutputInputSchema,
+  cardParticipantAddSchema,
   cardPlacementUpdateSchema,
   cardRunStepsAppendSchema,
   cardStartSchema,
@@ -84,6 +85,7 @@ import {
 } from '../domain/attachments.js';
 import {
   addCardOutput,
+  addCardParticipant,
   addComment,
   appendCardRunSteps,
   archiveCard,
@@ -106,6 +108,7 @@ import {
   resolveCardDecision,
   retryCardAgent,
   startCardAgent,
+  stopAllCardAgents,
   stopCardAgent,
   updateCard,
   updateCardPlacement,
@@ -690,6 +693,17 @@ export function registerRoutes(
       sandboxRoot: options.sandboxRoot,
       localDir: options.localDir,
     });
+  });
+
+  app.post('/v1/cards/:id/participants', async (request, reply) => {
+    requireHuman(request, 'add collaborators');
+    const data = cardParticipantAddSchema.parse(request.body);
+    return reply.code(201).send(await addCardParticipant(pool, idParam(request), data, streams.publish));
+  });
+
+  app.post('/v1/cards/:id/stop', async (request, reply) => {
+    requireHuman(request, 'stop agents');
+    return reply.code(201).send(await stopAllCardAgents(pool, request.actor, idParam(request), streams.publish));
   });
 
   app.post('/v1/cards/:id/agents/:agentId/stop', async (request, reply) => {

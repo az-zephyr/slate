@@ -41,6 +41,7 @@ import { cleanupCardWorkspaceFiles } from './cards/workspace-cleanup.js';
 import { notifyAfterCommit, type PublishNotification } from './notifications.js';
 
 export {
+  addCardParticipant,
   addComment,
   clearProcessing,
   listEvents,
@@ -48,6 +49,7 @@ export {
   requestCardClarify,
   retryCardAgent,
   startCardAgent,
+  stopAllCardAgents,
   stopCardAgent,
 } from './cards/collaboration.js';
 export { createCardDecision, dismissCardDecision, resolveCardDecision } from './cards/decisions.js';

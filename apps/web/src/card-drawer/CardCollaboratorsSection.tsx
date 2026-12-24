@@ -15,10 +15,12 @@ import {
   GitBranch,
   History,
   MessageSquare,
+  Play,
   RotateCw,
   Sparkles,
   StopCircle,
   Terminal,
+  UserPlus,
   Wrench,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -27,9 +29,11 @@ import { ActorMark, shouldShowDriverBadge } from '../BrandMarks';
 import { useI18n } from '../i18n';
 import {
   canRetryCollaborator,
+  canStartCollaborator,
   formatAgentRunsToggleLabel,
   formatRunDuration,
   formatStepClock,
+  getAddableCollaborators,
   getCollaboratorStatusInfo,
   getRunStatusTone,
   groupRunsByParticipants,
@@ -200,24 +204,32 @@ function RunRoundCard({ run, isOpen, showAgentIdentity, parentBranch, nowMs, onT
 interface CardCollaboratorsSectionProps {
   cardId: string;
   agents: AgentInfo[];
+  availableAgents: AgentInfo[];
   participants: CardParticipant[];
   decisions?: CardDecision[];
-  canRetry: boolean;
+  canManage: boolean;
   pending: boolean;
   subscribeRunSteps: (listener: (event: CardRunStepStreamEvent) => void) => () => void;
+  onAddCollaborator: (agentId: string) => Promise<void>;
+  onStartAgent: (agentId: string) => Promise<void>;
   onStopAgent: (agentId: string) => Promise<void>;
+  onStopAllAgents: () => Promise<void>;
   onRetryAgent: (agentId: string) => Promise<void>;
 }
 
 export function CardCollaboratorsSection({
   cardId,
   agents,
+  availableAgents,
   participants,
   decisions = [],
-  canRetry,
+  canManage,
   pending,
   subscribeRunSteps,
+  onAddCollaborator,
+  onStartAgent,
   onStopAgent,
+  onStopAllAgents,
   onRetryAgent,
 }: CardCollaboratorsSectionProps) {
   const { locale, t } = useI18n();
@@ -228,17 +240,47 @@ export function CardCollaboratorsSection({
   const [expandedAgentIds, setExpandedAgentIds] = useState<Record<string, boolean>>({});
   const [orphanExpanded, setOrphanExpanded] = useState(false);
   const [openRunIds, setOpenRunIds] = useState<Record<string, boolean>>({});
+  const [addOpen, setAddOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const autoOpenedByGroupRef = useRef<Record<string, string>>({});
   const activeAbortRef = useRef<AbortController | null>(null);
+  const addTriggerRef = useRef<HTMLButtonElement>(null);
+  const addPanelRef = useRef<HTMLDivElement>(null);
 
   const hasRunningRun = useMemo(() => runs.some(r => r.status === 'running'), [runs]);
+  const runningParticipantCount = useMemo(() => participants.filter(p => p.processing).length, [participants]);
   const pendingDecisionAgentIds = useMemo(
     () => new Set(decisions.filter(d => d.status === 'pending').map(d => d.agentId)),
     [decisions],
   );
   const agentById = useMemo(() => new Map(agents.map(a => [a.id, a])), [agents]);
+  const addableAgents = useMemo(
+    () => getAddableCollaborators(availableAgents, participants),
+    [availableAgents, participants],
+  );
+
+  useEffect(() => {
+    if (!addOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (addTriggerRef.current?.contains(target) || addPanelRef.current?.contains(target)) return;
+      setAddOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setAddOpen(false);
+      addTriggerRef.current?.focus();
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [addOpen]);
 
   useEffect(() => {
     if (!hasRunningRun) return;
@@ -326,8 +368,11 @@ export function CardCollaboratorsSection({
     }
   }, [byParticipant, expandedAgentIds, orphanExpanded, orphanPrimaryRun]);
 
-  // Completely hide on cards with zero participants and zero historical runs (avoid empty flash during initial load).
-  if (participants.length === 0 && runs.length === 0 && !error && !hasRetried) {
+  const showAddAction = canManage && availableAgents.length > 0;
+  const showStopAllAction = runningParticipantCount > 0;
+
+  // Hide on cards with zero participants, zero historical runs, and no available collaborators to manage.
+  if (participants.length === 0 && runs.length === 0 && !error && !hasRetried && !showAddAction) {
     return null;
   }
 
@@ -337,6 +382,11 @@ export function CardCollaboratorsSection({
 
   const toggleRun = (runId: string) => {
     setOpenRunIds(prev => ({ ...prev, [runId]: !prev[runId] }));
+  };
+
+  const handleSelectAddAgent = (agentId: string) => {
+    setAddOpen(false);
+    void onAddCollaborator(agentId);
   };
 
   const hasExpandedEmptyParticipant = byParticipant.some(
@@ -350,9 +400,83 @@ export function CardCollaboratorsSection({
 
   return (
     <section className="clean-section collaborators-section" aria-label={t('card.runs.sectionAria')}>
-      {participants.length > 0 && (
+      {(participants.length > 0 || showAddAction || showStopAllAction) && (
         <div className="section-row">
           <h3>{t('card.runs.collaboratorsTitle', { count: participants.length })}</h3>
+          {(showStopAllAction || showAddAction) && (
+            <div className="collaborators-header-actions">
+              {showStopAllAction && (
+                <button
+                  type="button"
+                  className="btn ghost xs danger has-tooltip tooltip-right"
+                  data-tooltip={t('card.runs.stopAllTooltip', { count: runningParticipantCount })}
+                  disabled={pending}
+                  onClick={() => void onStopAllAgents()}
+                >
+                  <StopCircle size={12} aria-hidden="true" /> {t('card.runs.stopAll')}
+                </button>
+              )}
+              {showAddAction && (
+                <div className="collaborator-add-wrap">
+                  <button
+                    ref={addTriggerRef}
+                    type="button"
+                    className={`btn ghost xs ${addOpen ? 'active' : 'has-tooltip tooltip-right'}`}
+                    data-tooltip={
+                      addOpen
+                        ? undefined
+                        : addableAgents.length > 0
+                          ? t('card.runs.addCollaboratorTooltip')
+                          : t('card.runs.addCollaboratorAllAddedTooltip')
+                    }
+                    aria-haspopup="dialog"
+                    aria-expanded={addOpen}
+                    disabled={pending || addableAgents.length === 0}
+                    onClick={() => setAddOpen(v => !v)}
+                  >
+                    <UserPlus size={12} aria-hidden="true" /> {t('card.runs.addCollaborator')}
+                  </button>
+                  {addOpen && (
+                    <div
+                      ref={addPanelRef}
+                      role="dialog"
+                      aria-label={t('card.runs.addCollaboratorPopoverAria')}
+                      className="collaborator-add-popover"
+                    >
+                      <div className="collaborator-add-popover-title">{t('card.runs.addCollaboratorPopoverTitle')}</div>
+                      {addableAgents.length === 0 ? (
+                        <div className="collaborator-add-empty">{t('card.runs.addCollaboratorEmpty')}</div>
+                      ) : (
+                        <div className="collaborator-add-list">
+                          {addableAgents.map(agent => (
+                            <button
+                              key={agent.id}
+                              type="button"
+                              className="collaborator-add-option"
+                              disabled={pending}
+                              onClick={() => handleSelectAddAgent(agent.id)}
+                            >
+                              <span className="collaborator-add-option-main">
+                                <span className={`dot ${agent.online ? 'online' : 'warning'}`} aria-hidden="true" />
+                                <ActorMark variant={agent.driver} size="sm" />
+                                <span className="collaborator-add-option-name">{agent.name}</span>
+                                {shouldShowDriverBadge(agent.name, agent.driver) && (
+                                  <span className="driver-badge xs">{driverLabels[agent.driver]}</span>
+                                )}
+                              </span>
+                              <span className={`collaborator-add-option-status ${agent.online ? 'online' : 'offline'}`}>
+                                {agent.online ? t('common.online') : t('common.offline')}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -408,7 +532,7 @@ export function CardCollaboratorsSection({
                         <StopCircle size={12} /> {t('assistant.stop')}
                       </button>
                     )}
-                    {canRetryCollaborator(p, { cardRetryable: canRetry }) &&
+                    {canRetryCollaborator(p, { cardRetryable: canManage }) &&
                       (() => {
                         const agent = agentById.get(p.agentId);
                         const isDisabled = !agent?.enabled;
@@ -427,6 +551,28 @@ export function CardCollaboratorsSection({
                             onClick={() => void onRetryAgent(p.agentId)}
                           >
                             <RotateCw size={12} aria-hidden="true" /> {t('common.retry')}
+                          </button>
+                        );
+                      })()}
+                    {canStartCollaborator(p, { cardStartable: canManage }) &&
+                      (() => {
+                        const agent = agentById.get(p.agentId);
+                        const isDisabled = !agent?.enabled;
+                        const isOffline = Boolean(agent?.enabled && !agent.online);
+                        const tooltip = isDisabled
+                          ? t('card.runs.startDisabledTooltip')
+                          : isOffline
+                            ? t('card.runs.startOfflineTooltip')
+                            : t('card.runs.startTooltip');
+                        return (
+                          <button
+                            type="button"
+                            className="btn ghost xs has-tooltip tooltip-right"
+                            data-tooltip={tooltip}
+                            disabled={pending || isDisabled || isOffline}
+                            onClick={() => void onStartAgent(p.agentId)}
+                          >
+                            <Play size={11} fill="currentColor" aria-hidden="true" /> {t('board.startAction')}
                           </button>
                         );
                       })()}

@@ -1,4 +1,5 @@
 import {
+  type AgentInfo,
   CARD_RUN_MAX_STEPS,
   type CardAgentRun,
   type CardParticipant,
@@ -67,6 +68,27 @@ export function canRetryCollaborator(
 ): boolean {
   if (!options.cardRetryable || p.processing) return false;
   return p.lastOutcome === 'failed' || p.lastOutcome === 'no_write' || p.lastOutcome === 'stopped';
+}
+
+export function canStartCollaborator(
+  p: Pick<CardParticipant, 'processing' | 'lastOutcome'>,
+  options: { cardStartable: boolean },
+): boolean {
+  if (!options.cardStartable || p.processing) return false;
+  return !canRetryCollaborator(p, { cardRetryable: true });
+}
+
+export function getAddableCollaborators(
+  agents: readonly AgentInfo[],
+  participants: readonly CardParticipant[],
+): AgentInfo[] {
+  const existingIds = new Set(participants.map(p => p.agentId));
+  return agents
+    .filter(a => a.enabled && !existingIds.has(a.id))
+    .sort((a, b) => {
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
 }
 
 export function getCollaboratorStatusInfo(

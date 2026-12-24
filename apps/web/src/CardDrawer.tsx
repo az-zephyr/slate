@@ -16,6 +16,7 @@ import {
   ListTree,
   MessageSquare,
   Play,
+  StopCircle,
   Trash2,
   Unlink,
   X,
@@ -277,10 +278,29 @@ export function CardDrawer({
     );
   }
 
-  function startCard() {
+  function startCard(agentId?: string) {
     return runCardMutation(
-      id => api(`/cards/${id}/start`, { method: 'POST', body: JSON.stringify({}) }).then(() => undefined),
+      id =>
+        api(`/cards/${id}/start`, {
+          method: 'POST',
+          body: JSON.stringify(agentId ? { agentId } : {}),
+        }).then(() => undefined),
       t('app.startCardFailed'),
+    );
+  }
+
+  async function addCollaborator(agentId: string) {
+    await runCardMutation(
+      id =>
+        api(`/cards/${id}/participants`, { method: 'POST', body: JSON.stringify({ agentId }) }).then(() => undefined),
+      t('card.addCollaboratorFailed'),
+    );
+  }
+
+  async function stopAllAgents() {
+    await runCardMutation(
+      id => api(`/cards/${id}/stop`, { method: 'POST', body: JSON.stringify({}) }).then(() => undefined),
+      t('card.stopAllAgentsFailed'),
     );
   }
 
@@ -524,7 +544,7 @@ export function CardDrawer({
                     {t('card.clarifyAction')}
                   </button>
                 )}
-                {card.status === 'open' && !card.participants.some(p => p.processing) && (
+                {card.status === 'open' && !isAnyAgentRunning && (
                   <button
                     type="button"
                     className="btn primary xs has-tooltip"
@@ -537,6 +557,19 @@ export function CardDrawer({
                     onClick={() => void startCard()}
                   >
                     <Play size={12} fill="currentColor" /> {t('board.startAction')}
+                  </button>
+                )}
+                {isAnyAgentRunning && (
+                  <button
+                    type="button"
+                    className="btn ghost xs danger has-tooltip"
+                    data-tooltip={t('card.runs.stopAllTooltip', {
+                      count: card.participants.filter(p => p.processing).length,
+                    })}
+                    disabled={pending}
+                    onClick={() => void stopAllAgents()}
+                  >
+                    <StopCircle size={12} aria-hidden="true" /> {t('card.runs.stopAll')}
                   </button>
                 )}
                 <button
@@ -755,17 +788,23 @@ export function CardDrawer({
                   onDismiss={dismissDecision}
                 />
 
-                {/* Unified Collaborators & Collapsible Execution Steps (hidden when empty) */}
+                {/* Unified Collaborators & Collapsible Execution Steps */}
                 <CardCollaboratorsSection
                   key={`collaborators-${card.id}`}
                   cardId={card.id}
                   agents={agents}
+                  availableAgents={enabledProjectAgents}
                   participants={card.participants}
                   decisions={card.decisions}
-                  canRetry={!card.archivedAt && card.status !== 'done'}
+                  canManage={!card.archivedAt && card.status !== 'done'}
                   pending={pending}
                   subscribeRunSteps={subscribeRunSteps}
+                  onAddCollaborator={addCollaborator}
+                  onStartAgent={async agentId => {
+                    await startCard(agentId);
+                  }}
                   onStopAgent={stopAgent}
+                  onStopAllAgents={stopAllAgents}
                   onRetryAgent={retryAgent}
                 />
 
