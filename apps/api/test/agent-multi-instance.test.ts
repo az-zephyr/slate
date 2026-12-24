@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { parsePositiveIntEnv } from '../src/config.js';
-import { DEFAULT_MAX_AGENTS_TOTAL, pickNextAgentName } from '../src/domain/agents.js';
+import { AGENT_DEFAULT_NAME_POOL, DEFAULT_MAX_AGENTS_TOTAL, pickNextAgentName } from '../src/domain/agents.js';
 import { createTestDatabase } from './test-database.js';
 
 describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
@@ -52,10 +52,16 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
     rmSync(uploadsDir, { recursive: true, force: true });
   });
 
-  it('picks sequential names and parses global limit env', () => {
-    expect(pickNextAgentName([], 'codex')).toBe('Codex');
-    expect(pickNextAgentName(['Codex'], 'codex')).toBe('Codex #2');
-    expect(pickNextAgentName(['Codex', 'Codex #3'], 'codex')).toBe('Codex #2');
+  it('picks unique short names from pool with fallback and parses global limit env', () => {
+    expect(AGENT_DEFAULT_NAME_POOL).toHaveLength(50);
+    expect(new Set(AGENT_DEFAULT_NAME_POOL).size).toBe(50);
+
+    const first = pickNextAgentName([], 'codex', () => 0);
+    expect(first).toBe(AGENT_DEFAULT_NAME_POOL[0]);
+    expect(pickNextAgentName([first.toLowerCase()], 'codex', () => 0)).toBe(AGENT_DEFAULT_NAME_POOL[1]);
+    expect(pickNextAgentName(AGENT_DEFAULT_NAME_POOL, 'codex')).toBe('Codex');
+    expect(pickNextAgentName([...AGENT_DEFAULT_NAME_POOL, 'Codex'], 'codex')).toBe('Codex #2');
+    expect(pickNextAgentName([...AGENT_DEFAULT_NAME_POOL, 'Codex', 'Codex #3'], 'codex')).toBe('Codex #2');
 
     expect(DEFAULT_MAX_AGENTS_TOTAL).toBe(20);
     expect(parsePositiveIntEnv(undefined, 20, 'TEST')).toBe(20);
@@ -72,7 +78,7 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
 
     const s1 = (await post('/v1/agents/spawn', { driver: 'codex' })).json();
     expect(s1.started).toBe(true);
-    expect(s1.agent.name).toBe('Codex');
+    expect(AGENT_DEFAULT_NAME_POOL).toContain(s1.agent.name);
     expect(launchedFiles).toHaveLength(1);
 
     const cred1Path = path.join(localDir, `agent-codex-${s1.agent.id}.json`);
@@ -82,7 +88,9 @@ describe('Agent multi-instance spawn and Agent-to-Agent mentions', () => {
 
     // Agent omits driver -> defaults to own driver; 3rd same-driver succeeds, 4th hits global cap = 3
     const s2 = (await post('/v1/agents/spawn', {}, cred1.token)).json();
-    expect(s2.agent).toMatchObject({ name: 'Codex #2', driver: 'codex' });
+    expect(s2.agent.driver).toBe('codex');
+    expect(AGENT_DEFAULT_NAME_POOL).toContain(s2.agent.name);
+    expect(s2.agent.name).not.toBe(s1.agent.name);
     expect((await post('/v1/agents/spawn', { driver: 'codex' })).statusCode).toBe(201);
     expect((await post('/v1/agents/spawn', { driver: 'antigravity' })).statusCode).toBe(422);
 

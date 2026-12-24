@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -68,16 +68,79 @@ async function writeAtomicJsonFile(file: string, value: unknown) {
   }
 }
 
-export function pickNextAgentName(existingNames: Iterable<string>, driver: DriverType): string {
+export const AGENT_DEFAULT_NAME_POOL = [
+  'Amber',
+  'Ash',
+  'Aspen',
+  'Atlas',
+  'Bay',
+  'Birch',
+  'Brook',
+  'Cedar',
+  'Clay',
+  'Cloud',
+  'Cove',
+  'Dawn',
+  'Dew',
+  'Dune',
+  'Dusk',
+  'Echo',
+  'Elm',
+  'Fern',
+  'Flint',
+  'Frost',
+  'Gale',
+  'Glen',
+  'Grove',
+  'Halo',
+  'Haze',
+  'Heath',
+  'Ivy',
+  'Larch',
+  'Lark',
+  'Leaf',
+  'Lyra',
+  'Mist',
+  'Moss',
+  'Nova',
+  'Oak',
+  'Onyx',
+  'Opal',
+  'Orion',
+  'Peak',
+  'Pine',
+  'Quartz',
+  'Rain',
+  'Reed',
+  'Ridge',
+  'River',
+  'Sage',
+  'Sky',
+  'Sol',
+  'Tide',
+  'Vega',
+] as const;
+
+export function pickNextAgentName(
+  existingNames: Iterable<string>,
+  driver: DriverType,
+  pickIndex: (length: number) => number = length => randomInt(length),
+): string {
   const taken = new Set<string>();
   for (const raw of existingNames) {
     const trimmed = raw.trim();
-    if (trimmed) taken.add(trimmed);
+    if (trimmed) taken.add(trimmed.toLowerCase());
+  }
+  const available = AGENT_DEFAULT_NAME_POOL.filter(name => !taken.has(name.toLowerCase()));
+  if (available.length > 0) {
+    const rawIdx = pickIndex(available.length);
+    const idx = Number.isFinite(rawIdx) ? Math.abs(Math.trunc(rawIdx)) % available.length : 0;
+    return available[idx]!;
   }
   const base = driverLabels[driver];
-  if (!taken.has(base)) return base;
+  if (!taken.has(base.toLowerCase())) return base;
   let index = 2;
-  while (taken.has(`${base} #${index}`)) {
+  while (taken.has(`${base} #${index}`.toLowerCase())) {
     index += 1;
   }
   return `${base} #${index}`;

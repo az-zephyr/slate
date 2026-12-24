@@ -301,7 +301,7 @@ export const zhCN = {
   'agent.driverLabel': 'CLI 驱动',
   'agent.driverNotInstalled': '未安装',
   'agent.nameLabel': 'Agent 名称',
-  'agent.createNamePlaceholder': '留空自动命名（如 {driver} #2）',
+  'agent.createNamePlaceholder': '留空自动分配短名（如 Atlas / Nova / Sage）',
   'agent.nameRequired': 'Agent 名称不能为空',
   'agent.editTooltip': '改名与模型参数配置',
   'agent.saveSuccess': '已更新「{name}」配置，将在下一次执行生效',

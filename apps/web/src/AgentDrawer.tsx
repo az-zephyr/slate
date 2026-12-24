@@ -451,7 +451,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                       value={createName}
                       disabled={pending}
                       maxLength={200}
-                      placeholder={t('agent.createNamePlaceholder', { driver: driverLabels[createDriver] })}
+                      placeholder={t('agent.createNamePlaceholder')}
                       onChange={e => setCreateName(e.target.value)}
                     />
                   </div>
