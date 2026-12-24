@@ -12,7 +12,7 @@ import { useI18n } from './i18n';
 export const DRIVER_EFFORT_OPTIONS: Record<DriverType, readonly AgentEffort[]> = {
   codex: ['minimal', 'low', 'medium', 'high', 'xhigh'],
   'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
-  antigravity: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  antigravity: [],
   'pi-agent': ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
 };
 
@@ -46,8 +46,9 @@ export function normalizeConfigDraft(config: AgentConfig, driver: DriverType): A
   const next: AgentConfig = {};
   const model = config.model?.trim();
   const provider = driver === 'pi-agent' ? config.provider?.trim() : undefined;
+  const effort = DRIVER_EFFORT_OPTIONS[driver].length > 0 ? config.effort : undefined;
   if (model) next.model = model;
-  if (config.effort) next.effort = config.effort;
+  if (effort) next.effort = effort;
   if (provider) next.provider = provider;
   return next;
 }
@@ -183,51 +184,55 @@ export function AgentConfigFields({
         )}
       </div>
 
-      <div className={driver === 'pi-agent' ? 'agent-form-row two-col' : 'agent-form-row'}>
-        <div className="agent-form-field">
-          <label className="agent-field-label" htmlFor={effortSelectId}>
-            {effortLabel}
-          </label>
-          <select
-            id={effortSelectId}
-            className="agent-form-input"
-            value={value.effort ?? ''}
-            disabled={disabled}
-            aria-label={effortLabel}
-            onChange={e =>
-              onChange({
-                ...value,
-                effort: (e.target.value || undefined) as AgentEffort | undefined,
-              })
-            }
-          >
-            <option value="">{t('agent.configDefaultOption')}</option>
-            {effortOptions.map(level => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </select>
-        </div>
+      {(effortOptions.length > 0 || driver === 'pi-agent') && (
+        <div className={driver === 'pi-agent' ? 'agent-form-row two-col' : 'agent-form-row'}>
+          {effortOptions.length > 0 && (
+            <div className="agent-form-field">
+              <label className="agent-field-label" htmlFor={effortSelectId}>
+                {effortLabel}
+              </label>
+              <select
+                id={effortSelectId}
+                className="agent-form-input"
+                value={value.effort ?? ''}
+                disabled={disabled}
+                aria-label={effortLabel}
+                onChange={e =>
+                  onChange({
+                    ...value,
+                    effort: (e.target.value || undefined) as AgentEffort | undefined,
+                  })
+                }
+              >
+                <option value="">{t('agent.configDefaultOption')}</option>
+                {effortOptions.map(level => (
+                  <option key={level} value={level}>
+                    {level}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-        {driver === 'pi-agent' && (
-          <div className="agent-form-field">
-            <label className="agent-field-label" htmlFor={providerInputId}>
-              {t('agent.configProvider')}
-            </label>
-            <input
-              id={providerInputId}
-              type="text"
-              className="agent-form-input"
-              value={value.provider ?? ''}
-              disabled={disabled}
-              placeholder={t('agent.configProviderPlaceholder')}
-              aria-label={t('agent.configProvider')}
-              onChange={e => onChange({ ...value, provider: e.target.value || undefined })}
-            />
-          </div>
-        )}
-      </div>
+          {driver === 'pi-agent' && (
+            <div className="agent-form-field">
+              <label className="agent-field-label" htmlFor={providerInputId}>
+                {t('agent.configProvider')}
+              </label>
+              <input
+                id={providerInputId}
+                type="text"
+                className="agent-form-input"
+                value={value.provider ?? ''}
+                disabled={disabled}
+                placeholder={t('agent.configProviderPlaceholder')}
+                aria-label={t('agent.configProvider')}
+                onChange={e => onChange({ ...value, provider: e.target.value || undefined })}
+              />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
