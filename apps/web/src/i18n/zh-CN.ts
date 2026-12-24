@@ -124,6 +124,7 @@ export const zhCN = {
   'board.unreadAgentCommentsTooltip': '{count} 条新 Agent 评论',
   'board.moreParticipantsTooltip': '共 {count} 个参与 Agent：{names}',
   'board.startCardWakeTooltip': '唤醒 {name} 开始执行',
+  'board.startCardWakeAllTooltip': '唤醒全部 {count} 位协作者开始执行：{names}',
   'board.startCardTooltip': '唤醒默认 Agent 开始执行',
   'board.startCardAria': '开始执行「{title}」',
   'board.startAction': '执行',

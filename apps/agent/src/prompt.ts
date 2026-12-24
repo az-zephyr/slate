@@ -181,7 +181,15 @@ function formatTriggerEventText(
 
   if (ev.type === 'agent_start_requested') {
     const note = typeof ev.data.note === 'string' ? ev.data.note.trim() : '';
-    return note ? `用户请求开始执行当前卡片。\n\n用户补充说明：${note}` : '用户请求开始执行当前卡片。';
+    const targetIds = Array.isArray(ev.data.targetActorIds) ? ev.data.targetActorIds : [];
+    const agentNames = Array.isArray(ev.data.agentNames)
+      ? ev.data.agentNames.filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
+      : [];
+    const base =
+      targetIds.length > 1 && agentNames.length > 1
+        ? `用户请求同时唤醒本卡全部协作者开始执行（共 ${agentNames.length} 位：${agentNames.join('、')}）。`
+        : '用户请求开始执行当前卡片。';
+    return note ? `${base}\n\n用户补充说明：${note}` : base;
   }
 
   if (ev.type === 'agent_retry_requested') {

@@ -126,6 +126,7 @@ export const en: Record<MessageKey, string> = {
   'board.unreadAgentCommentsTooltip': '{count} new agent comments',
   'board.moreParticipantsTooltip': '{count} participating agents: {names}',
   'board.startCardWakeTooltip': 'Wake {name} to start execution',
+  'board.startCardWakeAllTooltip': 'Wake all {count} collaborators to start execution: {names}',
   'board.startCardTooltip': 'Wake default agent to start',
   'board.startCardAria': 'Start "{title}"',
   'board.startAction': 'Start',

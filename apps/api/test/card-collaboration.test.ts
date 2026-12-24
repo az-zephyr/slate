@@ -988,6 +988,33 @@ describe('Card Lifecycle, Routing & Output Preview API', () => {
     expect(stopAgainRes.statusCode).toBe(201);
     expect(stopAgainRes.json()).toEqual({ stoppedAgentIds: [], events: [] });
 
+    // POST /start without agentId wakes all enabled idle collaborators on the card
+    const startAllRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/start`,
+      payload: {},
+    });
+    expect(startAllRes.statusCode).toBe(201);
+    const startAllEv = startAllRes.json();
+    expect(startAllEv.type).toBe('agent_start_requested');
+    expect(startAllEv.data.targetActorIds.sort()).toEqual([regA.agent.id, regB.agent.id, regC.agent.id].sort());
+    expect(startAllEv.data.agentNames).toHaveLength(3);
+
+    // If some collaborators are already running, POST /start wakes only the remaining idle ones
+    await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/processing`,
+      headers: { authorization: `Bearer ${regA.token}` },
+      payload: { activityText: 'Codex 处理中' },
+    });
+    const startRemainingRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/start`,
+      payload: {},
+    });
+    expect(startRemainingRes.statusCode).toBe(201);
+    expect(startRemainingRes.json().data.targetActorIds.sort()).toEqual([regB.agent.id, regC.agent.id].sort());
+
     // Adding participant to done card returns 400
     await app.inject({ method: 'POST', url: `/v1/cards/${card.id}/status`, payload: { status: 'done' } });
     const doneAddRes = await app.inject({

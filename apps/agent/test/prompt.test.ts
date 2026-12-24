@@ -371,5 +371,32 @@ describe('buildPrompt context optimizations', () => {
       workspace: baseWorkspace,
     });
     expect(prompt).toContain('用户请求重试上一轮执行（上轮状态：执行失败；摘要：exit code 1）。');
+
+    const multiStartEv: CardEvent = {
+      id: 'ev-start-all',
+      serverSeq: '46',
+      projectId: 'proj-1',
+      cardId: 'card-1',
+      type: 'agent_start_requested',
+      actorKind: 'human',
+      actorId: 'human',
+      actorName: '我',
+      data: {
+        agentName: 'Antigravity、Codex',
+        agentNames: ['Antigravity', 'Codex'],
+        targetActorIds: [TEST_AGENT_ID, '22222222-2222-4222-8222-222222222222'],
+        routingReason: 'start',
+      },
+      createdAt: '2026-12-03T10:16:00.000Z',
+    };
+    const multiStartPrompt = buildPrompt({
+      agentName: 'Antigravity',
+      driver: 'antigravity',
+      agentId: TEST_AGENT_ID,
+      card: makeTestCard({ events: [multiStartEv] }),
+      event: multiStartEv,
+      workspace: baseWorkspace,
+    });
+    expect(multiStartPrompt).toContain('用户请求同时唤醒本卡全部协作者开始执行（共 2 位：Antigravity、Codex）。');
   });
 });

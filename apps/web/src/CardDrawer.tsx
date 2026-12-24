@@ -464,6 +464,19 @@ export function CardDrawer({
 
   const canShowClarify = Boolean(card && !card.archivedAt && card.status !== 'done');
   const isAnyAgentRunning = Boolean(card?.participants.some(p => p.processing));
+  const enabledProjectAgentIds = new Set(enabledProjectAgents.map(a => a.id));
+  const enabledCardCollaborators = card ? card.participants.filter(p => enabledProjectAgentIds.has(p.agentId)) : [];
+  const startCardTooltip =
+    enabledCardCollaborators.length > 1
+      ? t('board.startCardWakeAllTooltip', {
+          count: enabledCardCollaborators.length,
+          names: enabledCardCollaborators.map(p => p.agentName).join('、'),
+        })
+      : enabledCardCollaborators.length === 1
+        ? t('board.startCardWakeTooltip', { name: enabledCardCollaborators[0]!.agentName })
+        : effectiveDefaultAgent
+          ? t('board.startCardWakeTooltip', { name: effectiveDefaultAgent.name })
+          : t('board.startCardTooltip');
   const clarifyDisabled = pending || !effectiveDefaultAgent || isAnyAgentRunning;
   const clarifyTooltip = !effectiveDefaultAgent
     ? t('card.clarifyNoAgentTooltip')
@@ -548,11 +561,7 @@ export function CardDrawer({
                   <button
                     type="button"
                     className="btn primary xs has-tooltip"
-                    data-tooltip={
-                      effectiveDefaultAgent
-                        ? t('board.startCardWakeTooltip', { name: effectiveDefaultAgent.name })
-                        : t('board.startCardTooltip')
-                    }
+                    data-tooltip={startCardTooltip}
                     disabled={pending}
                     onClick={() => void startCard()}
                   >

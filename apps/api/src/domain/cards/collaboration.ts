@@ -494,12 +494,21 @@ export async function startCardAgent(
       throw new HttpError(400, 'Completed cards cannot start agents');
     }
 
-    let agent: { id: string; name: string } | null = null;
+    let targets: Array<{ id: string; name: string; processingUntil: string | null }> = [];
     if (input.agentId) {
       const row = (
-        await client.query<{ id: string; name: string; project_id: string | null; enabled: number }>(
-          'SELECT id, name, project_id, enabled FROM agents WHERE id = $1',
-          [input.agentId],
+        await client.query<{
+          id: string;
+          name: string;
+          project_id: string | null;
+          enabled: number;
+          processing_until: string | null;
+        }>(
+          `SELECT a.id, a.name, a.project_id, a.enabled, cp.processing_until
+           FROM agents a
+           LEFT JOIN card_participants cp ON cp.card_id = $2 AND cp.agent_id = a.id
+           WHERE a.id = $1`,
+          [input.agentId, cardId],
         )
       ).rows[0];
       if (!row) throw new HttpError(404, 'Agent not found');
@@ -509,37 +518,62 @@ export async function startCardAgent(
       if (!row.enabled) {
         throw new HttpError(400, `Agent "${row.name}" is disabled`);
       }
-      agent = { id: row.id, name: row.name };
+      targets = [{ id: row.id, name: row.name, processingUntil: row.processing_until }];
     } else {
-      const effective = await getEffectiveCardDefaultAgent(
-        client,
-        current.project_id,
-        current.default_agent_id ?? null,
-      );
-      if (!effective) {
-        throw new HttpError(400, 'No default agent configured for this card or project');
+      const participantRows = (
+        await client.query<{ id: string; name: string; processing_until: string | null }>(
+          `SELECT a.id, a.name, cp.processing_until
+           FROM card_participants cp
+           JOIN agents a ON a.id = cp.agent_id
+           WHERE cp.card_id = $1
+             AND a.enabled = 1
+             AND (a.project_id IS NULL OR a.project_id = $2)
+           ORDER BY cp.updated_at ASC, a.name ASC`,
+          [cardId, current.project_id],
+        )
+      ).rows;
+
+      if (participantRows.length > 0) {
+        targets = participantRows.map(r => ({
+          id: r.id,
+          name: r.name,
+          processingUntil: r.processing_until,
+        }));
+      } else {
+        const effective = await getEffectiveCardDefaultAgent(
+          client,
+          current.project_id,
+          current.default_agent_id ?? null,
+        );
+        if (!effective) {
+          throw new HttpError(400, 'No default agent configured for this card or project');
+        }
+        targets = [{ id: effective.id, name: effective.name, processingUntil: null }];
       }
-      agent = { id: effective.id, name: effective.name };
     }
 
-    const participant = (
-      await client.query<{ processing_until: string | null }>(
-        'SELECT processing_until FROM card_participants WHERE card_id = $1 AND agent_id = $2',
-        [cardId, agent.id],
-      )
-    ).rows[0];
-    const processingUntilMs = participant?.processing_until ? Date.parse(participant.processing_until) : Number.NaN;
-    if (Number.isFinite(processingUntilMs) && processingUntilMs > Date.now()) {
-      throw new HttpError(409, `Agent "${agent.name}" is already processing this card`);
+    const nowMs = Date.now();
+    const idleTargets = targets.filter(target => {
+      const processingUntilMs = target.processingUntil ? Date.parse(target.processingUntil) : Number.NaN;
+      return !(Number.isFinite(processingUntilMs) && processingUntilMs > nowMs);
+    });
+    if (idleTargets.length === 0) {
+      const msg =
+        targets.length === 1
+          ? `Agent "${targets[0]!.name}" is already processing this card`
+          : 'All collaborators are already processing this card';
+      throw new HttpError(409, msg);
     }
 
-    await assertCardParticipantCapacity(client, cardId, [agent.id]);
+    const targetActorIds = idleTargets.map(t => t.id);
+    await assertCardParticipantCapacity(client, cardId, targetActorIds);
 
     await client.query(`UPDATE cards SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`, [
       cardId,
     ]);
 
     const note = input.note?.trim();
+    const agentNames = idleTargets.map(t => t.name);
     return appendEvent(
       client,
       current.project_id,
@@ -547,10 +581,11 @@ export async function startCardAgent(
       actor,
       'agent_start_requested',
       {
-        agentId: agent.id,
-        agentName: agent.name,
+        ...(idleTargets.length === 1 ? { agentId: idleTargets[0]!.id } : {}),
+        agentName: agentNames.join('、'),
+        ...(idleTargets.length > 1 ? { agentNames } : {}),
         ...(note ? { note } : {}),
-        targetActorIds: [agent.id],
+        targetActorIds,
         routingReason: 'start',
       },
       publish,
