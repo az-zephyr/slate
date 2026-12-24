@@ -1,6 +1,6 @@
 {
   "name": "@az-zephyr/slate",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Freeform card wall to swarm Codex, Claude Code, Antigravity & Pi Agent — with autonomous @-collaboration, isolated Git worktrees, and human-in-the-loop decisions",
   "license": "MIT",
   "type": "module",
