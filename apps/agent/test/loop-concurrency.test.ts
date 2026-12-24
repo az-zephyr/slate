@@ -650,8 +650,9 @@ describe('AgentLoop Coalescing & Cross-Card Concurrency', () => {
 
       // Finish A while B and C continue running
       gates.get(cardA)?.();
-      await new Promise(resolve => setTimeout(resolve, 25));
-      expect(loop.activeCount).toBe(2);
+      await vi.waitFor(() => {
+        expect(loop.activeCount).toBe(2);
+      });
 
       // stop() should abort BOTH remaining active cards (B and C) and mark them for recover
       await loop.stop();
