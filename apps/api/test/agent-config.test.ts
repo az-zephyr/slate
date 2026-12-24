@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { AGENT_DEFAULT_NAME_POOL } from '@slate/contracts';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -103,6 +104,14 @@ describe('Agent config, manual spawn & model probing API', () => {
     expect(regRes.statusCode).toBe(201);
     const reg = regRes.json();
     expect(reg.agent.config).toEqual({ model: 'gpt-5.4', effort: 'high' });
+
+    const autoNamedRegRes = await app.inject({
+      method: 'POST',
+      url: '/v1/agents',
+      payload: { driver: 'antigravity' },
+    });
+    expect(autoNamedRegRes.statusCode).toBe(201);
+    expect(AGENT_DEFAULT_NAME_POOL).toContain(autoNamedRegRes.json().agent.name);
 
     const meRes = await app.inject({
       method: 'GET',

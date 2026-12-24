@@ -143,7 +143,7 @@ describe('ensureCredential', () => {
       fetcher,
     });
 
-    expect(registerPayload).toEqual({ name: 'Codex', driver: 'codex', projectId: PROJECT_B });
+    expect(registerPayload).toEqual({ driver: 'codex', projectId: PROJECT_B });
     expect(result.credential.agentId).toBe(AGENT_NEW);
     expect(result.credential.projectId).toBe(PROJECT_B);
     expect(result.file).toBe(path.join(dir, `agent-codex-${AGENT_NEW}.json`));
@@ -191,7 +191,7 @@ describe('ensureCredential', () => {
       fetcher,
     });
 
-    expect(registerPayload).toEqual({ name: 'Codex', driver: 'codex', projectId: null });
+    expect(registerPayload).toEqual({ driver: 'codex', projectId: null });
     expect(result.credential.agentId).toBe(AGENT_GLOBAL);
     expect(result.credential.projectId).toBeNull();
   });

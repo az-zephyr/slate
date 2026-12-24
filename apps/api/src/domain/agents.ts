@@ -335,13 +335,21 @@ export async function registerAgent(
       const exists = await client.query('SELECT 1 FROM projects WHERE id = $1', [input.projectId]);
       if (!exists.rowCount) throw new HttpError(404, 'Project not found');
     }
+    let resolvedName = input.name?.trim();
+    if (!resolvedName) {
+      const existingRows = (await client.query<{ name: string }>('SELECT name FROM agents')).rows;
+      resolvedName = pickNextAgentName(
+        existingRows.map(r => r.name),
+        input.driver,
+      );
+    }
     await client.query(
       `INSERT INTO agents(id, project_id, name, driver, auth_mode, token_hash, config)
        VALUES($1, $2, $3, $4, $5, $6, $7)`,
       [
         id,
         input.projectId ?? null,
-        input.name,
+        resolvedName,
         input.driver,
         authMode,
         sha256(token),

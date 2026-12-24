@@ -168,7 +168,7 @@ export async function ensureCredential(options: {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      name: displayName,
+      ...(requestedName ? { name: requestedName } : {}),
       driver: options.driver,
       projectId: expectedProjectId,
     }),

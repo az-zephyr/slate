@@ -135,7 +135,7 @@ export interface AgentConfig {
 
 export const agentRegisterSchema = z
   .object({
-    name: shortText,
+    name: shortText.optional(),
     driver: driverTypeSchema,
     authMode: authModeSchema.optional(),
     projectId: z.string().uuid().nullable().optional(),
