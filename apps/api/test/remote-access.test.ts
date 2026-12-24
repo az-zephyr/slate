@@ -5,7 +5,12 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { SESSION_COOKIE_NAME } from '../src/auth/context.js';
-import { findCloudflaredInPath, RemoteTunnelManager } from '../src/domain/remote-tunnel.js';
+import {
+  defaultStartLanProxy,
+  detectLanIpv4,
+  findCloudflaredInPath,
+  RemoteTunnelManager,
+} from '../src/domain/remote-tunnel.js';
 import { createTestDatabase } from './test-database.js';
 
 it('skips pnpm cloudflared shims and continues searching the system PATH', () => {
@@ -45,6 +50,52 @@ it('logs the failure stage even when the tunnel manager returns an error status'
   error.mockRestore();
 });
 
+it('detects private LAN IPv4 while skipping loopback, link-local, and TUN Fake-IP ranges', () => {
+  expect(
+    detectLanIpv4({
+      lo0: [{ address: '127.0.0.1', netmask: '255.0.0.0', family: 'IPv4', mac: '', internal: true, cidr: null }],
+      utun4: [{ address: '198.18.0.1', netmask: '255.254.0.0', family: 'IPv4', mac: '', internal: false, cidr: null }],
+      awdl0: [{ address: '169.254.1.2', netmask: '255.255.0.0', family: 'IPv4', mac: '', internal: false, cidr: null }],
+      en0: [
+        { address: '192.168.1.42', netmask: '255.255.255.0', family: 'IPv4', mac: '', internal: false, cidr: null },
+      ],
+    }),
+  ).toBe('192.168.1.42');
+  expect(
+    detectLanIpv4({
+      utun4: [{ address: '198.18.0.1', netmask: '255.254.0.0', family: 'IPv4', mac: '', internal: false, cidr: null }],
+    }),
+  ).toBeNull();
+});
+
+it('starts LAN direct proxy immediately without probing and proxies requests with remote headers', async () => {
+  const upstream = Fastify();
+  upstream.get('/v1/auth/status', async req => ({
+    forwardedFor: req.headers['x-forwarded-for'],
+    forwardedProto: req.headers['x-forwarded-proto'],
+  }));
+  const upstreamUrl = await upstream.listen({ host: '127.0.0.1', port: 0 });
+  const log = Fastify().log;
+  const manager = new RemoteTunnelManager({
+    log,
+    localDir: tmpdir(),
+    getTargetUrl: () => upstreamUrl,
+    startLanProxy: targetUrl => defaultStartLanProxy(targetUrl, log, '127.0.0.1'),
+  });
+  try {
+    const status = await manager.start('lan');
+    expect(status.status).toBe('running');
+    expect(status.mode).toBe('lan');
+    expect(status.publicUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    const res = await fetch(`${status.publicUrl}/v1/auth/status`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ forwardedProto: 'http' });
+  } finally {
+    manager.stop();
+    await upstream.close();
+  }
+});
+
 it('retries with a fresh tunnel when the first hostname stays unreachable', async () => {
   const log = Fastify().log;
   const stops = [vi.fn(), vi.fn()];
@@ -54,6 +105,7 @@ it('retries with a fresh tunnel when the first hostname stays unreachable', asyn
     log,
     localDir: tmpdir(),
     getTargetUrl: () => 'http://127.0.0.1:3100',
+    probeInitialDelayMs: 0,
     probeTimeoutMs: 15,
     probeIntervalMs: 5,
     maxAttempts: 3,
@@ -90,6 +142,7 @@ it('returns an error when all tunnel attempts fail reachability probing', async 
     log,
     localDir: tmpdir(),
     getTargetUrl: () => 'http://127.0.0.1:3100',
+    probeInitialDelayMs: 0,
     probeTimeoutMs: 10,
     probeIntervalMs: 5,
     maxAttempts: 2,
@@ -125,6 +178,7 @@ it('aborts reachability probing immediately when stop() is called', async () => 
     log,
     localDir: tmpdir(),
     getTargetUrl: () => 'http://127.0.0.1:3100',
+    probeInitialDelayMs: 0,
     probeTimeoutMs: 5_000,
     probeIntervalMs: 1_000,
     maxAttempts: 3,

@@ -270,12 +270,19 @@ export function registerRoutes(
     return { ok: true as const };
   });
 
-  // ---- Built-in Cloudflare Quick Tunnel (Host-only control) ----
+  // ---- Built-in Remote Access (LAN direct proxy & Cloudflare Quick Tunnel, Host-only control) ----
+  const startRemoteSchema = z
+    .object({
+      mode: z.enum(['quick', 'lan']).optional(),
+    })
+    .optional();
+
   app.get('/v1/remote/tunnel', async request => {
     requireHuman(request, 'view remote tunnel status');
     const canControl = !isRemoteRequest(request);
     const status = remoteTunnel?.getStatus() ?? {
       status: 'stopped' as const,
+      mode: null,
       publicUrl: null,
       accessToken: null,
       error: null,
@@ -292,7 +299,8 @@ export function registerRoutes(
     requireHuman(request, 'start remote tunnel');
     requireLocalHost(request);
     if (!remoteTunnel) throw new HttpError(500, 'Remote tunnel is not available in this environment');
-    const status = await remoteTunnel.start();
+    const parsed = startRemoteSchema.parse(request.body ?? {});
+    const status = await remoteTunnel.start(parsed?.mode ?? 'quick');
     return { ...status, canControl: true as const };
   });
 

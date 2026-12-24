@@ -1,6 +1,24 @@
-import { Check, Copy, ExternalLink, Eye, EyeOff, Globe, Link2, Loader2, RotateCw, ShieldCheck } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Globe,
+  Link2,
+  Loader2,
+  RotateCw,
+  ShieldCheck,
+  Wifi,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getRemoteTunnelStatus, type RemoteTunnelStatus, startRemoteTunnel, stopRemoteTunnel } from './api';
+import {
+  getRemoteTunnelStatus,
+  type RemoteAccessMode,
+  type RemoteTunnelStatus,
+  startRemoteTunnel,
+  stopRemoteTunnel,
+} from './api';
 import { useI18n } from './i18n';
 import { QrCodeSvg } from './QrCodeSvg';
 
@@ -8,6 +26,7 @@ export function RemoteAccessPopover() {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [tunnel, setTunnel] = useState<RemoteTunnelStatus | null>(null);
+  const [selectedMode, setSelectedMode] = useState<RemoteAccessMode>('lan');
   const [busy, setBusy] = useState(false);
   const [showToken, setShowToken] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
@@ -19,6 +38,7 @@ export function RemoteAccessPopover() {
     try {
       const next = await getRemoteTunnelStatus();
       setTunnel(next);
+      if (next.mode) setSelectedMode(next.mode);
     } catch {
       /* ignore transient fetch failures */
     }
@@ -27,6 +47,14 @@ export function RemoteAccessPopover() {
   useEffect(() => {
     void refreshStatus();
   }, [refreshStatus]);
+
+  useEffect(() => {
+    if (tunnel?.status !== 'starting' || busy) return;
+    const timer = window.setInterval(() => {
+      void refreshStatus();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [tunnel?.status, busy, refreshStatus]);
 
   useEffect(() => {
     if (!open) {
@@ -65,19 +93,22 @@ export function RemoteAccessPopover() {
 
   const isRunning = tunnel.status === 'running' && !!tunnel.publicUrl;
   const isStarting = busy || tunnel.status === 'starting';
+  const activeMode: RemoteAccessMode = tunnel.mode ?? selectedMode;
   const directUrl =
     tunnel.publicUrl && tunnel.accessToken
       ? `${tunnel.publicUrl}/#access-token=${encodeURIComponent(tunnel.accessToken)}`
       : tunnel.publicUrl;
 
-  async function handleStart() {
+  async function handleStart(mode: RemoteAccessMode = selectedMode) {
     if (isStarting) return;
+    setSelectedMode(mode);
     setBusy(true);
     setConfirmStop(false);
-    setTunnel(prev => (prev ? { ...prev, status: 'starting', error: null } : prev));
+    setTunnel(prev => (prev ? { ...prev, status: 'starting', mode, error: null } : prev));
     try {
-      const next = await startRemoteTunnel();
+      const next = await startRemoteTunnel(mode);
       setTunnel(next);
+      if (next.mode) setSelectedMode(next.mode);
     } catch (err) {
       setTunnel(prev =>
         prev ? { ...prev, status: 'error', error: err instanceof Error ? err.message : t('remote.startFailed') } : prev,
@@ -88,8 +119,6 @@ export function RemoteAccessPopover() {
   }
 
   async function handleStop() {
-    if (busy) return;
-    setBusy(true);
     setConfirmStop(false);
     try {
       const next = await stopRemoteTunnel();
@@ -105,7 +134,7 @@ export function RemoteAccessPopover() {
     if (isRunning) {
       setConfirmStop(true);
     } else {
-      void handleStart();
+      void handleStart(selectedMode);
     }
   }
 
@@ -154,7 +183,9 @@ export function RemoteAccessPopover() {
               <span className="remote-popover-title">{t('remote.title')}</span>
               <span className={`remote-status-badge ${isRunning ? 'running' : isStarting ? 'starting' : 'stopped'}`}>
                 {isRunning
-                  ? t('remote.statusRunning')
+                  ? activeMode === 'lan'
+                    ? t('remote.statusRunningLan')
+                    : t('remote.statusRunning')
                   : isStarting
                     ? t('remote.statusStarting')
                     : t('remote.statusStopped')}
@@ -180,19 +211,50 @@ export function RemoteAccessPopover() {
               <div className="remote-loading-state" role="status" aria-live="polite">
                 <div className="remote-loading-medallion" aria-hidden="true">
                   <span className="remote-loading-ring" />
-                  <Globe size={18} />
+                  {activeMode === 'lan' ? <Wifi size={18} /> : <Globe size={18} />}
                 </div>
                 <div className="remote-loading-text">
-                  <strong>{t('remote.startingHint')}</strong>
-                  <span>{t('remote.startingSubhint')}</span>
+                  <strong>{activeMode === 'lan' ? t('remote.startingHintLan') : t('remote.startingHint')}</strong>
+                  <span>{activeMode === 'lan' ? t('remote.startingSubhintLan') : t('remote.startingSubhint')}</span>
                 </div>
                 <div className="remote-loading-bar" aria-hidden="true">
                   <span className="remote-loading-bar-fill" />
                 </div>
+                <button
+                  type="button"
+                  className="remote-ghost-btn remote-loading-cancel"
+                  onClick={() => void handleStop()}
+                >
+                  {t('common.cancel')}
+                </button>
               </div>
             ) : !isRunning ? (
               <div className="remote-idle-state">
-                <p className="remote-popover-desc">{t('remote.description')}</p>
+                <div className="remote-mode-tabs" role="tablist" aria-label={t('remote.modeLabel')}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedMode === 'lan'}
+                    className={`remote-mode-tab ${selectedMode === 'lan' ? 'active' : ''}`}
+                    onClick={() => setSelectedMode('lan')}
+                  >
+                    <Wifi size={13} aria-hidden="true" />
+                    <span>{t('remote.modeLan')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedMode === 'quick'}
+                    className={`remote-mode-tab ${selectedMode === 'quick' ? 'active' : ''}`}
+                    onClick={() => setSelectedMode('quick')}
+                  >
+                    <Globe size={13} aria-hidden="true" />
+                    <span>{t('remote.modeQuick')}</span>
+                  </button>
+                </div>
+                <p className="remote-popover-desc">
+                  {selectedMode === 'lan' ? t('remote.descriptionLan') : t('remote.description')}
+                </p>
                 <div className="remote-feature-pills">
                   <span className="remote-feature-pill">
                     <ShieldCheck size={12} aria-hidden="true" />
@@ -206,7 +268,7 @@ export function RemoteAccessPopover() {
                       type="button"
                       className="remote-retry-btn"
                       disabled={isStarting}
-                      onClick={() => void handleStart()}
+                      onClick={() => void handleStart(selectedMode)}
                     >
                       <RotateCw size={13} aria-hidden="true" />
                       <span>{t('remote.retryButton')}</span>
@@ -320,7 +382,9 @@ export function RemoteAccessPopover() {
                   </div>
                 ) : (
                   <div className="remote-popover-foot">
-                    <span className="remote-foot-note">{t('remote.ephemeralNote')}</span>
+                    <span className="remote-foot-note">
+                      {activeMode === 'lan' ? t('remote.lanNote') : t('remote.ephemeralNote')}
+                    </span>
                   </div>
                 )}
               </div>

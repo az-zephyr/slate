@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
+import { type NetworkInterfaceInfo, networkInterfaces } from 'node:os';
 import { basename, delimiter, dirname, join, normalize } from 'node:path';
 import { promisify } from 'node:util';
 import { install as installCloudflared, Tunnel, use as useCloudflaredBin } from 'cloudflared';
@@ -9,9 +11,11 @@ import type { FastifyBaseLogger } from 'fastify';
 const execFileAsync = promisify(execFile);
 
 export type RemoteTunnelState = 'stopped' | 'starting' | 'running' | 'error';
+export type RemoteAccessMode = 'quick' | 'lan';
 
 export interface RemoteTunnelStatus {
   status: RemoteTunnelState;
+  mode: RemoteAccessMode | null;
   publicUrl: string | null;
   accessToken: string | null;
   error: string | null;
@@ -29,11 +33,127 @@ export type TunnelProber = (publicUrl: string, signal: AbortSignal) => Promise<b
 
 const START_TIMEOUT_MS = 45_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
-const PROBE_TIMEOUT_MS = 20_000;
-const PROBE_INTERVAL_MS = 2_000;
+const PROBE_INITIAL_DELAY_MS = 10_000;
+const PROBE_TIMEOUT_MS = 75_000;
+const PROBE_INTERVAL_MS = 5_000;
 const PROBE_REQUEST_TIMEOUT_MS = 5_000;
-const MAX_TUNNEL_ATTEMPTS = 3;
+const MAX_TUNNEL_ATTEMPTS = 2;
 const RELEASE_BASE = 'https://github.com/cloudflare/cloudflared/releases/latest/download';
+
+function isPrivateLanIpv4(ip: string): number {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return 0;
+  const [a, b] = parts as [number, number, number, number];
+  // Skip loopback (127.x), link-local (169.254.x), and TUN Fake-IP benchmark range (198.18-19.x)
+  if (a === 127 || (a === 169 && b === 254) || (a === 198 && (b === 18 || b === 19))) return 0;
+  if (a === 192 && b === 168) return 3;
+  if (a === 10) return 2;
+  if (a === 172 && b >= 16 && b <= 31) return 1;
+  return 0;
+}
+
+export function detectLanIpv4(
+  interfaces: Record<string, NetworkInterfaceInfo[] | undefined> = networkInterfaces(),
+): string | null {
+  let best: { ip: string; score: number } | null = null;
+  for (const [name, entries] of Object.entries(interfaces)) {
+    if (!entries) continue;
+    const ifaceBonus = /^(en\d+|eth\d+|wlan\d+|wi-fi|ethernet)/i.test(name) ? 10 : 0;
+    for (const entry of entries) {
+      if (entry.family !== 'IPv4' || entry.internal) continue;
+      const rangeScore = isPrivateLanIpv4(entry.address);
+      if (rangeScore === 0) continue;
+      const score = ifaceBonus + rangeScore;
+      if (!best || score > best.score) {
+        best = { ip: entry.address, score };
+      }
+    }
+  }
+  return best?.ip ?? null;
+}
+
+export async function defaultStartLanProxy(
+  targetUrl: string,
+  log: FastifyBaseLogger,
+  bindHost?: string,
+): Promise<TunnelHandle> {
+  const lanIp = bindHost ?? detectLanIpv4();
+  if (!lanIp) {
+    throw new Error('未检测到可用的局域网 IPv4 地址，请确认设备已连接 Wi-Fi 或有线网络。');
+  }
+  const target = new URL(targetUrl);
+  const targetPort = Number(target.port) || (target.protocol === 'https:' ? 443 : 80);
+
+  let boundPort = 0;
+  const exitListeners: Array<(code: number | null, signal: NodeJS.Signals | null) => void> = [];
+  const server = createHttpServer((req, res) => {
+    const incomingHost = req.headers.host ?? `${lanIp}:${boundPort}`;
+    const headers: Record<string, string | string[] | undefined> = {
+      ...req.headers,
+      host: target.host,
+      'x-forwarded-for': req.socket.remoteAddress ?? lanIp,
+      'x-forwarded-host': incomingHost,
+      'x-forwarded-proto': 'http',
+    };
+    const proxyReq = httpRequest(
+      {
+        hostname: target.hostname,
+        port: targetPort,
+        method: req.method,
+        path: req.url,
+        headers,
+      },
+      proxyRes => {
+        res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+        res.flushHeaders();
+        proxyRes.pipe(res);
+      },
+    );
+    proxyReq.on('error', () => {
+      if (!res.headersSent) {
+        res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+      }
+      res.end('Upstream unavailable');
+    });
+    res.on('close', () => {
+      if (!res.writableEnded) proxyReq.destroy();
+    });
+    req.pipe(proxyReq);
+  });
+
+  server.on('close', () => {
+    for (const listener of exitListeners.splice(0)) {
+      listener(0, null);
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, lanIp, () => {
+      server.off('error', reject);
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        reject(new Error('无法获取局域网监听端口'));
+        return;
+      }
+      boundPort = addr.port;
+      resolve();
+    });
+  });
+
+  const publicUrl = `http://${lanIp}:${boundPort}`;
+  log.info({ lanIp, port: boundPort }, 'LAN direct access listener ready');
+  return {
+    url: Promise.resolve(publicUrl),
+    stop: () => {
+      server.close();
+      server.closeAllConnections();
+    },
+    onExit: listener => {
+      exitListeners.push(listener);
+    },
+  };
+}
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted || ms <= 0) return Promise.resolve();
@@ -67,10 +187,16 @@ export async function defaultProbeTunnelUrl(publicUrl: string, signal: AbortSign
 async function waitForTunnelReachable(
   publicUrl: string,
   probeUrl: TunnelProber,
+  initialDelayMs: number,
   timeoutMs: number,
   intervalMs: number,
   signal: AbortSignal,
 ): Promise<boolean> {
+  // Wait briefly before the first DNS/HTTPS probe so recursive resolvers don't cache NXDOMAIN for 60s.
+  if (initialDelayMs > 0) {
+    await sleep(initialDelayMs, signal);
+    if (signal.aborted) return false;
+  }
   const deadline = Date.now() + timeoutMs;
   while (!signal.aborted) {
     if (await probeUrl(publicUrl, signal)) return true;
@@ -230,6 +356,7 @@ async function defaultStartQuickTunnel(
 
 export class RemoteTunnelManager {
   private status: RemoteTunnelState = 'stopped';
+  private mode: RemoteAccessMode | null = null;
   private publicUrl: string | null = null;
   private generatedToken: string | null = null;
   private error: string | null = null;
@@ -244,7 +371,9 @@ export class RemoteTunnelManager {
       localDir: string;
       log: FastifyBaseLogger;
       startTunnel?: TunnelStarter;
+      startLanProxy?: TunnelStarter;
       probeUrl?: TunnelProber;
+      probeInitialDelayMs?: number;
       probeTimeoutMs?: number;
       probeIntervalMs?: number;
       maxAttempts?: number;
@@ -254,6 +383,7 @@ export class RemoteTunnelManager {
   getStatus(): RemoteTunnelStatus {
     return {
       status: this.status,
+      mode: this.mode,
       publicUrl: this.publicUrl,
       accessToken: this.status === 'running' ? this.generatedToken : null,
       error: this.error,
@@ -275,11 +405,15 @@ export class RemoteTunnelManager {
     }
   }
 
-  async start(): Promise<RemoteTunnelStatus> {
-    if (this.status === 'running') return this.getStatus();
-    if (this.startPromise) return this.startPromise;
+  async start(mode: RemoteAccessMode = 'quick'): Promise<RemoteTunnelStatus> {
+    if (this.status === 'running' && this.mode === mode) return this.getStatus();
+    if (this.startPromise && this.mode === mode) return this.startPromise;
+    if (this.activeHandle || this.startAbort) {
+      this.stop();
+    }
 
     this.status = 'starting';
+    this.mode = mode;
     this.error = null;
     this.publicUrl = null;
     this.startedAt = null;
@@ -288,19 +422,23 @@ export class RemoteTunnelManager {
     const startTime = Date.now();
     const abortController = new AbortController();
     this.startAbort = abortController;
-    log.info('Preparing remote tunnel');
+    log.info({ mode }, 'Preparing remote access');
 
     let stage: 'preparing' | 'waiting-for-url' | 'probing' = 'preparing';
     const run = (async () => {
       try {
         const targetUrl = this.options.getTargetUrl();
-        const starter =
-          this.options.startTunnel ?? ((url: string) => defaultStartQuickTunnel(url, this.options.localDir, log));
-        const probeUrl: TunnelProber =
-          this.options.probeUrl ?? (this.options.startTunnel ? async () => true : defaultProbeTunnelUrl);
+        const isLan = mode === 'lan';
+        const starter = isLan
+          ? (this.options.startLanProxy ?? ((url: string) => defaultStartLanProxy(url, log)))
+          : (this.options.startTunnel ?? ((url: string) => defaultStartQuickTunnel(url, this.options.localDir, log)));
+        const probeUrl: TunnelProber | null = isLan
+          ? null
+          : (this.options.probeUrl ?? (this.options.startTunnel ? null : defaultProbeTunnelUrl));
+        const probeInitialDelayMs = this.options.probeInitialDelayMs ?? PROBE_INITIAL_DELAY_MS;
         const probeTimeoutMs = this.options.probeTimeoutMs ?? PROBE_TIMEOUT_MS;
         const probeIntervalMs = this.options.probeIntervalMs ?? PROBE_INTERVAL_MS;
-        const maxAttempts = Math.max(1, this.options.maxAttempts ?? MAX_TUNNEL_ATTEMPTS);
+        const maxAttempts = isLan ? 1 : Math.max(1, this.options.maxAttempts ?? MAX_TUNNEL_ATTEMPTS);
 
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
           if (abortController.signal.aborted) return this.getStatus();
@@ -321,9 +459,10 @@ export class RemoteTunnelManager {
             exitedDuringStart = true;
             attemptAbort.abort();
             if (this.activeHandle !== handle || this.status !== 'running') return;
-            log.warn({ code, signal }, 'Remote tunnel exited unexpectedly');
+            log.warn({ code, signal, mode }, 'Remote access exited unexpectedly');
             this.activeHandle = null;
             this.status = 'stopped';
+            this.mode = null;
             this.publicUrl = null;
             this.generatedToken = null;
             this.startedAt = null;
@@ -337,18 +476,25 @@ export class RemoteTunnelManager {
               return this.getStatus();
             }
 
-            stage = 'probing';
-            log.info({ attempt, maxAttempts }, 'Probing remote tunnel reachability');
-            const reachable = await waitForTunnelReachable(
-              resolvedUrl,
-              probeUrl,
-              probeTimeoutMs,
-              probeIntervalMs,
-              attemptAbort.signal,
-            );
-            if (abortController.signal.aborted || this.activeHandle !== handle) {
-              handle.stop();
-              return this.getStatus();
+            let reachable = true;
+            if (probeUrl) {
+              stage = 'probing';
+              log.info(
+                { attempt, maxAttempts, initialDelayMs: probeInitialDelayMs },
+                'Probing remote tunnel reachability',
+              );
+              reachable = await waitForTunnelReachable(
+                resolvedUrl,
+                probeUrl,
+                probeInitialDelayMs,
+                probeTimeoutMs,
+                probeIntervalMs,
+                attemptAbort.signal,
+              );
+              if (abortController.signal.aborted || this.activeHandle !== handle) {
+                handle.stop();
+                return this.getStatus();
+              }
             }
 
             if (reachable) {
@@ -357,7 +503,7 @@ export class RemoteTunnelManager {
               this.status = 'running';
               this.startedAt = new Date().toISOString();
               this.error = null;
-              log.info({ elapsedMs: Date.now() - startTime, attempt }, 'Remote tunnel ready');
+              log.info({ elapsedMs: Date.now() - startTime, attempt, mode }, 'Remote access ready');
               return this.getStatus();
             }
           } finally {
@@ -377,7 +523,7 @@ export class RemoteTunnelManager {
         }
 
         throw new Error(
-          `Cloudflare 临时域名连续 ${maxAttempts} 次均无法从公网访问（DNS 未生效或网络受限），请检查网络/代理后重试`,
+          `Cloudflare 临时域名连续 ${maxAttempts} 次均无法从公网访问（DNS 未生效或网络受限），请检查网络/代理或改用「同 Wi-Fi 局域网」`,
         );
       } catch (err) {
         log.error(
@@ -399,13 +545,13 @@ export class RemoteTunnelManager {
         this.publicUrl = null;
         this.generatedToken = null;
         this.startedAt = null;
-        this.error = err instanceof Error ? err.message : '启动临时隧道失败';
+        this.error = err instanceof Error ? err.message : '启动远程访问失败';
         return this.getStatus();
       } finally {
         if (this.startAbort === abortController) {
           this.startAbort = null;
+          this.startPromise = null;
         }
-        this.startPromise = null;
       }
     })();
 
@@ -419,12 +565,13 @@ export class RemoteTunnelManager {
     const handle = this.activeHandle;
     this.activeHandle = null;
     this.status = 'stopped';
+    this.mode = null;
     this.publicUrl = null;
     this.generatedToken = null;
     this.error = null;
     this.startedAt = null;
     try {
-      if (handle) this.options.log.info('Stopping remote tunnel');
+      if (handle) this.options.log.info('Stopping remote access');
       handle?.stop();
     } catch {
       /* ignore stop errors */

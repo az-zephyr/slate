@@ -118,8 +118,11 @@ export interface AuthStatus {
   authenticated: boolean;
 }
 
+export type RemoteAccessMode = 'lan' | 'quick';
+
 export interface RemoteTunnelStatus {
   status: 'stopped' | 'starting' | 'running' | 'error';
+  mode: RemoteAccessMode | null;
   publicUrl: string | null;
   accessToken: string | null;
   error: string | null;
@@ -149,10 +152,10 @@ export function getRemoteTunnelStatus(): Promise<RemoteTunnelStatus> {
   return api<RemoteTunnelStatus>('/remote/tunnel');
 }
 
-export function startRemoteTunnel(): Promise<RemoteTunnelStatus> {
+export function startRemoteTunnel(mode: RemoteAccessMode = 'quick'): Promise<RemoteTunnelStatus> {
   return api<RemoteTunnelStatus>('/remote/tunnel/start', {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify({ mode }),
   });
 }
 
