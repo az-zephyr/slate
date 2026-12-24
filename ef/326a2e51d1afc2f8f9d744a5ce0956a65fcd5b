@@ -1,0 +1,17 @@
+cli/package.json
+  ai_agent 4,14-15,19-20
+cli/bin/slate.mjs
+  ai_agent 51
+README.md
+  ai_agent 7,9,37
+README.en.md
+  ai_agent 7,9,37
+package.json
+  ai_agent 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.4.5",
+  "base_commit_sha": "ef326a2e51d1afc2f8f9d744a5ce0956a65fcd5b",
+  "prompts": {}
+}
