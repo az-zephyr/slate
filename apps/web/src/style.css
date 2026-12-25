@@ -5964,7 +5964,7 @@ textarea {
   background: var(--surface-subtle);
 }
 .ui-select-trigger:focus-visible,
-.ui-select-trigger.open {
+.ui-select-trigger[aria-expanded="true"] {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
@@ -6159,7 +6159,7 @@ textarea {
     transform 0.18s var(--ease-out),
     color 0.14s ease;
 }
-.ui-select-trigger.open .ui-select-chevron {
+.ui-select-trigger[aria-expanded="true"] .ui-select-chevron {
   transform: rotate(180deg);
   color: var(--accent);
 }

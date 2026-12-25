@@ -130,7 +130,7 @@ export function Select<T extends string = string>({
         aria-haspopup="listbox"
         aria-label={ariaLabel}
         disabled={disabled}
-        className={`ui-select-trigger ${open ? 'open' : ''} ${className}`.trim()}
+        className={`ui-select-trigger ${open ? 'is-open' : ''} ${className}`.trim()}
         onClick={toggle}
         onKeyDown={e => {
           if (!open && !e.nativeEvent.isComposing && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
