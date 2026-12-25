@@ -538,7 +538,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                 </span>
               )}
             </div>
-            <div className="agent-driver-pills">
+            <div className="agent-driver-summary-grid">
               {allDrivers.map(driver => {
                 const installed = installedSet.has(driver);
                 const count = agentsByDriver.get(driver)?.length ?? 0;
@@ -547,14 +547,14 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                   <button
                     key={driver}
                     type="button"
-                    className={`agent-driver-pill ${installed ? 'is-installed' : 'is-missing'}`}
+                    className={`agent-driver-summary-item ${installed ? 'is-installed' : 'is-missing'}`}
                     disabled={!clickable}
                     onClick={() => jumpToDriverGroup(driver)}
                   >
                     <DriverGlyph variant={driver} size={14} />
-                    <span className="agent-driver-pill-name">{driverLabels[driver]}</span>
+                    <span className="agent-driver-summary-name">{driverLabels[driver]}</span>
                     {installed ? (
-                      <span className="agent-driver-pill-count">{count}</span>
+                      <span className="agent-driver-summary-count">{count}</span>
                     ) : (
                       <small>{t('agent.driverNotInstalled')}</small>
                     )}
