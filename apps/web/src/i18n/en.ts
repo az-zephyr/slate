@@ -423,7 +423,7 @@ export const en: Record<MessageKey, string> = {
   'card.statusAria': 'Card status',
   'card.defaultAgentUnset': 'Default: Unset',
   'card.defaultAgentLabel': 'Default: {name}',
-  'card.defaultAgentPausedLabel': 'Default: {name} (paused)',
+  'card.pausedAgentLabel': '{name} (paused)',
   'card.jumpToCommentsTooltip': 'Jump to comments',
   'card.commentsLabel': 'Comments',
   'card.auditTooltip': 'Audit log ({count})',

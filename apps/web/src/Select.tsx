@@ -16,6 +16,7 @@ interface SelectProps<T extends string = string> {
   onChange: (value: T) => void;
   className?: string;
   placeholder?: string;
+  formatSelectedLabel?: (label: string) => string;
   disabled?: boolean;
   'aria-label'?: string;
 }
@@ -26,6 +27,7 @@ export function Select<T extends string = string>({
   onChange,
   className = '',
   placeholder,
+  formatSelectedLabel,
   disabled = false,
   'aria-label': ariaLabel,
 }: SelectProps<T>) {
@@ -140,7 +142,9 @@ export function Select<T extends string = string>({
       >
         <span className="ui-select-value">
           {selected?.dotColor && <span className="ui-select-dot" style={{ backgroundColor: selected.dotColor }} />}
-          <span className="ui-select-text">{selected ? selected.label : resolvedPlaceholder}</span>
+          <span className="ui-select-text">
+            {selected ? (formatSelectedLabel?.(selected.label) ?? selected.label) : resolvedPlaceholder}
+          </span>
         </span>
         <ChevronDown size={14} className="ui-select-chevron" />
       </button>

@@ -36,7 +36,10 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
   await expect(drawer.getByRole('heading', { name: '搭建 V2 协同看板' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: '卡片状态' })).toContainText('未完成');
   await drawer.getByRole('combobox', { name: '卡片默认 Agent' }).click();
-  await page.getByRole('listbox', { name: '卡片默认 Agent' }).getByRole('option', { name: 'Codex' }).click();
+  await page
+    .getByRole('listbox', { name: '卡片默认 Agent' })
+    .getByRole('option', { name: 'Codex', exact: true })
+    .click();
   await expect(drawer.getByRole('combobox', { name: '卡片默认 Agent' })).toContainText('默认：Codex');
   await expect(page).toHaveURL(/#card=[0-9a-f-]{36}$/);
 

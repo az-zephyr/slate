@@ -530,11 +530,10 @@ export function CardDrawer({
                     placeholder={t('card.defaultAgentUnset')}
                     disabled={pending}
                     onChange={v => void patchCard({ defaultAgentId: v || null })}
+                    formatSelectedLabel={name => t('card.defaultAgentLabel', { name })}
                     options={selectableDefaultAgents.map(a => ({
                       value: a.id,
-                      label: a.enabled
-                        ? t('card.defaultAgentLabel', { name: a.name })
-                        : t('card.defaultAgentPausedLabel', { name: a.name }),
+                      label: a.enabled ? a.name : t('card.pausedAgentLabel', { name: a.name }),
                       dotColor: !a.enabled ? '#a8b0c4' : a.online ? '#06d6a0' : '#eab308',
                     }))}
                   />

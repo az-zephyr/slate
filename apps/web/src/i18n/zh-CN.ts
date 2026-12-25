@@ -416,7 +416,7 @@ export const zhCN = {
   'card.statusAria': '卡片状态',
   'card.defaultAgentUnset': '默认：未设置',
   'card.defaultAgentLabel': '默认：{name}',
-  'card.defaultAgentPausedLabel': '默认：{name}（已暂停）',
+  'card.pausedAgentLabel': '{name}（已暂停）',
   'card.jumpToCommentsTooltip': '跳转到下方评论区',
   'card.commentsLabel': '评论',
   'card.auditTooltip': '审计记录 ({count})',
