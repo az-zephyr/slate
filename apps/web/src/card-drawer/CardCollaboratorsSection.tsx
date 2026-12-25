@@ -213,7 +213,6 @@ interface CardCollaboratorsSectionProps {
   onAddCollaborator: (agentId: string) => Promise<void>;
   onStartAgent: (agentId: string) => Promise<void>;
   onStopAgent: (agentId: string) => Promise<void>;
-  onStopAllAgents: () => Promise<void>;
   onRetryAgent: (agentId: string) => Promise<void>;
 }
 
@@ -229,7 +228,6 @@ export function CardCollaboratorsSection({
   onAddCollaborator,
   onStartAgent,
   onStopAgent,
-  onStopAllAgents,
   onRetryAgent,
 }: CardCollaboratorsSectionProps) {
   const { locale, t } = useI18n();
@@ -249,7 +247,6 @@ export function CardCollaboratorsSection({
   const addPanelRef = useRef<HTMLDivElement>(null);
 
   const hasRunningRun = useMemo(() => runs.some(r => r.status === 'running'), [runs]);
-  const runningParticipantCount = useMemo(() => participants.filter(p => p.processing).length, [participants]);
   const pendingDecisionAgentIds = useMemo(
     () => new Set(decisions.filter(d => d.status === 'pending').map(d => d.agentId)),
     [decisions],
@@ -369,7 +366,6 @@ export function CardCollaboratorsSection({
   }, [byParticipant, expandedAgentIds, orphanExpanded, orphanPrimaryRun]);
 
   const showAddAction = canManage && availableAgents.length > 0;
-  const showStopAllAction = runningParticipantCount > 0;
 
   // Hide on cards with zero participants, zero historical runs, and no available collaborators to manage.
   if (participants.length === 0 && runs.length === 0 && !error && !hasRetried && !showAddAction) {
@@ -400,77 +396,62 @@ export function CardCollaboratorsSection({
 
   return (
     <section className="clean-section collaborators-section" aria-label={t('card.runs.sectionAria')}>
-      {(participants.length > 0 || showAddAction || showStopAllAction) && (
+      {(participants.length > 0 || showAddAction) && (
         <div className="section-row">
           <h3>{t('card.runs.collaboratorsTitle', { count: participants.length })}</h3>
-          {(showStopAllAction || showAddAction) && (
-            <div className="collaborators-header-actions">
-              {showStopAllAction && (
-                <button
-                  type="button"
-                  className="btn ghost xs danger has-tooltip tooltip-right"
-                  data-tooltip={t('card.runs.stopAllTooltip', { count: runningParticipantCount })}
-                  disabled={pending}
-                  onClick={() => void onStopAllAgents()}
+          {showAddAction && (
+            <div className="collaborator-add-wrap">
+              <button
+                ref={addTriggerRef}
+                type="button"
+                className={`btn ghost xs ${addOpen ? 'active' : 'has-tooltip tooltip-right'}`}
+                data-tooltip={
+                  addOpen
+                    ? undefined
+                    : addableAgents.length > 0
+                      ? t('card.runs.addCollaboratorTooltip')
+                      : t('card.runs.addCollaboratorAllAddedTooltip')
+                }
+                aria-haspopup="dialog"
+                aria-expanded={addOpen}
+                disabled={pending || addableAgents.length === 0}
+                onClick={() => setAddOpen(v => !v)}
+              >
+                <UserPlus size={12} aria-hidden="true" /> {t('card.runs.addCollaborator')}
+              </button>
+              {addOpen && (
+                <div
+                  ref={addPanelRef}
+                  role="dialog"
+                  aria-label={t('card.runs.addCollaboratorPopoverAria')}
+                  className="collaborator-add-popover"
                 >
-                  <StopCircle size={12} aria-hidden="true" /> {t('card.runs.stopAll')}
-                </button>
-              )}
-              {showAddAction && (
-                <div className="collaborator-add-wrap">
-                  <button
-                    ref={addTriggerRef}
-                    type="button"
-                    className={`btn ghost xs ${addOpen ? 'active' : 'has-tooltip tooltip-right'}`}
-                    data-tooltip={
-                      addOpen
-                        ? undefined
-                        : addableAgents.length > 0
-                          ? t('card.runs.addCollaboratorTooltip')
-                          : t('card.runs.addCollaboratorAllAddedTooltip')
-                    }
-                    aria-haspopup="dialog"
-                    aria-expanded={addOpen}
-                    disabled={pending || addableAgents.length === 0}
-                    onClick={() => setAddOpen(v => !v)}
-                  >
-                    <UserPlus size={12} aria-hidden="true" /> {t('card.runs.addCollaborator')}
-                  </button>
-                  {addOpen && (
-                    <div
-                      ref={addPanelRef}
-                      role="dialog"
-                      aria-label={t('card.runs.addCollaboratorPopoverAria')}
-                      className="collaborator-add-popover"
-                    >
-                      <div className="collaborator-add-popover-title">{t('card.runs.addCollaboratorPopoverTitle')}</div>
-                      {addableAgents.length === 0 ? (
-                        <div className="collaborator-add-empty">{t('card.runs.addCollaboratorEmpty')}</div>
-                      ) : (
-                        <div className="collaborator-add-list">
-                          {addableAgents.map(agent => (
-                            <button
-                              key={agent.id}
-                              type="button"
-                              className="collaborator-add-option"
-                              disabled={pending}
-                              onClick={() => handleSelectAddAgent(agent.id)}
-                            >
-                              <span className="collaborator-add-option-main">
-                                <span className={`dot ${agent.online ? 'online' : 'warning'}`} aria-hidden="true" />
-                                <ActorMark variant={agent.driver} size="sm" />
-                                <span className="collaborator-add-option-name">{agent.name}</span>
-                                {shouldShowDriverBadge(agent.name, agent.driver) && (
-                                  <span className="driver-badge xs">{driverLabels[agent.driver]}</span>
-                                )}
-                              </span>
-                              <span className={`collaborator-add-option-status ${agent.online ? 'online' : 'offline'}`}>
-                                {agent.online ? t('common.online') : t('common.offline')}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                  <div className="collaborator-add-popover-title">{t('card.runs.addCollaboratorPopoverTitle')}</div>
+                  {addableAgents.length === 0 ? (
+                    <div className="collaborator-add-empty">{t('card.runs.addCollaboratorEmpty')}</div>
+                  ) : (
+                    <div className="collaborator-add-list">
+                      {addableAgents.map(agent => (
+                        <button
+                          key={agent.id}
+                          type="button"
+                          className="collaborator-add-option"
+                          disabled={pending}
+                          onClick={() => handleSelectAddAgent(agent.id)}
+                        >
+                          <span className="collaborator-add-option-main">
+                            <span className={`dot ${agent.online ? 'online' : 'warning'}`} aria-hidden="true" />
+                            <ActorMark variant={agent.driver} size="sm" />
+                            <span className="collaborator-add-option-name">{agent.name}</span>
+                            {shouldShowDriverBadge(agent.name, agent.driver) && (
+                              <span className="driver-badge xs">{driverLabels[agent.driver]}</span>
+                            )}
+                          </span>
+                          <span className={`collaborator-add-option-status ${agent.online ? 'online' : 'offline'}`}>
+                            {agent.online ? t('common.online') : t('common.offline')}
+                          </span>
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>

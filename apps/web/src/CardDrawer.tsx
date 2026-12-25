@@ -813,7 +813,6 @@ export function CardDrawer({
                     await startCard(agentId);
                   }}
                   onStopAgent={stopAgent}
-                  onStopAllAgents={stopAllAgents}
                   onRetryAgent={retryAgent}
                 />
 

@@ -230,6 +230,7 @@ test('V2 card wall: structured decision badge & resolve, explicit stop, and done
   const stopButton = drawer.getByRole('button', { name: '停止', exact: true });
   await expect(drawer.getByText('正在按 Token 方案实现接口')).toBeVisible();
   await expect(stopButton).toBeVisible();
+  await expect(drawer.getByRole('button', { name: '一键停止', exact: true })).toBeVisible();
   await expect(wallCard).toHaveClass(/is-running/);
 
   // Human marks card done -> strictly a human marker, running agent stays active

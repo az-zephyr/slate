@@ -3718,11 +3718,6 @@ textarea {
   gap: 4px;
 }
 
-.collaborators-header-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 .collaborator-add-wrap {
   position: relative;
   display: inline-flex;
