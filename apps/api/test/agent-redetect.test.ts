@@ -45,6 +45,37 @@ describe('agent redetect helpers', () => {
       driver: 'claude-code',
       message: 'boom',
     });
+    const agentId = '11111111-1111-4111-8111-111111111111';
+    expect(
+      parseRedetectEventLine(
+        `${REDETECT_REPORT_PREFIX}${JSON.stringify({
+          event: 'targets',
+          targets: [{ key: `existing:${agentId}`, kind: 'existing', driver: 'antigravity', name: 'Amber', agentId }],
+        })}`,
+      ),
+    ).toEqual({
+      event: 'targets',
+      targets: [{ key: `existing:${agentId}`, kind: 'existing', driver: 'antigravity', name: 'Amber', agentId }],
+    });
+    expect(
+      parseRedetectEventLine(
+        `${REDETECT_REPORT_PREFIX}${JSON.stringify({
+          event: 'started',
+          driver: 'antigravity',
+          key: `existing:${agentId}`,
+          kind: 'existing',
+          name: 'Amber',
+          agentId,
+        })}`,
+      ),
+    ).toEqual({
+      event: 'started',
+      driver: 'antigravity',
+      key: `existing:${agentId}`,
+      kind: 'existing',
+      name: 'Amber',
+      agentId,
+    });
 
     expect(parseRedetectEventLine('普通日志输出')).toBeNull();
     expect(parseRedetectEventLine(`${REDETECT_REPORT_PREFIX}{invalid`)).toBeNull();

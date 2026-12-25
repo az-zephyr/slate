@@ -4,6 +4,7 @@ import {
   type AgentDriverModelsResponse,
   type AgentDriversResponse,
   type AgentInfo,
+  type AgentRedetectInstanceRef,
   type AgentRedetectResult,
   type AgentSpawnResult,
   type DriverType,
@@ -19,9 +20,11 @@ import {
   normalizeConfigDraft,
 } from './AgentConfigFields';
 import { api } from './api';
-import { ActorMark, DriverGlyph, shouldShowDriverBadge } from './BrandMarks';
+import { ActorMark, DriverGlyph } from './BrandMarks';
 import { ConfirmDialog } from './ConfirmDialog';
 import { joinLocaleList, type Locale, type TranslateFn, useI18n } from './i18n';
+
+const ALL_DRIVERS: readonly DriverType[] = ['codex', 'claude-code', 'antigravity', 'pi-agent'];
 
 interface AgentDrawerProps {
   open: boolean;
@@ -39,6 +42,13 @@ function formatDriverList(drivers: DriverType[], locale: Locale): string {
   );
 }
 
+function formatInstanceList(items: AgentRedetectInstanceRef[], locale: Locale): string {
+  return joinLocaleList(
+    items.map(item => item.name),
+    locale,
+  );
+}
+
 function summarizeRedetect(
   result: AgentRedetectResult,
   t: TranslateFn,
@@ -50,6 +60,37 @@ function summarizeRedetect(
       error: '',
     };
   }
+  const sep = locale === 'en' ? '; ' : '；';
+  const colon = locale === 'en' ? ': ' : '：';
+
+  if (result.instances) {
+    const inst = result.instances;
+    const parts: string[] = [t('agent.redetectDetected', { drivers: formatDriverList(result.detected, locale) })];
+    if (inst.reconnected.length > 0) {
+      parts.push(t('agent.redetectReconnected', { instances: formatInstanceList(inst.reconnected, locale) }));
+    }
+    if (inst.created.length > 0) {
+      parts.push(t('agent.redetectCreated', { instances: formatInstanceList(inst.created, locale) }));
+    }
+    if (inst.pending.length > 0) {
+      parts.push(t('agent.redetectInstancesPending', { instances: formatInstanceList(inst.pending, locale) }));
+    }
+    if (
+      inst.reconnected.length === 0 &&
+      inst.created.length === 0 &&
+      inst.pending.length === 0 &&
+      inst.failed.length === 0
+    ) {
+      if (inst.alreadyRunning.length > 0) {
+        parts.push(t('agent.redetectAllInstancesRunning', { count: inst.alreadyRunning.length }));
+      } else {
+        parts.push(t('agent.redetectNoInstancesHint'));
+      }
+    }
+    const error = inst.failed.map(f => `${f.name} (${driverLabels[f.driver]})${colon}${f.message}`).join(sep);
+    return { notice: parts.join(sep), error };
+  }
+
   const parts: string[] = [];
   if (result.started.length > 0) {
     parts.push(t('agent.redetectStarted', { drivers: formatDriverList(result.started, locale) }));
@@ -64,8 +105,6 @@ function summarizeRedetect(
       parts.push(t('agent.redetectRunning', { drivers: formatDriverList(result.alreadyRunning, locale) }));
     }
   }
-  const sep = locale === 'en' ? '; ' : '；';
-  const colon = locale === 'en' ? ': ' : '：';
   const error = result.failed.map(f => `${driverLabels[f.driver]}${colon}${f.message}`).join(sep);
   return { notice: parts.join(sep), error };
 }
@@ -136,6 +175,25 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
   }, []);
 
   useEffect(() => {
+    if (!open || driversInfo) return;
+    let cancelled = false;
+    setLoadingDrivers(true);
+    void api<AgentDriversResponse>('/agents/drivers')
+      .then(info => {
+        if (!cancelled) setDriversInfo(info);
+      })
+      .catch(() => {
+        /* non-fatal: user can retry via Redetect or New */
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDrivers(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, driversInfo]);
+
+  useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
@@ -157,8 +215,8 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
 
   if (!open) return null;
 
-  async function openCreateForm() {
-    if (creating) {
+  async function openCreateForm(preferredDriver?: DriverType) {
+    if (creating && (!preferredDriver || preferredDriver === createDriver)) {
       setCreating(false);
       return;
     }
@@ -169,9 +227,12 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
     setCreateName(pickSuggestedShortName(agents));
     setCreateConfig({});
     if (driversInfo) {
-      const targetDriver = driversInfo.installed.includes(createDriver)
-        ? createDriver
-        : (driversInfo.installed[0] ?? driversInfo.all[0] ?? 'codex');
+      const targetDriver =
+        preferredDriver && driversInfo.installed.includes(preferredDriver)
+          ? preferredDriver
+          : driversInfo.installed.includes(createDriver)
+            ? createDriver
+            : (driversInfo.installed[0] ?? driversInfo.all[0] ?? 'codex');
       setCreateDriver(targetDriver);
       void fetchDriverModels(targetDriver);
       return;
@@ -180,7 +241,10 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
     try {
       const info = await api<AgentDriversResponse>('/agents/drivers');
       setDriversInfo(info);
-      const initialDriver = info.installed[0] ?? info.all[0] ?? 'codex';
+      const initialDriver =
+        preferredDriver && info.installed.includes(preferredDriver)
+          ? preferredDriver
+          : (info.installed[0] ?? info.all[0] ?? 'codex');
       setCreateDriver(initialDriver);
       void fetchDriverModels(initialDriver);
     } catch (err) {
@@ -282,8 +346,24 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       const summary = summarizeRedetect(result, t, locale);
       setNotice(summary.notice);
       setError(summary.error);
-      setDriversInfo(null);
-      await onRefresh();
+      const [refreshedDrivers] = await Promise.all([
+        api<AgentDriversResponse>('/agents/drivers').catch(() => null),
+        onRefresh(),
+      ]);
+      if (refreshedDrivers) {
+        setDriversInfo(refreshedDrivers);
+      } else {
+        setDriversInfo(prev =>
+          prev
+            ? { ...prev, installed: [...result.detected] }
+            : {
+                installed: [...result.detected],
+                all: [...ALL_DRIVERS],
+                totalAgents: agents.length,
+                maxAgentsTotal: 20,
+              },
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('agent.redetectFailed'));
     } finally {
@@ -374,6 +454,24 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
     }
   }
 
+  const allDrivers = driversInfo?.all ?? ALL_DRIVERS;
+  const installedSet = new Set<DriverType>(driversInfo ? driversInfo.installed : agents.map(a => a.driver));
+  const agentsByDriver = new Map<DriverType, AgentInfo[]>();
+  for (const agent of agents) {
+    const list = agentsByDriver.get(agent.driver) ?? [];
+    list.push(agent);
+    agentsByDriver.set(agent.driver, list);
+  }
+  const visibleGroupDrivers: DriverType[] = [
+    ...allDrivers.filter(d => installedSet.has(d) && (agentsByDriver.get(d)?.length ?? 0) > 0),
+    ...allDrivers.filter(d => installedSet.has(d) && (agentsByDriver.get(d)?.length ?? 0) === 0),
+    ...allDrivers.filter(d => !installedSet.has(d) && (agentsByDriver.get(d)?.length ?? 0) > 0),
+  ];
+
+  function jumpToDriverGroup(driver: DriverType) {
+    document.getElementById(`agent-driver-group-${driver}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
   return (
     <div
       className="drawer-overlay"
@@ -430,6 +528,41 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
         <div className="drawer-body compact-drawer-body">
           {error && <div className="banner danger">{error}</div>}
           {notice && <div className="banner info">{notice}</div>}
+
+          <section className="agent-driver-overview" aria-label={t('agent.overviewTitle')}>
+            <div className="agent-driver-overview-head">
+              <span className="agent-overview-title">{t('agent.overviewTitle')}</span>
+              {driversInfo && (
+                <span className="agent-quota-hint">
+                  {agents.length} / {driversInfo.maxAgentsTotal}
+                </span>
+              )}
+            </div>
+            <div className="agent-driver-pills">
+              {allDrivers.map(driver => {
+                const installed = installedSet.has(driver);
+                const count = agentsByDriver.get(driver)?.length ?? 0;
+                const clickable = installed || count > 0;
+                return (
+                  <button
+                    key={driver}
+                    type="button"
+                    className={`agent-driver-pill ${installed ? 'is-installed' : 'is-missing'}`}
+                    disabled={!clickable}
+                    onClick={() => jumpToDriverGroup(driver)}
+                  >
+                    <DriverGlyph variant={driver} size={14} />
+                    <span>{driverLabels[driver]}</span>
+                    {installed ? (
+                      <span className="agent-driver-pill-count">{count}</span>
+                    ) : (
+                      <small>{t('agent.driverNotInstalled')}</small>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
 
           {creating && (
             <form className="agent-form-card" onSubmit={e => void submitCreate(e)}>
@@ -533,7 +666,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
             </form>
           )}
 
-          {agents.length === 0 ? (
+          {visibleGroupDrivers.length === 0 && !loadingDrivers ? (
             <div className="empty-state">
               <p>{t('agent.emptyTitle')}</p>
               <p className="muted xs">{t('agent.emptyDesc')}</p>
@@ -550,245 +683,288 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
               </div>
             </div>
           ) : (
-            <div className="agent-cards">
-              {agents.map(agent => {
-                const isDefault = currentProject?.defaultAgentId === agent.id;
-                const loginReq = agent.loginRequest;
-                const waitingLogin = loginReq && ['pending', 'starting', 'waiting_user'].includes(loginReq.status);
-                const authBad = agent.online && ['expired', 'logged_out', 'error'].includes(agent.loginState);
-                const authModeLabel =
-                  agent.authMode === 'device_flow'
-                    ? t('agent.authDeviceFlow')
-                    : agent.authMode === 'api_key'
-                      ? t('agent.authApiKey')
-                      : t('agent.authLocalSession');
-                const isRunning = agent.enabled && agent.online && !authBad && agent.activeCards.length > 0;
-                const dotClass = !agent.enabled
-                  ? 'muted'
-                  : !agent.online
-                    ? 'warning'
-                    : authBad
-                      ? 'danger'
-                      : agent.activeCards.length
-                        ? 'accent'
-                        : 'success';
-
-                const isEditing = editingAgentId === agent.id;
-                const configChips = formatAgentConfigSummary(agent.config);
-
+            <div className="agent-driver-groups">
+              {visibleGroupDrivers.map(driver => {
+                const groupAgents = agentsByDriver.get(driver) ?? [];
+                const isInstalled = installedSet.has(driver);
                 return (
-                  <div
-                    key={agent.id}
-                    className={`agent-card balanced ${authBad ? 'is-auth-error' : isRunning ? 'is-running' : agent.online ? 'is-online' : 'is-offline'}`}
+                  <section
+                    key={driver}
+                    id={`agent-driver-group-${driver}`}
+                    className="agent-driver-group"
+                    aria-label={driverLabels[driver]}
                   >
-                    {isRunning && <span className="running-orbit-ring" aria-hidden="true" />}
-                    <div className="agent-card-top nowrap">
-                      <div className="agent-card-id">
-                        {isRunning ? <span className="pulse-dot" /> : <span className={`dot ${dotClass}`} />}
-                        <ActorMark variant={agent.driver} size="sm" />
-                        <strong className="agent-name">{agent.name}</strong>
-                        {isDefault && (
-                          <span className="default-badge">
-                            <Star size={10} fill="currentColor" /> {t('agent.defaultBadge')}
-                          </span>
-                        )}
+                    <header className="agent-driver-group-head">
+                      <div className="agent-driver-group-id">
+                        <ActorMark variant={driver} size="sm" />
+                        <h3 className="agent-driver-group-title">{driverLabels[driver]}</h3>
+                        <span className="pill-count">{groupAgents.length}</span>
+                        {!isInstalled && <span className="status-chip warn">{t('agent.driverNotInstalled')}</span>}
                       </div>
-                      <div className="agent-card-actions">
+                      {isInstalled && (
                         <button
                           type="button"
-                          className={`icon-btn agent-action-btn has-tooltip ${isEditing ? 'is-active' : ''}`}
-                          data-tooltip={t('agent.editTooltip')}
-                          aria-label={t('agent.editTooltip')}
-                          disabled={pending}
-                          onClick={() => openEditForm(agent)}
+                          className="btn ghost xs has-tooltip tooltip-right"
+                          data-tooltip={t('agent.driverGroupAddTooltip', { driver: driverLabels[driver] })}
+                          disabled={pending || redetecting}
+                          onClick={() => void openCreateForm(driver)}
                         >
-                          <SlidersHorizontal size={15} />
+                          <Plus size={12} />
+                          {t('agent.createBtn')}
                         </button>
-                        {currentProject && (
-                          <button
-                            type="button"
-                            className={`icon-btn agent-action-btn has-tooltip ${isDefault ? 'star-active' : ''}`}
-                            data-tooltip={isDefault ? t('agent.defaultTooltipCurrent') : t('agent.defaultTooltipSet')}
-                            aria-label={isDefault ? t('agent.defaultAriaCurrent') : t('agent.defaultAriaSet')}
-                            disabled={pending || isDefault}
-                            onClick={() => void setAsDefault(agent)}
-                          >
-                            <Star size={16} fill={isDefault ? 'currentColor' : 'none'} />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="icon-btn agent-action-btn has-tooltip"
-                          data-tooltip={agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')}
-                          aria-label={agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')}
-                          disabled={pending}
-                          onClick={() => void toggleEnabled(agent)}
-                        >
-                          {agent.enabled ? <Pause size={16} /> : <Play size={16} />}
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn agent-action-btn danger has-tooltip tooltip-right"
-                          data-tooltip={t('agent.removeAgent')}
-                          aria-label={t('agent.removeAgent')}
-                          disabled={pending}
-                          onClick={() => void remove(agent)}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="agent-status-line">
-                      <span className={`status-chip ${agent.online ? 'ok' : 'warn'}`}>
-                        {agent.online ? t('common.online') : t('common.offline')}
-                      </span>
-                      <span
-                        className={`status-chip ${authBad ? 'err' : agent.loginState === 'logged_in' ? 'ok' : 'neutral'}`}
-                      >
-                        {t(`agent.login.${agent.loginState}`)}
-                      </span>
-                      {!agent.enabled ? (
-                        <span className="status-chip neutral">{t('agent.statusPaused')}</span>
-                      ) : agent.activeCards.length > 0 ? (
-                        <span className="status-chip busy">
-                          {t('agent.statusBusy', { count: agent.activeCards.length })}
-                        </span>
-                      ) : (
-                        <span className="status-chip neutral">{t('agent.statusIdle')}</span>
                       )}
-                    </div>
+                    </header>
 
-                    <div
-                      className="agent-sub-meta"
-                      title={[driverLabels[agent.driver], authModeLabel, agent.hostLabel].filter(Boolean).join(' · ')}
-                    >
-                      {shouldShowDriverBadge(agent.name, agent.driver) && (
-                        <span className="driver-badge xs">{driverLabels[agent.driver]}</span>
-                      )}
-                      <span>
-                        {shouldShowDriverBadge(agent.name, agent.driver) ? `· ${authModeLabel}` : authModeLabel}
-                      </span>
-                      {agent.hostLabel && <span className="agent-host">· {agent.hostLabel}</span>}
-                    </div>
+                    {groupAgents.length === 0 ? (
+                      <div className="agent-group-empty">
+                        <span>{t('agent.driverGroupEmpty')}</span>
+                      </div>
+                    ) : (
+                      <div className="agent-cards">
+                        {groupAgents.map(agent => {
+                          const isDefault = currentProject?.defaultAgentId === agent.id;
+                          const loginReq = agent.loginRequest;
+                          const waitingLogin =
+                            loginReq && ['pending', 'starting', 'waiting_user'].includes(loginReq.status);
+                          const authBad = agent.online && ['expired', 'logged_out', 'error'].includes(agent.loginState);
+                          const authModeLabel =
+                            agent.authMode === 'device_flow'
+                              ? t('agent.authDeviceFlow')
+                              : agent.authMode === 'api_key'
+                                ? t('agent.authApiKey')
+                                : t('agent.authLocalSession');
+                          const isRunning = agent.enabled && agent.online && !authBad && agent.activeCards.length > 0;
+                          const dotClass = !agent.enabled
+                            ? 'muted'
+                            : !agent.online
+                              ? 'warning'
+                              : authBad
+                                ? 'danger'
+                                : agent.activeCards.length
+                                  ? 'accent'
+                                  : 'success';
 
-                    {configChips.length > 0 && !isEditing && (
-                      <div className="agent-config-chips">
-                        {configChips.map(chip => (
-                          <span key={chip} className="agent-config-chip">
-                            {chip}
-                          </span>
-                        ))}
+                          const isEditing = editingAgentId === agent.id;
+                          const configChips = formatAgentConfigSummary(agent.config);
+
+                          return (
+                            <div
+                              key={agent.id}
+                              className={`agent-card balanced ${authBad ? 'is-auth-error' : isRunning ? 'is-running' : agent.online ? 'is-online' : 'is-offline'}`}
+                            >
+                              {isRunning && <span className="running-orbit-ring" aria-hidden="true" />}
+                              <div className="agent-card-top nowrap">
+                                <div className="agent-card-id">
+                                  {isRunning ? <span className="pulse-dot" /> : <span className={`dot ${dotClass}`} />}
+                                  <strong className="agent-name">{agent.name}</strong>
+                                  {isDefault && (
+                                    <span className="default-badge">
+                                      <Star size={10} fill="currentColor" /> {t('agent.defaultBadge')}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="agent-card-actions">
+                                  <button
+                                    type="button"
+                                    className={`icon-btn agent-action-btn has-tooltip ${isEditing ? 'is-active' : ''}`}
+                                    data-tooltip={t('agent.editTooltip')}
+                                    aria-label={t('agent.editTooltip')}
+                                    disabled={pending}
+                                    onClick={() => openEditForm(agent)}
+                                  >
+                                    <SlidersHorizontal size={15} />
+                                  </button>
+                                  {currentProject && (
+                                    <button
+                                      type="button"
+                                      className={`icon-btn agent-action-btn has-tooltip ${isDefault ? 'star-active' : ''}`}
+                                      data-tooltip={
+                                        isDefault ? t('agent.defaultTooltipCurrent') : t('agent.defaultTooltipSet')
+                                      }
+                                      aria-label={isDefault ? t('agent.defaultAriaCurrent') : t('agent.defaultAriaSet')}
+                                      disabled={pending || isDefault}
+                                      onClick={() => void setAsDefault(agent)}
+                                    >
+                                      <Star size={16} fill={isDefault ? 'currentColor' : 'none'} />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="icon-btn agent-action-btn has-tooltip"
+                                    data-tooltip={
+                                      agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')
+                                    }
+                                    aria-label={agent.enabled ? t('agent.pauseAccepting') : t('agent.resumeAccepting')}
+                                    disabled={pending}
+                                    onClick={() => void toggleEnabled(agent)}
+                                  >
+                                    {agent.enabled ? <Pause size={16} /> : <Play size={16} />}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="icon-btn agent-action-btn danger has-tooltip tooltip-right"
+                                    data-tooltip={t('agent.removeAgent')}
+                                    aria-label={t('agent.removeAgent')}
+                                    disabled={pending}
+                                    onClick={() => void remove(agent)}
+                                  >
+                                    <Trash2 size={16} />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="agent-status-line">
+                                <span className={`status-chip ${agent.online ? 'ok' : 'warn'}`}>
+                                  {agent.online ? t('common.online') : t('common.offline')}
+                                </span>
+                                <span
+                                  className={`status-chip ${authBad ? 'err' : agent.loginState === 'logged_in' ? 'ok' : 'neutral'}`}
+                                >
+                                  {t(`agent.login.${agent.loginState}`)}
+                                </span>
+                                {!agent.enabled ? (
+                                  <span className="status-chip neutral">{t('agent.statusPaused')}</span>
+                                ) : agent.activeCards.length > 0 ? (
+                                  <span className="status-chip busy">
+                                    {t('agent.statusBusy', { count: agent.activeCards.length })}
+                                  </span>
+                                ) : (
+                                  <span className="status-chip neutral">{t('agent.statusIdle')}</span>
+                                )}
+                              </div>
+
+                              <div
+                                className="agent-sub-meta"
+                                title={[driverLabels[agent.driver], authModeLabel, agent.hostLabel]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              >
+                                <span>{authModeLabel}</span>
+                                {agent.hostLabel && <span className="agent-host">· {agent.hostLabel}</span>}
+                              </div>
+
+                              {configChips.length > 0 && !isEditing && (
+                                <div className="agent-config-chips">
+                                  {configChips.map(chip => (
+                                    <span key={chip} className="agent-config-chip">
+                                      {chip}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              {isEditing && (
+                                <form className="agent-inline-edit" onSubmit={e => void submitEdit(e, agent)}>
+                                  <div className="agent-form-field">
+                                    <label className="agent-field-label" htmlFor={`agent-edit-name-${agent.id}`}>
+                                      {t('agent.nameLabel')}
+                                    </label>
+                                    <input
+                                      id={`agent-edit-name-${agent.id}`}
+                                      type="text"
+                                      className="agent-form-input"
+                                      value={editName}
+                                      disabled={pending}
+                                      maxLength={200}
+                                      onChange={e => setEditName(e.target.value)}
+                                    />
+                                  </div>
+
+                                  <AgentConfigFields
+                                    key={`edit-${agent.id}`}
+                                    driver={agent.driver}
+                                    value={editConfig}
+                                    onChange={setEditConfig}
+                                    probe={modelProbes[agent.driver]}
+                                    onRefreshModels={() => void fetchDriverModels(agent.driver, true)}
+                                    disabled={pending}
+                                  />
+
+                                  <p className="agent-field-hint">{t('agent.configNextTurnHint')}</p>
+
+                                  <div className="agent-form-actions">
+                                    <button
+                                      type="button"
+                                      className="btn ghost xs"
+                                      disabled={pending}
+                                      onClick={() => setEditingAgentId(null)}
+                                    >
+                                      {t('common.cancel')}
+                                    </button>
+                                    <button type="submit" className="btn primary xs" disabled={pending}>
+                                      {pending ? t('common.saving') : t('agent.saveConfig')}
+                                    </button>
+                                  </div>
+                                </form>
+                              )}
+
+                              {authBad && agent.loginMessage && <p className="agent-err-msg">{agent.loginMessage}</p>}
+
+                              {agent.activeCards.length > 0 && (
+                                <div className="agent-active-list">
+                                  {agent.activeCards.map(c => (
+                                    <button
+                                      key={c.cardId}
+                                      type="button"
+                                      className="active-card-chip"
+                                      onClick={() => {
+                                        onOpenCard(c.cardId);
+                                        onClose();
+                                      }}
+                                    >
+                                      <span className="pulse-dot" />
+                                      <span>{c.title}</span>
+                                      {c.activityText && <small>· {c.activityText}</small>}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+
+                              {waitingLogin && loginReq && (
+                                <div className="device-login-box">
+                                  <p>
+                                    {loginReq.status === 'waiting_user'
+                                      ? t('agent.deviceLoginWaiting')
+                                      : t('agent.deviceLoginPreparing')}
+                                  </p>
+                                  {loginReq.verificationUri && (
+                                    <a href={loginReq.verificationUri} target="_blank" rel="noreferrer">
+                                      {loginReq.verificationUri}
+                                    </a>
+                                  )}
+                                  {loginReq.userCode && <div className="device-code">{loginReq.userCode}</div>}
+                                  <button
+                                    type="button"
+                                    className="btn ghost xs"
+                                    disabled={pending}
+                                    onClick={() => void cancelDeviceLogin(agent)}
+                                  >
+                                    {t('agent.cancelLogin')}
+                                  </button>
+                                </div>
+                              )}
+
+                              {agent.authMode === 'device_flow' &&
+                                agent.online &&
+                                !waitingLogin &&
+                                agent.loginState !== 'logged_in' && (
+                                  <div className="agent-login-footer">
+                                    <button
+                                      type="button"
+                                      className="btn xs"
+                                      disabled={pending}
+                                      onClick={() => void startDeviceLogin(agent)}
+                                    >
+                                      <KeyRound size={12} /> {t('agent.startDeviceLogin')}
+                                    </button>
+                                  </div>
+                                )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
-
-                    {isEditing && (
-                      <form className="agent-inline-edit" onSubmit={e => void submitEdit(e, agent)}>
-                        <div className="agent-form-field">
-                          <label className="agent-field-label" htmlFor={`agent-edit-name-${agent.id}`}>
-                            {t('agent.nameLabel')}
-                          </label>
-                          <input
-                            id={`agent-edit-name-${agent.id}`}
-                            type="text"
-                            className="agent-form-input"
-                            value={editName}
-                            disabled={pending}
-                            maxLength={200}
-                            onChange={e => setEditName(e.target.value)}
-                          />
-                        </div>
-
-                        <AgentConfigFields
-                          key={`edit-${agent.id}`}
-                          driver={agent.driver}
-                          value={editConfig}
-                          onChange={setEditConfig}
-                          probe={modelProbes[agent.driver]}
-                          onRefreshModels={() => void fetchDriverModels(agent.driver, true)}
-                          disabled={pending}
-                        />
-
-                        <p className="agent-field-hint">{t('agent.configNextTurnHint')}</p>
-
-                        <div className="agent-form-actions">
-                          <button
-                            type="button"
-                            className="btn ghost xs"
-                            disabled={pending}
-                            onClick={() => setEditingAgentId(null)}
-                          >
-                            {t('common.cancel')}
-                          </button>
-                          <button type="submit" className="btn primary xs" disabled={pending}>
-                            {pending ? t('common.saving') : t('agent.saveConfig')}
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    {authBad && agent.loginMessage && <p className="agent-err-msg">{agent.loginMessage}</p>}
-
-                    {agent.activeCards.length > 0 && (
-                      <div className="agent-active-list">
-                        {agent.activeCards.map(c => (
-                          <button
-                            key={c.cardId}
-                            type="button"
-                            className="active-card-chip"
-                            onClick={() => {
-                              onOpenCard(c.cardId);
-                              onClose();
-                            }}
-                          >
-                            <span className="pulse-dot" />
-                            <span>{c.title}</span>
-                            {c.activityText && <small>· {c.activityText}</small>}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {waitingLogin && loginReq && (
-                      <div className="device-login-box">
-                        <p>
-                          {loginReq.status === 'waiting_user'
-                            ? t('agent.deviceLoginWaiting')
-                            : t('agent.deviceLoginPreparing')}
-                        </p>
-                        {loginReq.verificationUri && (
-                          <a href={loginReq.verificationUri} target="_blank" rel="noreferrer">
-                            {loginReq.verificationUri}
-                          </a>
-                        )}
-                        {loginReq.userCode && <div className="device-code">{loginReq.userCode}</div>}
-                        <button
-                          type="button"
-                          className="btn ghost xs"
-                          disabled={pending}
-                          onClick={() => void cancelDeviceLogin(agent)}
-                        >
-                          {t('agent.cancelLogin')}
-                        </button>
-                      </div>
-                    )}
-
-                    {agent.authMode === 'device_flow' &&
-                      agent.online &&
-                      !waitingLogin &&
-                      agent.loginState !== 'logged_in' && (
-                        <div className="agent-login-footer">
-                          <button
-                            type="button"
-                            className="btn xs"
-                            disabled={pending}
-                            onClick={() => void startDeviceLogin(agent)}
-                          >
-                            <KeyRound size={12} /> {t('agent.startDeviceLogin')}
-                          </button>
-                        </div>
-                      )}
-                  </div>
+                  </section>
                 );
               })}
             </div>

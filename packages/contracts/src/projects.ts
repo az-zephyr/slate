@@ -272,12 +272,31 @@ export interface AgentRedetectFailure {
   message: string;
 }
 
+export interface AgentRedetectInstanceRef {
+  agentId?: string;
+  name: string;
+  driver: DriverType;
+}
+
+export interface AgentRedetectInstanceFailure extends AgentRedetectInstanceRef {
+  message: string;
+}
+
+export interface AgentRedetectInstancesSummary {
+  reconnected: AgentRedetectInstanceRef[];
+  created: AgentRedetectInstanceRef[];
+  alreadyRunning: AgentRedetectInstanceRef[];
+  pending: AgentRedetectInstanceRef[];
+  failed: AgentRedetectInstanceFailure[];
+}
+
 export interface AgentRedetectResult {
   detected: DriverType[];
   started: DriverType[];
   alreadyRunning: DriverType[];
   pending: DriverType[];
   failed: AgentRedetectFailure[];
+  instances?: AgentRedetectInstancesSummary;
 }
 
 export interface AgentIdentity {
