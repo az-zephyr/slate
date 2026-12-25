@@ -14,6 +14,7 @@ import {
   ExternalLink,
   ListChecks,
   MessageSquarePlus,
+  RotateCw,
   Send,
   Square,
   SquareTerminal,
@@ -79,6 +80,9 @@ export function ProjectAssistantPanel({
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const [threadId, setThreadId] = useState<string | null>(null);
   const [runs, setRuns] = useState<ProjectAssistantRun[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const historyLoadedRef = useRef(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [cancellingRunId, setCancellingRunId] = useState<string | null>(null);
@@ -112,6 +116,8 @@ export function ProjectAssistantPanel({
     loadAbortRef.current = null;
     loadSeqRef.current += 1;
     setError('');
+    setLoadError('');
+    setLoadingHistory(false);
   }, [open]);
 
   useEffect(() => {
@@ -154,6 +160,8 @@ export function ProjectAssistantPanel({
     const controller = new AbortController();
     loadAbortRef.current = controller;
     const { signal } = controller;
+    if (!historyLoadedRef.current) setLoadingHistory(true);
+    setLoadError('');
     try {
       const qs = new URLSearchParams({ projectId, kind: 'assistant_chat', limit: '30' });
       if (threadId) qs.set('threadId', threadId);
@@ -171,15 +179,19 @@ export function ProjectAssistantPanel({
       } else {
         setRuns(res.runs);
       }
-    } catch {
+      historyLoadedRef.current = true;
+    } catch (err) {
       if (signal.aborted || seq !== loadSeqRef.current) return;
-      // Keep existing state on transient error
+      setLoadError(err instanceof Error ? err.message : t('assistant.loadFailed'));
     } finally {
       if (loadAbortRef.current === controller) {
         loadAbortRef.current = null;
       }
+      if (!signal.aborted && seq === loadSeqRef.current) {
+        setLoadingHistory(false);
+      }
     }
-  }, [projectId, open, threadId]);
+  }, [projectId, open, threadId, t]);
 
   const lastRunsLoadRef = useRef<{ loadRuns: () => Promise<void>; refreshTick: number } | null>(null);
 
@@ -327,6 +339,9 @@ export function ProjectAssistantPanel({
     loadSeqRef.current += 1;
     setThreadId(crypto.randomUUID());
     setRuns([]);
+    historyLoadedRef.current = true;
+    setLoadingHistory(false);
+    setLoadError('');
     setCheckedByRun({});
     setExpandedProposals({});
     setError('');
@@ -350,7 +365,7 @@ export function ProjectAssistantPanel({
               options={onlineAgents.map(a => ({
                 value: a.id,
                 label: `${a.name}`,
-                dotColor: '#06d6a0',
+                dotColor: 'var(--mint)',
               }))}
             />
           ) : (
@@ -380,9 +395,30 @@ export function ProjectAssistantPanel({
       </div>
 
       {error && <div className="banner danger mx-sm">{error}</div>}
+      {loadError && runs.length > 0 && (
+        <div className="banner danger mx-sm assistant-load-error-banner" role="alert">
+          <span>{loadError}</span>
+          <button type="button" className="btn ghost xs" onClick={() => void loadRuns()}>
+            <RotateCw size={12} aria-hidden="true" /> {t('common.retry')}
+          </button>
+        </div>
+      )}
 
       <div className="assistant-stream" ref={streamRef}>
-        {runs.length === 0 ? (
+        {loadingHistory && runs.length === 0 ? (
+          <div className="assistant-loading" role="status" aria-label={t('assistant.loadingHistory')}>
+            <span className="skeleton-line w-75" />
+            <span className="skeleton-line w-100" />
+            <span className="skeleton-line w-45" />
+          </div>
+        ) : loadError && runs.length === 0 ? (
+          <div className="assistant-load-error" role="alert">
+            <p className="assistant-load-error-text">{loadError}</p>
+            <button type="button" className="btn ghost xs" onClick={() => void loadRuns()}>
+              <RotateCw size={12} aria-hidden="true" /> {t('common.retry')}
+            </button>
+          </div>
+        ) : runs.length === 0 ? (
           <div className="assistant-empty">
             <p className="assistant-empty-title">{t('assistant.emptyTitle')}</p>
             <p className="assistant-empty-desc">{t('assistant.emptyDesc')}</p>

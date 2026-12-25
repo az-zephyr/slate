@@ -176,7 +176,7 @@ export function CardChecklistSection({
             aria-describedby={checklistNotice && !checklistNotice.isConflict ? 'checklist-inline-error' : undefined}
           />
           <button type="submit" className="btn ghost xs inline-add-submit" disabled={pending || !newCheck.trim()}>
-            {addingCheck ? t('card.checklist.adding') : t('common.add')}
+            {addingCheck ? t('card.checklist.adding') : t('card.checklist.addButton')}
           </button>
         </div>
         {checklistNotice && !checklistNotice.isConflict && (

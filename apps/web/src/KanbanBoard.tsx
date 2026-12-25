@@ -7,6 +7,7 @@ import {
   MessageSquare,
   Paperclip,
   Play,
+  Plus,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -417,6 +418,10 @@ export const KanbanBoard = memo(function KanbanBoard({
               ) : hasActiveFilter ? (
                 <button type="button" className="btn ghost small" onClick={onClearAllFilters}>
                   <RotateCcw size={13} /> {t('app.clearFilters')}
+                </button>
+              ) : wallView === 'open' && currentProject ? (
+                <button type="button" className="btn primary small" onClick={() => setDraft({ point: null })}>
+                  <Plus size={14} aria-hidden="true" /> {t('board.createFirstCard')}
                 </button>
               ) : null}
             </div>

@@ -397,7 +397,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
           <div className="drawer-header-actions">
             <button
               type="button"
-              className={`btn ${creating ? 'ghost' : 'primary'} xs has-tooltip`}
+              className={`btn ${creating || editingAgentId !== null || agents.length === 0 ? 'ghost' : 'primary'} xs has-tooltip`}
               data-tooltip={t('agent.createTooltip')}
               disabled={pending || redetecting}
               onClick={() => void openCreateForm()}
@@ -721,7 +721,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                             {t('common.cancel')}
                           </button>
                           <button type="submit" className="btn primary xs" disabled={pending}>
-                            {pending ? t('common.saving') : t('common.save')}
+                            {pending ? t('common.saving') : t('agent.saveConfig')}
                           </button>
                         </div>
                       </form>
@@ -780,7 +780,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                         <div className="agent-login-footer">
                           <button
                             type="button"
-                            className="btn xs primary"
+                            className="btn xs"
                             disabled={pending}
                             onClick={() => void startDeviceLogin(agent)}
                           >

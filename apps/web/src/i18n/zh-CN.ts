@@ -140,6 +140,7 @@ export const zhCN = {
   'board.signalUnread': '未读',
   'board.clearWallFilters': '清除筛选',
   'board.emptyOpenWall': '暂无未完成任务',
+  'board.createFirstCard': '新建卡片',
   'board.emptyDoneWall': '暂无已完成任务',
   'board.emptyFilteredWall': '当前筛选下没有匹配的卡片',
   'board.wallAriaLabel': '卡片墙视图',
@@ -319,6 +320,7 @@ export const zhCN = {
   'agent.configProbingModels': '正在探测可用模型…',
   'agent.configProbeFallback': '未能探测到模型列表，已切换为手动输入。',
   'agent.configNextTurnHint': '修改后的名称与参数无需重启，将在下一次唤醒或助手任务时生效。',
+  'agent.saveConfig': '保存配置',
 
   'assistant.preset.focus.label': '今日聚焦',
   'assistant.preset.focus.desc': '挑出最该先处理的 3 张卡',
@@ -351,6 +353,8 @@ export const zhCN = {
   'assistant.closeAria': '收起助手',
   'assistant.emptyTitle': '跨卡分析与批量整理',
   'assistant.emptyDesc': '分析直接回答，改卡或建卡会先让你确认。',
+  'assistant.loadingHistory': '正在加载历史会话…',
+  'assistant.loadFailed': '加载历史会话失败',
   'assistant.structuringStatus': '正在整理卡片引用与待确认提案…',
   'assistant.streamingStatus': '{agentName} 正在输出…',
   'assistant.analyzingStatus': '{agentName} 正在分析…',
@@ -457,6 +461,7 @@ export const zhCN = {
   'card.checklist.placeholder': '+ 添加任务清单项，回车保存…',
   'card.checklist.inputAria': '添加任务清单项',
   'card.checklist.adding': '添加中…',
+  'card.checklist.addButton': '添加清单项',
 
   'card.subcards.splitButton': '拆分子任务',
   'card.subcards.title': '子任务 ({count})',
@@ -464,6 +469,7 @@ export const zhCN = {
   'card.subcards.splitShort': '拆分',
   'card.subcards.placeholder': '输入子卡片标题，回车创建…',
   'card.subcards.inputAria': '子卡片标题',
+  'card.subcards.createButton': '创建子任务',
 
   'card.tags.duplicateError': '标签「{tag}」已存在',
   'card.tags.addFailed': '添加标签失败',
@@ -650,6 +656,7 @@ export const zhCN = {
   'preview.closeTooltip': '关闭预览 (Esc)',
   'preview.closeAria': '关闭预览',
 
+  'auth.checking': '正在检查访问状态…',
   'auth.title': 'Slate 远程访问验证',
   'auth.description': '当前看板已启用访问口令保护，请输入启动时配置的口令继续。',
   'auth.tokenLabel': '访问口令',

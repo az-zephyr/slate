@@ -83,14 +83,9 @@
     0 2px 0 rgba(128, 113, 94, 0.16), 0 6px 14px rgba(102, 88, 70, 0.13), inset 0 1px 0 rgba(255, 253, 248, 0.78);
   --neu-in-sm: inset 0 1px 2px rgba(112, 98, 80, 0.12);
 
-  /* Flat Stationery Column Lanes */
+  /* Flat Stationery Surface Tokens */
   --col-lane-bg: rgba(247, 243, 235, 0.42);
   --col-lane-border: rgba(130, 115, 96, 0.12);
-  --col-lane-drag-bg: rgba(50, 98, 217, 0.07);
-  --todo-wash: rgba(50, 98, 217, 0.11);
-  --doing-wash: rgba(232, 88, 40, 0.11);
-  --review-wash: rgba(200, 132, 0, 0.13);
-  --done-wash: rgba(14, 158, 98, 0.12);
 
   /* Paper Defaults & Tape */
   --note-bg: #fbf9f2;
@@ -181,11 +176,6 @@
 
   --col-lane-bg: rgba(55, 54, 51, 0.38);
   --col-lane-border: rgba(255, 248, 236, 0.055);
-  --col-lane-drag-bg: rgba(104, 148, 255, 0.11);
-  --todo-wash: rgba(104, 148, 255, 0.14);
-  --doing-wash: rgba(255, 107, 61, 0.14);
-  --review-wash: rgba(245, 186, 56, 0.15);
-  --done-wash: rgba(40, 199, 138, 0.14);
 
   --note-bg: #3a3834;
   --note-top: #47443e;
@@ -300,8 +290,8 @@ body {
     100% 100%,
     20px 20px,
     100% 100%;
-  padding: 10px 16px 10px;
-  gap: 10px;
+  padding: 12px 16px 12px;
+  gap: 12px;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -312,9 +302,9 @@ body {
 .topbar {
   background: var(--surface);
   border: 1px solid var(--edge-highlight);
-  border-radius: 18px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--bar-shadow);
-  padding: 8px 14px;
+  padding: 8px 16px;
   min-height: 54px;
   max-width: var(--board-max-width);
   width: 100%;
@@ -324,7 +314,7 @@ body {
 .brand-mark {
   height: 32px;
   gap: 3px;
-  padding-right: 6px;
+  padding-right: 8px;
 }
 
 .topbar-divider {
@@ -340,7 +330,7 @@ body {
 .agent-pill {
   background: var(--surface-raised);
   border: 1px solid var(--edge-highlight);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   box-shadow: var(--neu-out-sm);
   color: var(--ink-secondary);
   transition:
@@ -408,7 +398,7 @@ body {
 .search-box {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   box-shadow: none;
 }
 .search-box:focus-within {
@@ -504,8 +494,8 @@ body {
 }
 
 .assistant-panel {
-  margin: 6px 2px 8px 16px;
-  border-radius: 16px;
+  margin: 8px 2px 8px 16px;
+  border-radius: var(--radius-lg);
   background: var(--surface-raised);
   border: 1px solid var(--edge-highlight);
   box-shadow: var(--neu-out-md);
@@ -568,7 +558,7 @@ body {
   background: var(--note-bg);
   border-color: var(--border-strong);
   box-shadow: none;
-  padding: 12px 12px 10px;
+  padding: 12px 12px 12px;
 }
 
 .assistant-panel .composer-box:focus-within {
@@ -599,14 +589,8 @@ body {
   }
 }
 
-.kanban-board {
-  padding: 6px 2px 8px;
-  gap: 18px;
-  width: 100%;
-}
-
 .card-wall-shell {
-  padding: 8px 2px 18px;
+  padding: 8px 2px 20px;
   gap: 16px;
 }
 
@@ -651,7 +635,7 @@ body {
 }
 
 .card-wall-grid {
-  gap: 18px;
+  gap: 20px;
 }
 
 /* Sticky-note dispenser (card slot) matching multi-color paper grain, adhesive top strip & soft shadow */
@@ -717,63 +701,6 @@ body {
   border-color: rgba(255, 245, 225, 0.12);
 }
 
-.kanban-col {
-  border-radius: 16px;
-  padding: 12px;
-  background: var(--col-lane-bg);
-  border: 1px solid var(--col-lane-border);
-  box-shadow: none;
-}
-
-.kanban-col.drag-over {
-  background: var(--col-lane-drag-bg);
-  border: 1px dashed var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-
-/* A flat index strip leaves the push-pin as the only raised detail. */
-.col-head {
-  padding: 11px 17px 10px;
-  margin: -12px -12px 6px;
-  border-radius: 15px 15px 0 0;
-  background: linear-gradient(90deg, var(--lane-wash), transparent 90%);
-  border-bottom: 1px solid var(--col-lane-border);
-}
-
-.col-todo {
-  --lane-wash: var(--todo-wash);
-}
-.col-doing {
-  --lane-wash: var(--doing-wash);
-}
-.col-review {
-  --lane-wash: var(--review-wash);
-}
-.col-done {
-  --lane-wash: var(--done-wash);
-}
-
-.col-head .status-dot {
-  width: 11px;
-  height: 11px;
-  box-shadow:
-    inset -2px -2px 3px rgba(0, 0, 0, 0.22),
-    inset 2px 2px 3px rgba(255, 255, 255, 0.55),
-    1px 2px 3px rgba(0, 0, 0, 0.2);
-}
-
-.col-count {
-  border-radius: var(--radius-pill);
-  background: var(--lane-wash);
-  border: 0;
-  color: var(--ink-secondary);
-}
-
-.col-cards {
-  gap: 18px;
-  padding: 10px 4px 12px;
-}
-
 .col-empty-hint {
   background: transparent;
   border: 0;
@@ -782,7 +709,7 @@ body {
 
 /* Dashed Empty Paper Slot for Quick Add */
 .col-quick-add-btn {
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1.5px dashed var(--border-strong);
   background: transparent;
   color: var(--ink-muted);
@@ -820,14 +747,14 @@ body {
   --elevation: var(--note-shadow);
   --halo: transparent;
   position: relative;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: var(--paper-grain), linear-gradient(180deg, var(--note-top) 10px, var(--note-bg) 10px);
   box-shadow:
     var(--elevation),
     0 0 0 2px var(--halo);
-  padding: 19px 15px 12px;
-  gap: 9px;
+  padding: 20px 16px 12px;
+  gap: 8px;
   transform: rotate(var(--tilt));
   /* Cards mount in the destination column on drop. Keep the tilt independent. */
   animation: noteSettle 240ms ease-out;
@@ -899,8 +826,8 @@ body {
   z-index: 4;
   min-width: 18px;
   height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
   background: linear-gradient(#f96f30, #e95110);
   color: #ffffff;
   border: 1px solid rgba(205, 68, 8, 0.35);
@@ -1100,11 +1027,11 @@ body {
 .status-bar {
   height: 40px;
   min-height: 40px;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   border: 1px solid var(--edge-highlight);
   box-shadow: var(--bar-shadow);
-  padding: 0 14px;
+  padding: 0 16px;
   max-width: var(--board-max-width);
   width: 100%;
   margin: 0 auto;
@@ -1127,7 +1054,7 @@ body {
   height: 28px;
   padding: 0;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--ink-muted);
   transition:
     background 0.14s ease,
@@ -1158,7 +1085,7 @@ body {
   right: auto;
   width: 220px;
   padding: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   gap: 0;
   overflow: hidden;
   border-color: var(--border-strong);
@@ -1174,7 +1101,7 @@ body {
 }
 
 .prefs-popover-header {
-  padding: 9px 14px 8px;
+  padding: 8px 16px 8px;
   font-size: 11.5px;
   font-weight: 650;
   letter-spacing: 0.01em;
@@ -1183,7 +1110,7 @@ body {
 }
 
 .prefs-popover-body {
-  padding: 4px 14px 6px;
+  padding: 4px 16px 8px;
   display: flex;
   flex-direction: column;
 }
@@ -1193,7 +1120,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 0;
+  padding: 8px 0;
 }
 
 .prefs-row + .prefs-row {
@@ -1203,7 +1130,7 @@ body {
 .prefs-row-label {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--ink);
@@ -1223,7 +1150,7 @@ body {
   width: 96px;
   height: 28px;
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: none;
@@ -1234,9 +1161,9 @@ body {
   align-items: center;
   justify-content: center;
   height: 100%;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-muted);
   font-size: 11.5px;
@@ -1497,7 +1424,7 @@ body {
 
 /* Modal Interiors: Stationery Header, Debossed Inputs & Tactile Mode Switch */
 .modal-card {
-  border-radius: 18px;
+  border-radius: var(--radius-lg);
 }
 
 .audit-modal-head {
@@ -1530,8 +1457,8 @@ body {
   background: rgba(255, 248, 236, 0.06);
 }
 .comment-md blockquote {
-  margin: 2px 0 6px;
-  padding: 2px 0 2px 10px;
+  margin: 2px 0 8px;
+  padding: 2px 0 2px 12px;
   border: 0;
   border-left: 2.5px solid var(--border-strong);
   border-radius: 0;
@@ -1549,7 +1476,7 @@ body {
 .create-composer-props .composer-pill-select .ui-select-trigger,
 .create-composer-props .composer-prop-pill,
 .create-composer-props .color-popover-trigger {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .create-composer-props .composer-prop-pill,
 .create-composer-props .color-popover-trigger {
@@ -1610,7 +1537,7 @@ body {
 
 /* Card Drawer Header & Interior Stationery Polish */
 .drawer-header-actions .icon-btn {
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   transition:
     background 0.14s ease,
     box-shadow 0.16s ease,
@@ -1630,7 +1557,7 @@ body {
 .drawer-panel .parent-card-bar {
   background: var(--surface);
   border-color: var(--edge-highlight);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 .drawer-panel .parent-card-bar:hover {
   border-color: var(--border-strong);
@@ -1654,13 +1581,13 @@ body {
 
 .drawer-panel .meta-strip {
   border-bottom: 1px dashed var(--edge-subtle);
-  padding-bottom: 14px;
+  padding-bottom: 16px;
 }
 
 .drawer-panel .tags-bar .tag-chip {
   background: var(--surface);
   border: 1px solid var(--edge-highlight);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--ink-secondary);
 }
 
@@ -1699,7 +1626,7 @@ body {
 .drawer-panel .participant-item {
   background: var(--surface);
   border: 1px solid var(--edge-highlight);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 .drawer-panel .participant-item.is-running {
   background: var(--citrus-soft);
@@ -1723,7 +1650,7 @@ body {
 .drawer-panel .participant-steps-toggle {
   background: var(--surface-raised);
   border: 1px solid var(--edge-highlight);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   box-shadow: var(--neu-out-sm);
   transition:
     transform 0.14s var(--ease-out),
@@ -1741,7 +1668,7 @@ body {
 .drawer-panel .attachment-drawer-empty {
   background: transparent;
   border: 1.5px dashed var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   color: var(--ink-muted);
   transition:
     background 0.16s ease,
@@ -1771,7 +1698,7 @@ body {
 }
 
 .drawer-panel .check-row {
-  padding: 6px 8px;
+  padding: 8px 8px;
   border-bottom: 1px solid var(--edge-subtle);
   border-radius: 0;
 }
@@ -1782,10 +1709,10 @@ body {
 
 .drawer-panel .inline-add input {
   height: 34px;
-  padding: 0 11px;
+  padding: 0 12px;
   background: transparent;
   border: 1px dashed var(--border-strong);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   box-shadow: none;
   color: var(--ink);
   transition:
@@ -1821,7 +1748,7 @@ body {
   padding: 0 12px;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   box-shadow: none;
   color: var(--ink-muted);
 }
@@ -1852,7 +1779,7 @@ body {
 .drawer-panel .compact-inline-trigger {
   background: transparent;
   border: 1.5px dashed var(--border-strong);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   color: var(--ink-muted);
   transition:
     background 0.16s ease,
@@ -2045,7 +1972,7 @@ body {
 .subcard-row {
   background: var(--surface);
   border-color: var(--edge-highlight);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   box-shadow: var(--neu-out-sm);
 }
 .subcard-row:hover {
@@ -2159,19 +2086,12 @@ textarea::placeholder {
 
 /* Preserve title and preview sizes on short screens, trim only the spacing. */
 @media (max-height: 780px) {
-  .col-head {
-    padding-block: 9px;
-  }
-  .col-cards {
-    gap: 16px;
-    padding-bottom: 4px;
-  }
   .kanban-card {
-    padding-block: 18px 10px;
-    gap: 6px;
+    padding-block: 16px 8px;
+    gap: 8px;
   }
   .card-foot {
-    padding-top: 6px;
+    padding-top: 8px;
   }
 }
 
@@ -2181,12 +2101,12 @@ textarea::placeholder {
     gap: 8px;
   }
   .topbar {
-    border-radius: 14px;
-    padding: 8px 10px;
+    border-radius: var(--radius-lg);
+    padding: 8px 12px;
   }
   .status-bar {
-    border-radius: 10px;
-    padding: 0 10px;
+    border-radius: var(--radius-md);
+    padding: 0 12px;
   }
 }
 
@@ -2194,11 +2114,11 @@ textarea::placeholder {
   .app-shell {
     padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
       max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
-    gap: 6px;
+    gap: 8px;
   }
   .topbar {
-    border-radius: 12px;
-    padding: 6px 10px;
+    border-radius: var(--radius-md);
+    padding: 8px 12px;
   }
   .kanban-card {
     transform: none;
@@ -2227,8 +2147,8 @@ textarea::placeholder {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     height: auto;
-    padding-block: 5px;
-    row-gap: 5px;
+    padding-block: 4px;
+    row-gap: 4px;
   }
   .status-bar:has(.status-bar-center) .status-bar-center {
     grid-row: 1;

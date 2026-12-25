@@ -1,14 +1,14 @@
 import { type AgentInfo, type CardStatus, driverLabels, type Priority } from '@slate/contracts';
 
 export const COLUMNS: { id: CardStatus; dotColor: string }[] = [
-  { id: 'open', dotColor: '#2563eb' },
-  { id: 'done', dotColor: '#06d6a0' },
+  { id: 'open', dotColor: 'var(--accent)' },
+  { id: 'done', dotColor: 'var(--mint)' },
 ];
 
 export const PRIORITY_OPTIONS: { value: Priority; dotColor: string }[] = [
-  { value: 'high', dotColor: '#ff5a1f' },
-  { value: 'medium', dotColor: '#2563eb' },
-  { value: 'low', dotColor: '#06d6a0' },
+  { value: 'high', dotColor: 'var(--citrus-cta)' },
+  { value: 'medium', dotColor: 'var(--accent)' },
+  { value: 'low', dotColor: 'var(--mint)' },
 ];
 
 export function formatAgentChipLabel(agent: AgentInfo): string {
