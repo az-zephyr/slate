@@ -552,7 +552,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                     onClick={() => jumpToDriverGroup(driver)}
                   >
                     <DriverGlyph variant={driver} size={14} />
-                    <span>{driverLabels[driver]}</span>
+                    <span className="agent-driver-pill-name">{driverLabels[driver]}</span>
                     {installed ? (
                       <span className="agent-driver-pill-count">{count}</span>
                     ) : (
