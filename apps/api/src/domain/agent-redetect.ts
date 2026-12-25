@@ -7,8 +7,11 @@ import {
   type AgentDriverModelOption,
   type AgentDriverModelsResponse,
   type AgentRedetectFailure,
+  type AgentRedetectInstanceFailure,
+  type AgentRedetectInstanceRef,
   type AgentRedetectResult,
   type DriverType,
+  driverLabels,
   driverTypeSchema,
 } from '@slate/contracts';
 import { z } from 'zod';
@@ -61,11 +64,27 @@ export interface AgentMultiLauncher {
   cwd: string;
 }
 
+const redetectTargetSchema = z.object({
+  key: z.string().min(1),
+  kind: z.enum(['existing', 'register']),
+  driver: driverTypeSchema,
+  name: z.string().min(1),
+  agentId: z.string().uuid().optional(),
+});
+
+const optionalInstanceFields = {
+  key: z.string().min(1).optional(),
+  kind: z.enum(['existing', 'register']).optional(),
+  name: z.string().min(1).optional(),
+  agentId: z.string().uuid().optional(),
+};
+
 const redetectEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('detected'), drivers: z.array(driverTypeSchema) }),
-  z.object({ event: z.literal('started'), driver: driverTypeSchema }),
-  z.object({ event: z.literal('already_running'), driver: driverTypeSchema }),
-  z.object({ event: z.literal('failed'), driver: driverTypeSchema, message: z.string() }),
+  z.object({ event: z.literal('targets'), targets: z.array(redetectTargetSchema) }),
+  z.object({ event: z.literal('started'), driver: driverTypeSchema, ...optionalInstanceFields }),
+  z.object({ event: z.literal('already_running'), driver: driverTypeSchema, ...optionalInstanceFields }),
+  z.object({ event: z.literal('failed'), driver: driverTypeSchema, message: z.string(), ...optionalInstanceFields }),
 ]);
 
 export type RedetectEvent = z.infer<typeof redetectEventSchema>;
@@ -155,20 +174,68 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
     return new Promise<AgentRedetectResult>((resolve, reject) => {
       let settled = false;
       let sawDetected = false;
+      let sawTargets = false;
       let detected: DriverType[] = [];
-      const started: DriverType[] = [];
-      const alreadyRunning: DriverType[] = [];
-      const failed: AgentRedetectFailure[] = [];
+      const expectedTargets = new Map<
+        string,
+        { key: string; kind: 'existing' | 'register'; driver: DriverType; name: string; agentId?: string }
+      >();
+      const resolvedKeys = new Set<string>();
+      const reconnected: AgentRedetectInstanceRef[] = [];
+      const created: AgentRedetectInstanceRef[] = [];
+      const alreadyRunningInstances: AgentRedetectInstanceRef[] = [];
+      const failedInstances: AgentRedetectInstanceFailure[] = [];
+
+      const startedDrivers: DriverType[] = [];
+      const alreadyRunningDrivers: DriverType[] = [];
+      const failedDrivers: AgentRedetectFailure[] = [];
       const resolvedDrivers = new Set<DriverType>();
       let stdoutBuffer = '';
 
-      const buildResult = (): AgentRedetectResult => ({
-        detected: [...detected],
-        started: [...started],
-        alreadyRunning: [...alreadyRunning],
-        pending: detected.filter(d => !resolvedDrivers.has(d)),
-        failed: [...failed],
+      const pushUniqueDriver = (list: DriverType[], driver: DriverType) => {
+        if (!list.includes(driver)) list.push(driver);
+      };
+
+      const toInstanceRef = (evt: {
+        driver: DriverType;
+        name?: string;
+        agentId?: string;
+      }): AgentRedetectInstanceRef => ({
+        driver: evt.driver,
+        name: evt.name ?? driverLabels[evt.driver],
+        ...(evt.agentId ? { agentId: evt.agentId } : {}),
       });
+
+      const buildResult = (): AgentRedetectResult => {
+        const pendingInstances: AgentRedetectInstanceRef[] = [];
+        for (const [key, target] of expectedTargets) {
+          if (!resolvedKeys.has(key)) {
+            pendingInstances.push({
+              driver: target.driver,
+              name: target.name,
+              ...(target.agentId ? { agentId: target.agentId } : {}),
+            });
+          }
+        }
+        const pendingDrivers = sawTargets
+          ? [...new Set(pendingInstances.map(p => p.driver))]
+          : detected.filter(d => !resolvedDrivers.has(d));
+
+        return {
+          detected: [...detected],
+          started: [...startedDrivers],
+          alreadyRunning: [...alreadyRunningDrivers],
+          pending: pendingDrivers,
+          failed: [...failedDrivers],
+          instances: {
+            reconnected: [...reconnected],
+            created: [...created],
+            alreadyRunning: [...alreadyRunningInstances],
+            pending: pendingInstances,
+            failed: [...failedInstances],
+          },
+        };
+      };
 
       const detachAndDrain = () => {
         clearTimeout(timer);
@@ -198,6 +265,12 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
 
       const maybeFinish = () => {
         if (!sawDetected) return;
+        if (sawTargets) {
+          if (expectedTargets.size === 0 || [...expectedTargets.keys()].every(k => resolvedKeys.has(k))) {
+            finish(buildResult());
+          }
+          return;
+        }
         if (detected.every(d => resolvedDrivers.has(d))) {
           finish(buildResult());
         }
@@ -213,15 +286,43 @@ export function createAgentRedetector(options: { getApiBase: () => string; timeo
         if (evt.event === 'detected') {
           sawDetected = true;
           detected = evt.drivers;
-        } else if (evt.event === 'started' && !resolvedDrivers.has(evt.driver)) {
-          resolvedDrivers.add(evt.driver);
-          started.push(evt.driver);
-        } else if (evt.event === 'already_running' && !resolvedDrivers.has(evt.driver)) {
-          resolvedDrivers.add(evt.driver);
-          alreadyRunning.push(evt.driver);
-        } else if (evt.event === 'failed' && !resolvedDrivers.has(evt.driver)) {
-          resolvedDrivers.add(evt.driver);
-          failed.push({ driver: evt.driver, message: evt.message });
+        } else if (evt.event === 'targets') {
+          sawTargets = true;
+          expectedTargets.clear();
+          for (const t of evt.targets) {
+            expectedTargets.set(t.key, t);
+          }
+        } else if (evt.event === 'started') {
+          const key = evt.key ?? `driver:${evt.driver}`;
+          if (!resolvedKeys.has(key)) {
+            resolvedKeys.add(key);
+            resolvedDrivers.add(evt.driver);
+            pushUniqueDriver(startedDrivers, evt.driver);
+            const ref = toInstanceRef(evt);
+            if (evt.kind === 'register') {
+              created.push(ref);
+            } else {
+              reconnected.push(ref);
+            }
+          }
+        } else if (evt.event === 'already_running') {
+          const key = evt.key ?? `driver:${evt.driver}`;
+          if (!resolvedKeys.has(key)) {
+            resolvedKeys.add(key);
+            resolvedDrivers.add(evt.driver);
+            pushUniqueDriver(alreadyRunningDrivers, evt.driver);
+            alreadyRunningInstances.push(toInstanceRef(evt));
+          }
+        } else if (evt.event === 'failed') {
+          const key = evt.key ?? `driver:${evt.driver}`;
+          if (!resolvedKeys.has(key)) {
+            resolvedKeys.add(key);
+            resolvedDrivers.add(evt.driver);
+            if (!failedDrivers.some(f => f.driver === evt.driver && f.message === evt.message)) {
+              failedDrivers.push({ driver: evt.driver, message: evt.message });
+            }
+            failedInstances.push({ ...toInstanceRef(evt), message: evt.message });
+          }
         }
         maybeFinish();
       };

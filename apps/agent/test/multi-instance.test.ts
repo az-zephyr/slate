@@ -5,6 +5,7 @@ import type { CardEvent, CardParticipant } from '@slate/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { discoverValidCredentials } from '../src/local.js';
 import { isTargetedToAgent } from '../src/loop.js';
+import { planMultiLaunchTargets } from '../src/multi.js';
 import { buildPrompt } from '../src/prompt.js';
 import { makeTestCard } from './loop-fixtures.js';
 
@@ -108,5 +109,70 @@ describe('Multi-instance credentials, routing and prompt', () => {
     });
     expect(prompt).toContain(`协作者 Codex #1（agentId=${AGENT_A}）提及了你：`);
     expect(prompt).toContain(`协作者：Codex #2（codex，agentId=${AGENT_B}）`);
+  });
+
+  it('planMultiLaunchTargets only auto-registers on first bootstrap and otherwise reconnects existing instances', () => {
+    const bootstrap = planMultiLaunchTargets({
+      requestedDrivers: ['codex', 'antigravity'],
+      allValidCredentials: [],
+    });
+    expect(bootstrap).toEqual([
+      { kind: 'register', key: 'register:codex', driver: 'codex', label: 'Codex' },
+      { kind: 'register', key: 'register:antigravity', driver: 'antigravity', label: 'Antigravity' },
+    ]);
+
+    const existing = [
+      {
+        file: '/tmp/a.json',
+        credential: {
+          apiBase: 'http://127.0.0.1:3100/v1',
+          token: 'token_aaaa_1234567890',
+          agentId: AGENT_A,
+          name: 'Amber',
+          driver: 'antigravity' as const,
+          projectId: null,
+        },
+      },
+      {
+        file: '/tmp/b.json',
+        credential: {
+          apiBase: 'http://127.0.0.1:3100/v1',
+          token: 'token_bbbb_1234567890',
+          agentId: AGENT_B,
+          name: 'Cloud',
+          driver: 'antigravity' as const,
+          projectId: null,
+        },
+      },
+    ];
+
+    const reconnect = planMultiLaunchTargets({
+      requestedDrivers: ['codex', 'claude-code', 'antigravity'],
+      allValidCredentials: existing,
+    });
+    expect(reconnect).toEqual([
+      {
+        kind: 'existing',
+        key: `existing:${AGENT_A}`,
+        agentId: AGENT_A,
+        driver: 'antigravity',
+        file: '/tmp/a.json',
+        label: 'Amber',
+      },
+      {
+        kind: 'existing',
+        key: `existing:${AGENT_B}`,
+        agentId: AGENT_B,
+        driver: 'antigravity',
+        file: '/tmp/b.json',
+        label: 'Cloud',
+      },
+    ]);
+
+    const filteredOut = planMultiLaunchTargets({
+      requestedDrivers: ['codex'],
+      allValidCredentials: existing,
+    });
+    expect(filteredOut).toEqual([]);
   });
 });
