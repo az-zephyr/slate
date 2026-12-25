@@ -40,7 +40,9 @@ test('V2 kanban: out-of-the-box board, @ mention routing, and live agent collabo
     .getByRole('listbox', { name: '卡片默认 Agent' })
     .getByRole('option', { name: 'Codex', exact: true })
     .click();
-  await expect(drawer.getByRole('combobox', { name: '卡片默认 Agent' })).toContainText('默认：Codex');
+  const defaultAgent = drawer.getByRole('combobox', { name: '卡片默认 Agent' });
+  await expect(defaultAgent).toHaveText('Codex');
+  await expect(defaultAgent.locator('.agent-select-avatar')).toBeVisible();
   await expect(page).toHaveURL(/#card=[0-9a-f-]{36}$/);
 
   const cardId = new URL(page.url()).hash.slice(6);

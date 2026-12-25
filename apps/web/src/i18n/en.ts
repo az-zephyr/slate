@@ -422,7 +422,6 @@ export const en: Record<MessageKey, string> = {
   'card.drawerAria': 'Task card details',
   'card.statusAria': 'Card status',
   'card.defaultAgentUnset': 'Default: Unset',
-  'card.defaultAgentLabel': 'Default: {name}',
   'card.pausedAgentLabel': '{name} (paused)',
   'card.jumpToCommentsTooltip': 'Jump to comments',
   'card.commentsLabel': 'Comments',

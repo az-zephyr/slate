@@ -6031,6 +6031,17 @@ textarea {
   cursor: not-allowed;
   transform: none;
 }
+.agent-select-avatar {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.agent-select-avatar .dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  box-shadow: 0 0 0 1px var(--surface);
+}
 .ui-select-trigger.agent-select {
   max-width: 176px;
   min-width: 0;

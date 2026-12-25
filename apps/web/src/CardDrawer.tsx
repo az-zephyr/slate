@@ -24,6 +24,7 @@ import {
 import { type ClipboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api';
 import { extractClipboardFiles } from './attachments-utils';
+import { ActorMark } from './BrandMarks';
 import { CardColorPopover } from './CardColorPicker';
 import { ConfirmDialog } from './ConfirmDialog';
 import { type CardAttachmentsHandle, CardAttachmentsSection } from './card-drawer/CardAttachmentsSection';
@@ -530,11 +531,18 @@ export function CardDrawer({
                     placeholder={t('card.defaultAgentUnset')}
                     disabled={pending}
                     onChange={v => void patchCard({ defaultAgentId: v || null })}
-                    formatSelectedLabel={name => t('card.defaultAgentLabel', { name })}
                     options={selectableDefaultAgents.map(a => ({
                       value: a.id,
                       label: a.enabled ? a.name : t('card.pausedAgentLabel', { name: a.name }),
-                      dotColor: !a.enabled ? '#a8b0c4' : a.online ? '#06d6a0' : '#eab308',
+                      icon: (
+                        <span className="agent-select-avatar">
+                          <ActorMark variant={a.driver} size="sm" />
+                          <span
+                            className="dot tiny"
+                            style={{ backgroundColor: !a.enabled ? '#a8b0c4' : a.online ? '#06d6a0' : '#eab308' }}
+                          />
+                        </span>
+                      ),
                     }))}
                   />
                 )}

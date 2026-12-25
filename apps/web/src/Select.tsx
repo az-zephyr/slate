@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from './i18n';
 
@@ -7,6 +7,7 @@ export interface SelectOption<T extends string = string> {
   value: T;
   label: string;
   description?: string;
+  icon?: ReactNode;
   dotColor?: string;
 }
 
@@ -16,7 +17,6 @@ interface SelectProps<T extends string = string> {
   onChange: (value: T) => void;
   className?: string;
   placeholder?: string;
-  formatSelectedLabel?: (label: string) => string;
   disabled?: boolean;
   'aria-label'?: string;
 }
@@ -27,7 +27,6 @@ export function Select<T extends string = string>({
   onChange,
   className = '',
   placeholder,
-  formatSelectedLabel,
   disabled = false,
   'aria-label': ariaLabel,
 }: SelectProps<T>) {
@@ -141,10 +140,9 @@ export function Select<T extends string = string>({
         }}
       >
         <span className="ui-select-value">
+          {selected?.icon}
           {selected?.dotColor && <span className="ui-select-dot" style={{ backgroundColor: selected.dotColor }} />}
-          <span className="ui-select-text">
-            {selected ? (formatSelectedLabel?.(selected.label) ?? selected.label) : resolvedPlaceholder}
-          </span>
+          <span className="ui-select-text">{selected?.label ?? resolvedPlaceholder}</span>
         </span>
         <ChevronDown size={14} className="ui-select-chevron" />
       </button>
@@ -183,6 +181,7 @@ export function Select<T extends string = string>({
                   }}
                 >
                   <span className="ui-select-option-left">
+                    {opt.icon}
                     {opt.dotColor && <span className="ui-select-dot" style={{ backgroundColor: opt.dotColor }} />}
                     <span className="ui-select-option-copy">
                       <span className="ui-select-option-label">{opt.label}</span>

@@ -415,7 +415,6 @@ export const zhCN = {
   'card.drawerAria': '任务卡片详情',
   'card.statusAria': '卡片状态',
   'card.defaultAgentUnset': '默认：未设置',
-  'card.defaultAgentLabel': '默认：{name}',
   'card.pausedAgentLabel': '{name}（已暂停）',
   'card.jumpToCommentsTooltip': '跳转到下方评论区',
   'card.commentsLabel': '评论',
