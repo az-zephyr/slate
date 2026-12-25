@@ -282,7 +282,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                     <span className="remote-qr-hint">{t('remote.qrHint')}</span>
                     <button
                       type="button"
-                      className="remote-primary-btn"
+                      className="btn primary full remote-primary-btn"
                       onClick={() => void copyText('direct', directUrl)}
                     >
                       {copiedField === 'direct' ? (

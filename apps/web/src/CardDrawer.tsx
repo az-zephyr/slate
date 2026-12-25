@@ -769,16 +769,20 @@ export function CardDrawer({
                       )}
                     </>
                   ) : (
-                    <h2
-                      className="editable-title"
-                      onClick={() => {
-                        skipTitleBlurRef.current = false;
-                        setTitleDraft(card.title);
-                        setTitleError('');
-                        setEditingTitle(true);
-                      }}
-                    >
-                      {card.title}
+                    <h2 className="editable-title">
+                      <button
+                        type="button"
+                        className="editable-title-btn"
+                        aria-label={t('card.titleInputAria')}
+                        onClick={() => {
+                          skipTitleBlurRef.current = false;
+                          setTitleDraft(card.title);
+                          setTitleError('');
+                          setEditingTitle(true);
+                        }}
+                      >
+                        {card.title}
+                      </button>
                     </h2>
                   )}
                 </div>

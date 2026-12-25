@@ -108,7 +108,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             {error}
           </p>
         ) : null}
-        <button className="auth-gate-submit" type="submit" disabled={submitting || !token.trim()}>
+        <button className="btn primary full auth-gate-submit" type="submit" disabled={submitting || !token.trim()}>
           {submitting ? t('auth.submitting') : t('auth.submit')}
         </button>
       </form>

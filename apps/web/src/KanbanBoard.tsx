@@ -37,6 +37,8 @@ export interface KanbanBoardProps {
   unreadAgentCommentCounts?: Record<string, number>;
   initialLoading: boolean;
   hasActiveFilter: boolean;
+  debouncedSearch: string;
+  filteredAgentName: string | null;
   selectedCardId: string | null;
   currentProject: Project | null;
   agents: AgentInfo[];
@@ -263,6 +265,8 @@ export const KanbanBoard = memo(function KanbanBoard({
   unreadAgentCommentCounts,
   initialLoading,
   hasActiveFilter,
+  debouncedSearch,
+  filteredAgentName,
   selectedCardId,
   currentProject,
   agents,
@@ -388,7 +392,7 @@ export const KanbanBoard = memo(function KanbanBoard({
               ))}
             </div>
           ) : cards.length === 0 && !showDraftCard ? (
-            <div className="wall-empty-state">
+            <div className="wall-empty-state" role="status">
               <p className="wall-empty-text">
                 {showEmptyFiltered
                   ? t('board.emptyFilteredWall')
@@ -396,12 +400,22 @@ export const KanbanBoard = memo(function KanbanBoard({
                     ? t('board.emptyOpenWall')
                     : t('board.emptyDoneWall')}
               </p>
-              {wallSignalsActive ? (
-                <button type="button" className="btn ghost sm" onClick={onClearWallSignals}>
+              {showEmptyFiltered && (debouncedSearch || filteredAgentName) && (
+                <div className="board-filter-empty-chips">
+                  {debouncedSearch && (
+                    <span className="board-filter-empty-chip" title={debouncedSearch}>
+                      “{debouncedSearch}”
+                    </span>
+                  )}
+                  {filteredAgentName && <span className="board-filter-empty-chip is-agent">@{filteredAgentName}</span>}
+                </div>
+              )}
+              {wallSignalsActive && !hasActiveFilter ? (
+                <button type="button" className="btn ghost small" onClick={onClearWallSignals}>
                   <RotateCcw size={13} /> {t('board.clearWallFilters')}
                 </button>
               ) : hasActiveFilter ? (
-                <button type="button" className="btn ghost sm" onClick={onClearAllFilters}>
+                <button type="button" className="btn ghost small" onClick={onClearAllFilters}>
                   <RotateCcw size={13} /> {t('app.clearFilters')}
                 </button>
               ) : null}

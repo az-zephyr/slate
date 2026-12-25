@@ -3544,13 +3544,31 @@ textarea {
   margin: 0;
   font-size: 21px;
   font-weight: 800;
-  cursor: text;
-  padding: 3px 5px;
-  border-radius: var(--radius-sm);
   color: var(--ink);
   letter-spacing: -0.015em;
 }
-.editable-title:hover {
+.editable-title-btn {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: text;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  transition: background 0.14s ease;
+}
+.editable-title-btn:hover {
+  background: var(--bg);
+}
+.editable-title-btn:active {
+  background: var(--surface-subtle);
+}
+.editable-title-btn:focus-visible {
   background: var(--bg);
 }
 .title-input {
@@ -9950,21 +9968,6 @@ body.is-grabbing-card * {
 .auth-gate-submit {
   padding: 10px 14px;
   font-size: 14px;
-  font-weight: 600;
-  color: #fff;
-  background: var(--citrus-cta);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.auth-gate-submit:hover:not(:disabled) {
-  background: var(--citrus-hover);
-}
-
-.auth-gate-submit:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 .remote-popover-wrap {
@@ -10318,41 +10321,8 @@ body.is-grabbing-card * {
 }
 
 .remote-primary-btn {
-  width: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 9px 14px;
+  padding: 8px 14px;
   font-size: 13px;
-  font-weight: 650;
-  color: #ffffff;
-  background: var(--citrus-cta);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition:
-    background 0.14s ease,
-    transform 0.08s ease,
-    opacity 0.14s ease;
-}
-
-.remote-primary-btn:hover:not(:disabled) {
-  background: var(--citrus-hover);
-}
-
-.remote-primary-btn:active:not(:disabled) {
-  transform: translateY(0.5px);
-}
-
-.remote-primary-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring, 0 0 0 2px var(--accent));
-}
-
-.remote-primary-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 .remote-details {
