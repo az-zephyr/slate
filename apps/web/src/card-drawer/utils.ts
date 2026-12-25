@@ -1,10 +1,4 @@
-import {
-  type AgentInfo,
-  CARD_MAX_PARTICIPANTS,
-  type CardEvent,
-  type ChecklistOp,
-  COMMENT_MAX_MENTIONS,
-} from '@slate/contracts';
+import { type AgentInfo, type CardEvent, type ChecklistOp, COMMENT_MAX_MENTIONS } from '@slate/contracts';
 
 export type PatchCardFn = (
   body: Record<string, unknown>,
@@ -97,34 +91,8 @@ export function filterMentionCandidates(projectAgents: readonly AgentInfo[], que
 }
 
 /**
- * Select enabled project agents targeted by `@All`, respecting both the
- * per-comment mention cap and the single-card participant limit (keeping
- * already-joined participants first, then preferring online agents).
- */
-export function getAllMentionTargets(
-  projectAgents: readonly AgentInfo[],
-  maxMentions = COMMENT_MAX_MENTIONS,
-  participantIds?: readonly string[],
-): AgentInfo[] {
-  const enabled = projectAgents.filter(a => a.enabled);
-  const existingSet = new Set(participantIds ?? []);
-  if (existingSet.size === 0) {
-    if (enabled.length <= maxMentions) return enabled;
-    return [...enabled.filter(a => a.online), ...enabled.filter(a => !a.online)].slice(0, maxMentions);
-  }
-  const joinedEnabled = enabled.filter(a => existingSet.has(a.id));
-  const newEnabled = enabled.filter(a => !existingSet.has(a.id));
-  const remainingSlots = Math.max(0, CARD_MAX_PARTICIPANTS - existingSet.size);
-  const pickedNew =
-    newEnabled.length <= remainingSlots
-      ? newEnabled
-      : [...newEnabled.filter(a => a.online), ...newEnabled.filter(a => !a.online)].slice(0, remainingSlots);
-  return [...joinedEnabled, ...pickedNew].slice(0, maxMentions);
-}
-
-/**
  * Whether the `@All` option should appear for the current `@` query.
- * Only shown when at least 2 enabled agents exist in the project.
+ * Only shown when at least 2 enabled collaborators are on the card.
  */
 export function matchesAllMentionQuery(query: string | null, enabledCount: number): boolean {
   if (query === null || enabledCount < 2) return false;
@@ -135,17 +103,16 @@ export function matchesAllMentionQuery(query: string | null, enabledCount: numbe
 
 /**
  * Build the `@` mention popover option list, placing `@All` at the top when
- * multiple enabled agents exist and the query matches.
+ * multiple enabled collaborators are on the card and the query matches.
  */
 export function buildMentionOptions(
   projectAgents: readonly AgentInfo[],
   query: string | null,
-  maxMentions = COMMENT_MAX_MENTIONS,
-  participantIds?: readonly string[],
+  participantIds: readonly string[],
 ): MentionOption[] {
   if (query === null) return [];
   const options: MentionOption[] = [];
-  const allTargets = getAllMentionTargets(projectAgents, maxMentions, participantIds);
+  const allTargets = projectAgents.filter(a => a.enabled && participantIds.includes(a.id));
   if (matchesAllMentionQuery(query, allTargets.length)) {
     options.push({ kind: 'all', agents: allTargets });
   }

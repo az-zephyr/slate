@@ -162,7 +162,7 @@ export function CardCommentComposer({
   const enabledProjectAgents = useMemo(() => projectAgents.filter(a => a.enabled), [projectAgents]);
 
   const mentionOptions = useMemo(
-    () => buildMentionOptions(projectAgents, mentionQuery, COMMENT_MAX_MENTIONS, participantIds),
+    () => buildMentionOptions(projectAgents, mentionQuery, participantIds),
     [projectAgents, mentionQuery, participantIds],
   );
   const activeMentionIdx = mentionIdx < mentionOptions.length ? mentionIdx : 0;
