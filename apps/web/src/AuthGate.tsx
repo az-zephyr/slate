@@ -1,3 +1,4 @@
+import { Loader2 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { ApiError, AUTH_REQUIRED_EVENT, getAuthStatus, loginWithAccessToken } from './api';
 import { useI18n } from './i18n';
@@ -83,7 +84,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (state === 'ready') return <>{children}</>;
-  if (state === 'checking') return null;
+  if (state === 'checking') {
+    return (
+      <main className="auth-gate">
+        <div className="auth-gate-card auth-gate-checking" role="status" aria-live="polite">
+          <Loader2 size={18} className="spin" aria-hidden="true" />
+          <span className="auth-gate-checking-text">{t('auth.checking')}</span>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="auth-gate">
@@ -108,7 +118,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             {error}
           </p>
         ) : null}
-        <button className="auth-gate-submit" type="submit" disabled={submitting || !token.trim()}>
+        <button className="btn primary full auth-gate-submit" type="submit" disabled={submitting || !token.trim()}>
           {submitting ? t('auth.submitting') : t('auth.submit')}
         </button>
       </form>

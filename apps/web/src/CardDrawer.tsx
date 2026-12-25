@@ -42,14 +42,14 @@ import { getCardStatusLabel, getPriorityLabel, useI18n } from './i18n';
 import { Select } from './Select';
 
 const STATUS_DOTS: Record<CardStatus, string> = {
-  open: '#2563eb',
-  done: '#06d6a0',
+  open: 'var(--accent)',
+  done: 'var(--mint)',
 };
 
 const PRIORITY_DOTS: Record<Priority, string> = {
-  high: '#ff5a1f',
-  medium: '#2563eb',
-  low: '#06d6a0',
+  high: 'var(--citrus-cta)',
+  medium: 'var(--accent)',
+  low: 'var(--mint)',
 };
 
 interface CardDrawerProps {
@@ -776,16 +776,20 @@ export function CardDrawer({
                       )}
                     </>
                   ) : (
-                    <h2
-                      className="editable-title"
-                      onClick={() => {
-                        skipTitleBlurRef.current = false;
-                        setTitleDraft(card.title);
-                        setTitleError('');
-                        setEditingTitle(true);
-                      }}
-                    >
-                      {card.title}
+                    <h2 className="editable-title">
+                      <button
+                        type="button"
+                        className="editable-title-btn"
+                        aria-label={t('card.titleInputAria')}
+                        onClick={() => {
+                          skipTitleBlurRef.current = false;
+                          setTitleDraft(card.title);
+                          setTitleError('');
+                          setEditingTitle(true);
+                        }}
+                      >
+                        {card.title}
+                      </button>
                     </h2>
                   )}
                 </div>

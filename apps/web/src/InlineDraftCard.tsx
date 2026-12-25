@@ -320,7 +320,7 @@ export function InlineDraftCard({
             options={eligibleAgents.map(a => ({
               value: a.id,
               label: formatAgentChipLabel(a),
-              dotColor: a.online ? '#06d6a0' : '#d97706',
+              dotColor: a.online ? 'var(--mint)' : 'var(--warning)',
             }))}
           />
         )}

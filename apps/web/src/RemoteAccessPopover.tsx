@@ -216,11 +216,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                 <div className="remote-loading-bar" aria-hidden="true">
                   <span className="remote-loading-bar-fill" />
                 </div>
-                <button
-                  type="button"
-                  className="remote-ghost-btn remote-loading-cancel"
-                  onClick={() => void handleStop()}
-                >
+                <button type="button" className="btn xs remote-loading-cancel" onClick={() => void handleStop()}>
                   {t('common.cancel')}
                 </button>
               </div>
@@ -262,7 +258,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                     <p className="remote-popover-error">{tunnel.error}</p>
                     <button
                       type="button"
-                      className="remote-retry-btn"
+                      className="btn danger xs remote-retry-btn"
                       disabled={isStarting}
                       onClick={() => void handleStart(selectedMode)}
                     >
@@ -282,7 +278,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                     <span className="remote-qr-hint">{t('remote.qrHint')}</span>
                     <button
                       type="button"
-                      className="remote-primary-btn"
+                      className="btn primary full remote-primary-btn"
                       onClick={() => void copyText('direct', directUrl)}
                     >
                       {copiedField === 'direct' ? (
@@ -305,7 +301,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                         </code>
                         <button
                           type="button"
-                          className="remote-icon-btn"
+                          className="icon-btn xs remote-icon-btn"
                           onClick={() => void copyText('url', shareUrl)}
                           aria-label={t('remote.copyUrl')}
                           title={t('remote.copyUrl')}
@@ -313,7 +309,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                           {copiedField === 'url' ? <Check size={13} /> : <Copy size={13} />}
                         </button>
                         <a
-                          className="remote-icon-btn"
+                          className="icon-btn xs remote-icon-btn"
                           href={shareUrl}
                           target="_blank"
                           rel="noreferrer"
@@ -333,7 +329,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                         <code className="remote-detail-code">{showToken ? tunnel.accessToken : '••••••••••••'}</code>
                         <button
                           type="button"
-                          className="remote-icon-btn"
+                          className="icon-btn xs remote-icon-btn"
                           onClick={() => setShowToken(prev => !prev)}
                           aria-label={showToken ? t('remote.hideToken') : t('remote.showToken')}
                           title={showToken ? t('remote.hideToken') : t('remote.showToken')}
@@ -342,7 +338,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                         </button>
                         <button
                           type="button"
-                          className="remote-icon-btn"
+                          className="icon-btn xs remote-icon-btn"
                           onClick={() => void copyText('token', tunnel.accessToken!)}
                           aria-label={t('remote.copyToken')}
                           title={t('remote.copyToken')}
@@ -360,7 +356,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                     <div className="remote-confirm-actions">
                       <button
                         type="button"
-                        className="remote-ghost-btn"
+                        className="btn ghost xs"
                         disabled={busy}
                         onClick={() => setConfirmStop(false)}
                       >
@@ -368,7 +364,7 @@ export function RemoteAccessPopover({ projectId }: { projectId?: string | null }
                       </button>
                       <button
                         type="button"
-                        className="remote-danger-btn"
+                        className="btn danger-solid xs"
                         disabled={busy}
                         onClick={() => void handleStop()}
                       >

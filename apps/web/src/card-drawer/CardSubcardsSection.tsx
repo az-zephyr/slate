@@ -165,7 +165,7 @@ export const CardSubcardsSection = forwardRef<CardSubcardsHandle, CardSubcardsSe
                 className="btn ghost xs inline-add-submit"
                 disabled={pending || !newChildTitle.trim()}
               >
-                {submittingChild ? t('common.creating') : t('common.create')}
+                {submittingChild ? t('common.creating') : t('card.subcards.createButton')}
               </button>
               <button
                 type="button"

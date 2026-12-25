@@ -142,6 +142,7 @@ export const en: Record<MessageKey, string> = {
   'board.signalUnread': 'Unread',
   'board.clearWallFilters': 'Clear filters',
   'board.emptyOpenWall': 'No open tasks',
+  'board.createFirstCard': 'New card',
   'board.emptyDoneWall': 'No completed tasks',
   'board.emptyFilteredWall': 'No cards match the active filters',
   'board.wallAriaLabel': 'Card wall view',
@@ -325,6 +326,7 @@ export const en: Record<MessageKey, string> = {
   'agent.configProbingModels': 'Probing available models…',
   'agent.configProbeFallback': 'Could not fetch model list; switched to manual input.',
   'agent.configNextTurnHint': 'Name and parameter updates take effect on the next run without restarting.',
+  'agent.saveConfig': 'Save config',
 
   'assistant.preset.focus.label': "Today's Focus",
   'assistant.preset.focus.desc': 'Pick the top 3 cards to tackle first',
@@ -358,6 +360,8 @@ export const en: Record<MessageKey, string> = {
   'assistant.closeAria': 'Close assistant',
   'assistant.emptyTitle': 'Cross-card analysis & batch organization',
   'assistant.emptyDesc': 'Answers directly; any card edits or creations ask for your confirmation first.',
+  'assistant.loadingHistory': 'Loading conversation history…',
+  'assistant.loadFailed': 'Failed to load conversation history',
   'assistant.structuringStatus': 'Structuring card references and proposals…',
   'assistant.streamingStatus': '{agentName} is responding…',
   'assistant.analyzingStatus': '{agentName} is analyzing…',
@@ -463,6 +467,7 @@ export const en: Record<MessageKey, string> = {
   'card.checklist.placeholder': '+ Add checklist item, press Enter…',
   'card.checklist.inputAria': 'Add checklist item',
   'card.checklist.adding': 'Adding…',
+  'card.checklist.addButton': 'Add item',
 
   'card.subcards.splitButton': 'Split into subcards',
   'card.subcards.title': 'Subcards ({count})',
@@ -470,6 +475,7 @@ export const en: Record<MessageKey, string> = {
   'card.subcards.splitShort': 'Split',
   'card.subcards.placeholder': 'Enter subcard title, press Enter…',
   'card.subcards.inputAria': 'Subcard title',
+  'card.subcards.createButton': 'Create subtask',
 
   'card.tags.duplicateError': 'Tag "{tag}" already exists',
   'card.tags.addFailed': 'Failed to add tag',
@@ -657,6 +663,7 @@ export const en: Record<MessageKey, string> = {
   'preview.closeTooltip': 'Close preview (Esc)',
   'preview.closeAria': 'Close preview',
 
+  'auth.checking': 'Checking access…',
   'auth.title': 'Unlock Slate',
   'auth.description':
     'This board is protected with an access token. Enter the token configured at startup to continue.',

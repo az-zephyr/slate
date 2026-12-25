@@ -1,5 +1,5 @@
 import type { CardColor, CardStatus, CardSummary } from '@slate/contracts';
-import { RotateCcw, SearchX, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentDrawer } from './AgentDrawer';
 import { api } from './api';
@@ -296,7 +296,9 @@ export function App() {
   );
 
   const hasActiveFilter = Boolean(debouncedSearch || filterAgentId);
-  const filteredAgentName = filterAgentId ? (agents.find(a => a.id === filterAgentId)?.name ?? null) : null;
+  const filteredAgentName = filterAgentId
+    ? (agents.find(a => a.id === filterAgentId)?.name ?? t('app.collaborator'))
+    : null;
   const defaultAgent = currentProject?.defaultAgentId
     ? (agents.find(a => a.id === currentProject.defaultAgentId) ?? null)
     : null;
@@ -353,33 +355,6 @@ export function App() {
           </div>
         )}
 
-        {!initialLoading && !error && cards.length === 0 && hasActiveFilter && (
-          <div className="board-filter-empty" role="status">
-            <span className="board-filter-empty-icon" aria-hidden="true">
-              <SearchX size={15} />
-            </span>
-            <div className="board-filter-empty-body">
-              <span className="board-filter-empty-title">{t('app.noMatchingTasks')}</span>
-              <div className="board-filter-empty-chips">
-                {debouncedSearch && (
-                  <span className="board-filter-empty-chip" title={debouncedSearch}>
-                    “{debouncedSearch}”
-                  </span>
-                )}
-                {filterAgentId && (
-                  <span className="board-filter-empty-chip is-agent">
-                    @{filteredAgentName ?? t('app.collaborator')}
-                  </span>
-                )}
-              </div>
-            </div>
-            <button type="button" className="board-filter-empty-clear" onClick={clearFilters}>
-              <RotateCcw size={12} />
-              <span>{t('app.clearFilters')}</span>
-            </button>
-          </div>
-        )}
-
         {/* Workspace Split: Adaptive Card Wall + Optional Docked Project Assistant */}
         <div className="workspace-split">
           <KanbanBoard
@@ -393,6 +368,8 @@ export function App() {
             unreadAgentCommentCounts={unreadAgentCommentCounts}
             initialLoading={initialLoading}
             hasActiveFilter={hasActiveFilter}
+            debouncedSearch={debouncedSearch}
+            filteredAgentName={filteredAgentName}
             selectedCardId={selectedCardId}
             currentProject={currentProject}
             agents={agents}
