@@ -656,7 +656,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                   <button
                     key={driver}
                     type="button"
-                    className={`agent-driver-summary-item ${installed ? 'is-installed' : 'is-missing'}`}
+                    className={`agent-driver-summary-item ${installed ? (count === 0 ? 'is-installed is-empty' : 'is-installed') : 'is-missing'}`}
                     title={
                       installed
                         ? `${driverLabels[driver]} (${count})`
@@ -708,7 +708,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                       <div className="agent-driver-group-id">
                         <ActorMark variant={driver} size="sm" />
                         <h3 className="agent-driver-group-title">{driverLabels[driver]}</h3>
-                        <span className="pill-count">{groupAgents.length}</span>
+                        <span className="agent-driver-group-count">{groupAgents.length}</span>
                         {!isInstalled && <span className="status-chip warn">{t('agent.driverNotInstalled')}</span>}
                       </div>
                       {isInstalled && (
@@ -854,7 +854,12 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                                   .join(' · ')}
                               >
                                 <span>{authModeLabel}</span>
-                                {agent.hostLabel && <span className="agent-host">· {agent.hostLabel}</span>}
+                                {agent.hostLabel && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="agent-host">{agent.hostLabel}</span>
+                                  </>
+                                )}
                               </div>
 
                               {configChips.length > 0 && !isEditing && (

@@ -5299,7 +5299,7 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 0 0 10px;
+  padding: 0 0 12px;
   border-bottom: 1px dashed var(--border);
 }
 .agent-driver-overview-head {
@@ -5307,7 +5307,6 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 6px;
 }
 .agent-overview-title {
   font-size: 11.5px;
@@ -5320,6 +5319,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 2px;
+  margin: 0 -6px;
 }
 .agent-driver-summary-item {
   display: inline-flex;
@@ -5344,6 +5344,9 @@ textarea {
   outline: 2px solid var(--primary, #2563eb);
   outline-offset: 1px;
 }
+.agent-driver-summary-item.is-empty {
+  color: var(--ink-muted);
+}
 .agent-driver-summary-item.is-missing {
   opacity: 0.45;
   cursor: default;
@@ -5364,7 +5367,7 @@ textarea {
 .agent-driver-groups {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 24px;
 }
 .agent-driver-group {
   display: flex;
@@ -5376,8 +5379,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 2px 4px;
-  border-bottom: 1px solid var(--border);
+  padding: 0;
 }
 .agent-driver-group-id {
   display: flex;
@@ -5393,6 +5395,12 @@ textarea {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.agent-driver-group-count {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
 }
 .agent-group-empty {
   padding: 12px 14px;
