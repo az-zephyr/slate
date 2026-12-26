@@ -657,16 +657,17 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                     key={driver}
                     type="button"
                     className={`agent-driver-summary-item ${installed ? 'is-installed' : 'is-missing'}`}
+                    title={
+                      installed
+                        ? `${driverLabels[driver]} (${count})`
+                        : `${driverLabels[driver]} · ${t('agent.driverNotInstalled')}`
+                    }
                     disabled={!clickable}
                     onClick={() => jumpToDriverGroup(driver)}
                   >
                     <DriverGlyph variant={driver} size={14} />
                     <span className="agent-driver-summary-name">{driverLabels[driver]}</span>
-                    {installed ? (
-                      <span className="agent-driver-summary-count">{count}</span>
-                    ) : (
-                      <small>{t('agent.driverNotInstalled')}</small>
-                    )}
+                    <span className="agent-driver-summary-count">{installed ? count : '–'}</span>
                   </button>
                 );
               })}
