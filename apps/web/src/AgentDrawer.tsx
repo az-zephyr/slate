@@ -12,7 +12,7 @@ import {
   type Project,
 } from '@slate/contracts';
 import { KeyRound, Pause, Play, Plus, RefreshCw, Shuffle, SlidersHorizontal, Star, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AgentConfigFields,
   type DriverModelProbeState,
@@ -140,8 +140,9 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
   const [redetecting, setRedetecting] = useState(false);
   const [removingAgent, setRemovingAgent] = useState<AgentInfo | null>(null);
 
-  // Create new agent panel state
-  const [creating, setCreating] = useState(false);
+  // Create new agent panel state ('top' = drawer header button, DriverType = inline inside that driver group)
+  const [createAnchor, setCreateAnchor] = useState<'top' | DriverType | null>(null);
+  const drawerBodyRef = useRef<HTMLDivElement | null>(null);
   const [driversInfo, setDriversInfo] = useState<AgentDriversResponse | null>(null);
   const [loadingDrivers, setLoadingDrivers] = useState(false);
   const [createDriver, setCreateDriver] = useState<DriverType>('codex');
@@ -203,25 +204,29 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
         setEditingAgentId(null);
         return;
       }
-      if (creating) {
-        setCreating(false);
+      if (createAnchor) {
+        setCreateAnchor(null);
         return;
       }
       onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, removingAgent, editingAgentId, creating, onClose]);
+  }, [open, removingAgent, editingAgentId, createAnchor, onClose]);
 
   if (!open) return null;
 
   async function openCreateForm(preferredDriver?: DriverType) {
-    if (creating && (!preferredDriver || preferredDriver === createDriver)) {
-      setCreating(false);
+    const nextAnchor: 'top' | DriverType = preferredDriver ?? 'top';
+    if (createAnchor === nextAnchor) {
+      setCreateAnchor(null);
       return;
     }
     setEditingAgentId(null);
-    setCreating(true);
+    setCreateAnchor(nextAnchor);
+    if (nextAnchor === 'top') {
+      drawerBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     setError('');
     setNotice('');
     setCreateName(pickSuggestedShortName(agents));
@@ -276,7 +281,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
           ...(Object.keys(normalizedConfig).length > 0 ? { config: normalizedConfig } : {}),
         }),
       });
-      setCreating(false);
+      setCreateAnchor(null);
       setCreateName('');
       setCreateConfig({});
       setNotice(
@@ -297,7 +302,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
       setEditingAgentId(null);
       return;
     }
-    setCreating(false);
+    setCreateAnchor(null);
     setEditingAgentId(agent.id);
     setEditName(agent.name);
     setEditConfig({ ...(agent.config ?? {}) });
@@ -472,6 +477,110 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
     document.getElementById(`agent-driver-group-${driver}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
+  function renderCreateForm(inlineDriver?: DriverType) {
+    const activeDriver = inlineDriver ?? createDriver;
+    return (
+      <form className="agent-form-card" onSubmit={e => void submitCreate(e)}>
+        <div className="agent-form-card-head">
+          <strong>
+            {inlineDriver
+              ? t('agent.driverGroupAddTooltip', { driver: driverLabels[inlineDriver] })
+              : t('agent.createTitle')}
+          </strong>
+          {driversInfo && (
+            <span className="agent-quota-hint">
+              {agents.length} / {driversInfo.maxAgentsTotal}
+            </span>
+          )}
+        </div>
+
+        {loadingDrivers ? (
+          <p className="agent-field-hint">{t('agent.loadingDrivers')}</p>
+        ) : driversInfo && driversInfo.installed.length === 0 ? (
+          <p className="agent-err-msg">{t('agent.noInstalledDrivers')}</p>
+        ) : (
+          <>
+            {!inlineDriver && (
+              <div className="agent-form-field">
+                <span className="agent-field-label">{t('agent.driverLabel')}</span>
+                <div className="agent-driver-grid" role="group" aria-label={t('agent.driverLabel')}>
+                  {(driversInfo?.all ?? ALL_DRIVERS).map(driver => {
+                    const installed = !driversInfo || driversInfo.installed.includes(driver);
+                    const selected = activeDriver === driver;
+                    return (
+                      <button
+                        key={driver}
+                        type="button"
+                        className={`agent-driver-option ${selected ? 'selected' : ''}`}
+                        disabled={!installed || pending}
+                        onClick={() => selectCreateDriver(driver)}
+                      >
+                        <ActorMark variant={driver} size="sm" />
+                        <span>{driverLabels[driver]}</span>
+                        {!installed && <small>{t('agent.driverNotInstalled')}</small>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="agent-form-field">
+              <div className="agent-field-header">
+                <label className="agent-field-label" htmlFor="agent-create-name">
+                  {t('agent.nameLabel')}
+                </label>
+                <button
+                  type="button"
+                  className="agent-field-refresh"
+                  disabled={pending}
+                  onClick={() => setCreateName(pickSuggestedShortName(agents, createName))}
+                  title={t('agent.shuffleName')}
+                >
+                  <Shuffle size={11} />
+                  <span>{t('agent.shuffleName')}</span>
+                </button>
+              </div>
+              <input
+                id="agent-create-name"
+                type="text"
+                className="agent-form-input"
+                value={createName}
+                disabled={pending}
+                maxLength={200}
+                placeholder={t('agent.createNamePlaceholder')}
+                onChange={e => setCreateName(e.target.value)}
+              />
+            </div>
+
+            <AgentConfigFields
+              key={`create-${activeDriver}`}
+              driver={activeDriver}
+              value={createConfig}
+              onChange={setCreateConfig}
+              probe={modelProbes[activeDriver]}
+              onRefreshModels={() => void fetchDriverModels(activeDriver, true)}
+              disabled={pending}
+            />
+
+            <div className="agent-form-actions">
+              <button type="button" className="btn ghost xs" disabled={pending} onClick={() => setCreateAnchor(null)}>
+                {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                className="btn primary xs"
+                disabled={pending || !driversInfo?.installed.includes(activeDriver)}
+              >
+                {pending ? t('agent.creating') : t('agent.createConfirm')}
+              </button>
+            </div>
+          </>
+        )}
+      </form>
+    );
+  }
+
   return (
     <div
       className="drawer-overlay"
@@ -495,7 +604,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
           <div className="drawer-header-actions">
             <button
               type="button"
-              className={`btn ${creating || editingAgentId !== null || agents.length === 0 ? 'ghost' : 'primary'} xs has-tooltip`}
+              className={`btn ${createAnchor !== null || editingAgentId !== null || agents.length === 0 ? 'ghost' : 'primary'} xs has-tooltip`}
               data-tooltip={t('agent.createTooltip')}
               disabled={pending || redetecting}
               onClick={() => void openCreateForm()}
@@ -525,7 +634,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
           </div>
         </header>
 
-        <div className="drawer-body compact-drawer-body">
+        <div ref={drawerBodyRef} className="drawer-body compact-drawer-body">
           {error && <div className="banner danger">{error}</div>}
           {notice && <div className="banner info">{notice}</div>}
 
@@ -564,107 +673,7 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
             </div>
           </section>
 
-          {creating && (
-            <form className="agent-form-card" onSubmit={e => void submitCreate(e)}>
-              <div className="agent-form-card-head">
-                <strong>{t('agent.createTitle')}</strong>
-                {driversInfo && (
-                  <span className="agent-quota-hint">
-                    {agents.length} / {driversInfo.maxAgentsTotal}
-                  </span>
-                )}
-              </div>
-
-              {loadingDrivers ? (
-                <p className="agent-field-hint">{t('agent.loadingDrivers')}</p>
-              ) : driversInfo && driversInfo.installed.length === 0 ? (
-                <p className="agent-err-msg">{t('agent.noInstalledDrivers')}</p>
-              ) : (
-                <>
-                  <div className="agent-form-field">
-                    <span className="agent-field-label">{t('agent.driverLabel')}</span>
-                    <div className="agent-driver-grid" role="group" aria-label={t('agent.driverLabel')}>
-                      {(driversInfo?.all ?? (['codex', 'claude-code', 'antigravity', 'pi-agent'] as DriverType[])).map(
-                        driver => {
-                          const installed = !driversInfo || driversInfo.installed.includes(driver);
-                          const selected = createDriver === driver;
-                          return (
-                            <button
-                              key={driver}
-                              type="button"
-                              className={`agent-driver-option ${selected ? 'selected' : ''}`}
-                              disabled={!installed || pending}
-                              onClick={() => selectCreateDriver(driver)}
-                            >
-                              <ActorMark variant={driver} size="sm" />
-                              <span>{driverLabels[driver]}</span>
-                              {!installed && <small>{t('agent.driverNotInstalled')}</small>}
-                            </button>
-                          );
-                        },
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="agent-form-field">
-                    <div className="agent-field-header">
-                      <label className="agent-field-label" htmlFor="agent-create-name">
-                        {t('agent.nameLabel')}
-                      </label>
-                      <button
-                        type="button"
-                        className="agent-field-refresh"
-                        disabled={pending}
-                        onClick={() => setCreateName(pickSuggestedShortName(agents, createName))}
-                        title={t('agent.shuffleName')}
-                      >
-                        <Shuffle size={11} />
-                        <span>{t('agent.shuffleName')}</span>
-                      </button>
-                    </div>
-                    <input
-                      id="agent-create-name"
-                      type="text"
-                      className="agent-form-input"
-                      value={createName}
-                      disabled={pending}
-                      maxLength={200}
-                      placeholder={t('agent.createNamePlaceholder')}
-                      onChange={e => setCreateName(e.target.value)}
-                    />
-                  </div>
-
-                  <AgentConfigFields
-                    key={`create-${createDriver}`}
-                    driver={createDriver}
-                    value={createConfig}
-                    onChange={setCreateConfig}
-                    probe={modelProbes[createDriver]}
-                    onRefreshModels={() => void fetchDriverModels(createDriver, true)}
-                    disabled={pending}
-                  />
-
-                  <div className="agent-form-actions">
-                    <button
-                      type="button"
-                      className="btn ghost xs"
-                      disabled={pending}
-                      onClick={() => setCreating(false)}
-                    >
-                      {t('common.cancel')}
-                    </button>
-                    <button
-                      type="submit"
-                      className="btn primary xs"
-                      disabled={pending || !driversInfo?.installed.includes(createDriver)}
-                    >
-                      {pending ? t('agent.creating') : t('agent.createConfirm')}
-                    </button>
-                  </div>
-                </>
-              )}
-            </form>
-          )}
+          {createAnchor === 'top' && renderCreateForm()}
 
           {visibleGroupDrivers.length === 0 && !loadingDrivers ? (
             <div className="empty-state">
@@ -715,10 +724,14 @@ export function AgentDrawer({ open, onClose, agents, currentProject, onRefresh, 
                       )}
                     </header>
 
+                    {createAnchor === driver && renderCreateForm(driver)}
+
                     {groupAgents.length === 0 ? (
-                      <div className="agent-group-empty">
-                        <span>{t('agent.driverGroupEmpty')}</span>
-                      </div>
+                      createAnchor === driver ? null : (
+                        <div className="agent-group-empty">
+                          <span>{t('agent.driverGroupEmpty')}</span>
+                        </div>
+                      )
                     ) : (
                       <div className="agent-cards">
                         {groupAgents.map(agent => {
