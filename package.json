@@ -1,6 +1,6 @@
 {
   "name": "slate",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Freeform card wall to swarm Codex, Claude Code, Antigravity & Pi Agent — with autonomous @-collaboration, isolated Git worktrees, and human-in-the-loop decisions",
   "license": "MIT",
   "repository": {
