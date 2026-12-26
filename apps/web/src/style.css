@@ -2044,13 +2044,19 @@ textarea {
   width: min(828px, 94vw);
 }
 .issue-drawer .drawer-header {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  padding: 12px 20px;
+  gap: 8px;
+}
+.issue-drawer .drawer-header-meta {
+  flex-wrap: nowrap;
 }
 .issue-drawer .drawer-header-actions {
   max-width: 100%;
   margin-left: auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
+  gap: 4px;
 }
 .drawer-header {
   padding: 16px 24px;
@@ -5958,12 +5964,16 @@ textarea {
 }
 .ui-select-trigger.status-select,
 .ui-select-trigger.meta-select {
-  padding: 4px 12px;
+  padding: 4px 8px;
   font-size: 12px;
   font-weight: 700;
   border-radius: var(--radius-sm);
-  gap: 8px;
+  gap: 4px;
   white-space: nowrap;
+}
+.ui-select-trigger.status-select .ui-select-value,
+.ui-select-trigger.meta-select .ui-select-value {
+  gap: 4px;
 }
 .ui-select-trigger.status-select,
 .ui-select-trigger.priority-select {
@@ -7958,9 +7968,14 @@ textarea {
 
 @media (max-width: 720px) {
   .issue-drawer .drawer-header {
+    flex-wrap: wrap;
     padding: 12px;
   }
+  .issue-drawer .drawer-header-meta {
+    flex-wrap: wrap;
+  }
   .issue-drawer .drawer-header-actions {
+    flex-wrap: wrap;
     gap: 4px;
   }
   .topbar {
