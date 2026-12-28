@@ -1295,6 +1295,7 @@ textarea {
   padding: 14px max(18px, calc((100% - var(--board-max-width)) / 2)) 24px;
   overflow-y: auto;
   overflow-x: hidden;
+  overflow-anchor: none;
 }
 
 .card-wall-toolbar {
