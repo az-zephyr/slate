@@ -5339,10 +5339,10 @@ textarea {
   transition: background 0.14s ease;
 }
 .agent-driver-summary-item:hover:not(:disabled) {
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--surface-subtle);
 }
 .agent-driver-summary-item:focus-visible {
-  outline: 2px solid var(--primary, #2563eb);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 .agent-driver-summary-item.is-empty {
@@ -5435,7 +5435,7 @@ textarea {
   box-shadow: var(--shadow-hover);
 }
 .agent-card.is-online {
-  border-color: #a7f3d0;
+  border-color: var(--success-border);
 }
 .agent-card.is-running {
   border-color: var(--citrus-border);
@@ -5445,8 +5445,8 @@ textarea {
     0 6px 16px -6px var(--primary-glow);
 }
 .agent-card.is-auth-error {
-  border-color: #fecdd3;
-  background: #fff9fa;
+  border-color: color-mix(in srgb, var(--danger) 34%, transparent);
+  background: var(--danger-soft);
 }
 .agent-card-top {
   display: flex;
@@ -5589,6 +5589,11 @@ textarea {
 .agent-field-refresh:hover:not(:disabled) {
   color: var(--ink);
 }
+.agent-field-refresh:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: var(--focus-ring);
+}
 .agent-field-refresh:disabled {
   opacity: 0.55;
   cursor: default;
@@ -5596,16 +5601,35 @@ textarea {
 .agent-form-input {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  padding: 8px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
   font-size: 12.5px;
   color: var(--ink);
-  background: #ffffff;
+  background: var(--surface-raised, var(--surface));
+  transition:
+    border-color 0.14s ease,
+    background 0.14s ease,
+    box-shadow 0.14s ease;
+}
+.agent-form-input:hover:not(:focus):not(:disabled) {
+  background: var(--note-bg, var(--surface-subtle));
 }
 .agent-form-input:focus {
   outline: none;
-  border-color: var(--primary, #2563eb);
+  background: var(--note-bg, var(--surface));
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.agent-form-input:disabled {
+  background: var(--surface-subtle);
+  color: var(--ink-muted);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+.agent-form-input option {
+  background: var(--surface-raised, var(--surface));
+  color: var(--ink);
 }
 .agent-field-hint {
   margin: 0;
@@ -5614,7 +5638,7 @@ textarea {
   line-height: 1.4;
 }
 .agent-field-hint.warn {
-  color: #a16207;
+  color: var(--warning);
 }
 .agent-driver-grid {
   display: grid;
@@ -5626,23 +5650,31 @@ textarea {
   align-items: center;
   gap: 8px;
   padding: 8px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised, var(--surface));
   color: var(--ink);
   font-size: 12px;
   cursor: pointer;
   text-align: left;
   transition:
     border-color 0.14s ease,
-    background 0.14s ease;
+    background 0.14s ease,
+    color 0.14s ease;
 }
 .agent-driver-option:hover:not(:disabled) {
   border-color: var(--ink-muted);
+  background: var(--note-bg, var(--surface-subtle));
+}
+.agent-driver-option:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 .agent-driver-option.selected {
-  border-color: var(--primary, #2563eb);
-  background: var(--primary-soft, #eff6ff);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
 }
 .agent-driver-option:disabled {
@@ -5661,8 +5693,8 @@ textarea {
   padding-top: 2px;
 }
 .icon-btn.agent-action-btn.is-active {
-  color: var(--primary, #2563eb);
-  background: var(--primary-soft, #eff6ff);
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 .status-chip {
   font-size: 11.5px;
@@ -5680,13 +5712,13 @@ textarea {
 }
 .status-chip.warn {
   background: var(--lemon-soft);
-  color: #a16207;
+  color: var(--warning);
   border-color: var(--lemon-border);
 }
 .status-chip.err {
   background: var(--danger-soft);
   color: var(--danger);
-  border-color: #fecdd3;
+  border-color: color-mix(in srgb, var(--danger) 34%, transparent);
   font-weight: 650;
 }
 .status-chip.busy {
