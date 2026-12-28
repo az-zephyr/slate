@@ -501,6 +501,10 @@ export async function changeCardStatus(
       throw new HttpError(403, 'Card status is managed by humans only');
     }
 
+    if (current.archived_at) {
+      throw new HttpError(400, 'Archived cards must be unarchived before changing status');
+    }
+
     const outputs = JSON.parse(current.outputs) as CardOutput[];
 
     // Idempotent response when card is already in target status.
@@ -608,6 +612,9 @@ export async function archiveCard(
   let shouldCleanup = false;
   await transaction(pool, async client => {
     const current = await readCardRow(client, cardId);
+    if (archived && current.status !== 'done') {
+      throw new HttpError(400, 'Only completed cards can be archived');
+    }
     if (Boolean(current.archived_at) === archived) return;
     await client.query(
       `UPDATE cards SET archived_at = $2, updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1`,

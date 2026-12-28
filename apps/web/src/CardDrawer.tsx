@@ -411,8 +411,12 @@ export function CardDrawer({
     setError('');
     try {
       await api(`/cards/${targetCardId}/archive`, { method: 'POST', body: JSON.stringify({ archived }) });
-      await onChanged();
-      if (mountedRef.current) onClose();
+      if (archived) {
+        await onChanged();
+        if (mountedRef.current) onClose();
+      } else {
+        await Promise.all([load(targetCardId, true), onChanged()]);
+      }
     } catch (err) {
       if (mountedRef.current) setError(err instanceof Error ? err.message : t('card.archiveFailed'));
     } finally {
@@ -503,7 +507,7 @@ export function CardDrawer({
                   aria-label={t('card.statusAria')}
                   className={`status-select ${card.status}`}
                   value={card.status}
-                  disabled={pending}
+                  disabled={pending || Boolean(card.archivedAt)}
                   onChange={s => void changeStatus(s)}
                   options={(['open', 'done'] as const).map(s => ({
                     value: s,
@@ -564,7 +568,7 @@ export function CardDrawer({
                     {t('card.clarifyAction')}
                   </button>
                 )}
-                {card.status === 'open' && !isAnyAgentRunning && (
+                {card.status === 'open' && !card.archivedAt && !isAnyAgentRunning && (
                   <button
                     type="button"
                     className="btn primary xs has-tooltip"
@@ -611,16 +615,18 @@ export function CardDrawer({
                 >
                   <History size={15} />
                 </button>
-                <button
-                  type="button"
-                  className={`icon-btn has-tooltip ${card.archivedAt ? 'active' : ''}`}
-                  data-tooltip={card.archivedAt ? t('card.unarchive') : t('card.archive')}
-                  aria-label={card.archivedAt ? t('card.unarchive') : t('card.archive')}
-                  disabled={pending}
-                  onClick={() => void toggleArchive()}
-                >
-                  {card.archivedAt ? <ArchiveRestore size={15} /> : <Archive size={15} />}
-                </button>
+                {(card.status === 'done' || Boolean(card.archivedAt)) && (
+                  <button
+                    type="button"
+                    className={`icon-btn has-tooltip ${card.archivedAt ? 'active' : ''}`}
+                    data-tooltip={card.archivedAt ? t('card.unarchive') : t('card.archive')}
+                    aria-label={card.archivedAt ? t('card.unarchive') : t('card.archive')}
+                    disabled={pending}
+                    onClick={() => void toggleArchive()}
+                  >
+                    {card.archivedAt ? <ArchiveRestore size={15} /> : <Archive size={15} />}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="icon-btn danger has-tooltip"

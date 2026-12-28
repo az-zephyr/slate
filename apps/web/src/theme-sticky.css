@@ -325,7 +325,6 @@ body {
 
 /* Tactile Cardstock Controls in Topbar */
 .project-menu-trigger,
-.filter-trigger,
 .assistant-trigger,
 .agent-pill {
   background: var(--surface-raised);
@@ -341,7 +340,6 @@ body {
 }
 
 .project-menu-trigger:hover,
-.filter-trigger:hover,
 .assistant-trigger:hover,
 .agent-pill:hover {
   color: var(--ink);
@@ -350,8 +348,6 @@ body {
 }
 
 .project-menu-trigger:active,
-.filter-trigger:active,
-.filter-trigger.active,
 .assistant-trigger:active,
 .assistant-trigger.active,
 .agent-pill:active {
@@ -1390,7 +1386,6 @@ body {
 .audit-modal,
 .output-preview-modal,
 .project-menu-panel,
-.filter-popover-panel,
 .status-popover-panel,
 .color-popover-panel,
 .mention-popover,
@@ -2022,7 +2017,6 @@ body {
   border: 1px solid var(--border-strong);
 }
 
-:root[data-theme="dark"] .filter-active-count,
 :root[data-theme="dark"] .btn.cobalt,
 :root[data-theme="dark"] .btn.cobalt:hover:not(:disabled),
 :root[data-theme="dark"] .tag-add-submit:hover:not(:disabled),

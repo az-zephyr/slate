@@ -194,7 +194,7 @@ export function buildAssistantPrompt(
     ...common,
     '请基于当前项目卡片回答用户问题：',
     '- 结构化块之前的中文正文会实时流式展示给用户（直接输出正文，不加额外标题前缀）。',
-    '- 回复末尾附一个 ```slate-json 代码块，包含 `cardRefs`（重点提到的真实卡片 ID）与 `proposals`（需要改卡/建卡/归档时的待确认提案，纯只读问答时返回 `[]`）。',
+    '- 回复末尾附一个 ```slate-json 代码块，包含 `cardRefs`（重点提到的真实卡片 ID）与 `proposals`（需要改卡/建卡/归档时的待确认提案，纯只读问答时返回 `[]`；其中 `archive_card` 仅适用于已完成 `status="done"` 的卡片）。',
     fieldSplitRule,
     '末尾结构化块示例：',
     '```slate-json',

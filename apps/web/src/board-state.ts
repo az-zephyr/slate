@@ -52,7 +52,6 @@ export function buildRemoteAccessUrl(
 export interface BoardCardFilterParams {
   projectId?: string;
   search?: string;
-  agentId?: string;
   includeArchived?: boolean;
 }
 
@@ -61,7 +60,6 @@ export function buildCardsQueryString(filters: BoardCardFilterParams): string {
   if (filters.projectId) qs.set('projectId', filters.projectId);
   const trimmedSearch = filters.search?.trim();
   if (trimmedSearch) qs.set('search', trimmedSearch);
-  if (filters.agentId) qs.set('agentId', filters.agentId);
   if (filters.includeArchived) qs.set('includeArchived', 'true');
   return qs.toString();
 }

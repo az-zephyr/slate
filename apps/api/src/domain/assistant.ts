@@ -462,23 +462,34 @@ export async function applyAssistantProposals(
     const ids = Array.from(referencedCardIds);
     const placeholders = ids.map((_, idx) => `$${idx + 1}`).join(', ');
     const rows = (
-      await pool.query<{ id: string; project_id: string }>(
-        `SELECT id, project_id FROM cards WHERE id IN (${placeholders})`,
+      await pool.query<{ id: string; project_id: string; status: string; archived_at: string | null }>(
+        `SELECT id, project_id, status, archived_at FROM cards WHERE id IN (${placeholders})`,
         ids,
       )
     ).rows;
-    const cardProjects = new Map(rows.map(r => [r.id, r.project_id]));
+    const cardMap = new Map(rows.map(r => [r.id, r]));
+    const effectiveStatus = new Map(rows.map(r => [r.id, r.status]));
 
     for (const action of pendingActions) {
       if (action.type === 'update_card' || action.type === 'archive_card') {
-        const projectId = cardProjects.get(action.cardId);
-        if (!projectId) throw new HttpError(404, 'Proposal target card not found');
-        if (projectId !== run.projectId)
+        const card = cardMap.get(action.cardId);
+        if (!card) throw new HttpError(404, 'Proposal target card not found');
+        if (card.project_id !== run.projectId)
           throw new HttpError(400, 'Proposal target card does not belong to this project');
+        if (action.type === 'update_card' && action.patch.status !== undefined) {
+          if (card.archived_at) {
+            throw new HttpError(400, 'Archived cards must be unarchived before changing status');
+          }
+          effectiveStatus.set(action.cardId, action.patch.status);
+        }
+        if (action.type === 'archive_card' && effectiveStatus.get(action.cardId) !== 'done') {
+          throw new HttpError(400, 'Only completed cards can be archived');
+        }
       } else if (action.type === 'create_card' && action.draft.parentId) {
-        const projectId = cardProjects.get(action.draft.parentId);
-        if (!projectId) throw new HttpError(404, 'Parent card not found');
-        if (projectId !== run.projectId) throw new HttpError(400, 'Parent card must belong to the same project');
+        const parent = cardMap.get(action.draft.parentId);
+        if (!parent) throw new HttpError(404, 'Parent card not found');
+        if (parent.project_id !== run.projectId)
+          throw new HttpError(400, 'Parent card must belong to the same project');
       }
     }
   }

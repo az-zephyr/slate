@@ -424,6 +424,25 @@ describe('Project Assistant & AI Drafting API', () => {
     });
     expect(crossParentRes.statusCode).toBe(400);
 
+    // Reject archiving an open card BEFORE executing an earlier valid create_card
+    const openArchiveRes = await app.inject({
+      method: 'POST',
+      url: `/v1/assistant/runs/${runA.id}/apply`,
+      payload: {
+        actions: [
+          validCreate,
+          {
+            id: 'p-open-archive',
+            type: 'archive_card',
+            cardId: cardA.id,
+            cardTitle: cardA.title,
+            summary: '归档未完成卡片',
+          },
+        ],
+      },
+    });
+    expect(openArchiveRes.statusCode).toBe(400);
+
     // Reject missing target card with 404 before mutating anything
     const missingCardRes = await app.inject({
       method: 'POST',
