@@ -1,6 +1,5 @@
 import type { AgentInfo, Project } from '@slate/contracts';
 import { Search, SquareTerminal, X } from 'lucide-react';
-import { FilterPopover } from './FilterPopover';
 import { useI18n } from './i18n';
 import { ProjectMenu } from './ProjectMenu';
 import { RemoteAccessPopover } from './RemoteAccessPopover';
@@ -11,17 +10,12 @@ export interface BoardTopbarProps {
   agents: AgentInfo[];
   search: string;
   debouncedSearch: string;
-  filterAgentId: string;
-  includeArchived: boolean;
   assistantOpen: boolean;
   onSelectProject: (projectId: string) => void;
   onCreateProject: () => void;
   onEditProject: () => void;
   onSearchChange: (value: string) => void;
   onClearSearch: () => void;
-  onChangeFilterAgentId: (agentId: string) => void;
-  onToggleArchived: () => void;
-  onResetFilters: () => void;
   onOpenAgents: () => void;
   onToggleAssistant: () => void;
 }
@@ -32,17 +26,12 @@ export function BoardTopbar({
   agents,
   search,
   debouncedSearch,
-  filterAgentId,
-  includeArchived,
   assistantOpen,
   onSelectProject,
   onCreateProject,
   onEditProject,
   onSearchChange,
   onClearSearch,
-  onChangeFilterAgentId,
-  onToggleArchived,
-  onResetFilters,
   onOpenAgents,
   onToggleAssistant,
 }: BoardTopbarProps) {
@@ -110,15 +99,6 @@ export function BoardTopbar({
               </button>
             )}
           </div>
-
-          <FilterPopover
-            agents={agents}
-            filterAgentId={filterAgentId}
-            includeArchived={includeArchived}
-            onChangeAgentId={onChangeFilterAgentId}
-            onToggleArchived={onToggleArchived}
-            onReset={onResetFilters}
-          />
         </div>
 
         <span className="topbar-divider" aria-hidden="true" />

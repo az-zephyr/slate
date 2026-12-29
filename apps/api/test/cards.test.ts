@@ -46,15 +46,29 @@ describe('Cards CRUD, Validation & Queries API', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: '已归档卡片' },
+        payload: { projectId: project.id, title: '已归档卡片', status: 'done' },
       })
     ).json();
+    const archiveOpenRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${activeCard.id}/archive`,
+      payload: { archived: true },
+    });
+    expect(archiveOpenRes.statusCode).toBe(400);
+
     const archiveRes = await app.inject({
       method: 'POST',
       url: `/v1/cards/${archivedCard.id}/archive`,
       payload: { archived: true },
     });
     expect(archiveRes.statusCode).toBe(200);
+
+    const statusArchivedRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${archivedCard.id}/status`,
+      payload: { status: 'open' },
+    });
+    expect(statusArchivedRes.statusCode).toBe(400);
 
     for (const query of ['', '&includeArchived=false', '&includeArchived=0']) {
       const res = await app.inject({ method: 'GET', url: `/v1/cards?projectId=${project.id}${query}` });
@@ -228,12 +242,29 @@ describe('Cards CRUD, Validation & Queries API', () => {
     expect(noopPatch.updatedAt).toBe('2026-01-01T00:00:00.000Z');
     expect(noopPatch.version).toBe(doneRes.card.version);
 
-    // Archiving an already-archived card preserves original archivedAt
+    // Archiving requires done status; re-archiving an already-archived card preserves original archivedAt; unarchiving restores status edits
+    expect(
+      (await app.inject({ method: 'POST', url: `/v1/cards/${cardC.id}/archive`, payload: { archived: true } }))
+        .statusCode,
+    ).toBe(400);
+    await app.inject({ method: 'POST', url: `/v1/cards/${cardC.id}/status`, payload: { status: 'done' } });
     await app.inject({ method: 'POST', url: `/v1/cards/${cardC.id}/archive`, payload: { archived: true } });
     await db.pool.query('UPDATE cards SET archived_at = $2, updated_at = $2 WHERE id = $1', [cardC.id, fixedPast]);
     await app.inject({ method: 'POST', url: `/v1/cards/${cardC.id}/archive`, payload: { archived: true } });
     const archivedDetail = (await app.inject({ method: 'GET', url: `/v1/cards/${cardC.id}` })).json();
     expect(archivedDetail.archivedAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(
+      (await app.inject({ method: 'POST', url: `/v1/cards/${cardC.id}/status`, payload: { status: 'open' } }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: 'POST', url: `/v1/cards/${cardC.id}/archive`, payload: { archived: false } }))
+        .statusCode,
+    ).toBe(200);
+    expect(
+      (await app.inject({ method: 'POST', url: `/v1/cards/${cardC.id}/status`, payload: { status: 'open' } }))
+        .statusCode,
+    ).toBe(200);
 
     // 3. dismissCardDecision returns 404 when missing and 409 when already dismissed or resolved
     const ask1 = (

@@ -19,17 +19,15 @@ test('buildCardsQueryString includes active filters and ignores blank search', (
     buildCardsQueryString({
       projectId: 'proj-1',
       search: '  auth bug  ',
-      agentId: 'agent-1',
       includeArchived: true,
     }),
-    'projectId=proj-1&search=auth+bug&agentId=agent-1&includeArchived=true',
+    'projectId=proj-1&search=auth+bug&includeArchived=true',
   );
 
   assert.equal(
     buildCardsQueryString({
       projectId: 'proj-1',
       search: '   ',
-      agentId: '',
       includeArchived: false,
     }),
     'projectId=proj-1',

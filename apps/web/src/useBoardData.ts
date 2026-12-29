@@ -36,11 +36,10 @@ function syncProjectUrl(projectId: string) {
 
 export interface BoardDataFilters {
   debouncedSearch: string;
-  filterAgentId: string;
   includeArchived: boolean;
 }
 
-export function useBoardData({ debouncedSearch, filterAgentId, includeArchived }: BoardDataFilters) {
+export function useBoardData({ debouncedSearch, includeArchived }: BoardDataFilters) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(() =>
     resolveInitialProjectId(location.search, readStoredProjectId()),
@@ -68,12 +67,10 @@ export function useBoardData({ debouncedSearch, filterAgentId, includeArchived }
 
   const filtersRef = useRef({
     search: debouncedSearch,
-    filterAgentId,
     includeArchived,
   });
   filtersRef.current = {
     search: debouncedSearch,
-    filterAgentId,
     includeArchived,
   };
 
@@ -96,7 +93,6 @@ export function useBoardData({ debouncedSearch, filterAgentId, includeArchived }
       const qs = buildCardsQueryString({
         projectId,
         search: filtersRef.current.search,
-        agentId: filtersRef.current.filterAgentId,
         includeArchived: filtersRef.current.includeArchived,
       });
       const cardList = await api<CardSummary[]>(`/cards?${qs}`, { signal: controller.signal });
@@ -205,7 +201,7 @@ export function useBoardData({ debouncedSearch, filterAgentId, includeArchived }
     };
   }, [loadAll]);
 
-  const filterQueryKey = `${debouncedSearch}\0${filterAgentId}\0${includeArchived ? '1' : '0'}`;
+  const filterQueryKey = `${debouncedSearch}\0${includeArchived ? '1' : '0'}`;
   const lastFilterQueryKeyRef = useRef(filterQueryKey);
 
   useEffect(() => {

@@ -39,7 +39,6 @@ export function App() {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [filterAgentId, setFilterAgentId] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [wallView, setWallView] = useState<CardWallView>('open');
   const [signalFilters, setSignalFilters] = useState<CardWallSignalFilters>(EMPTY_WALL_SIGNALS);
@@ -66,7 +65,7 @@ export function App() {
     selectProject,
     loadAll,
     handleRetryLoad,
-  } = useBoardData({ debouncedSearch, filterAgentId, includeArchived });
+  } = useBoardData({ debouncedSearch, includeArchived });
 
   const closeProjectModal = useCallback(() => {
     setProjectModal(null);
@@ -80,8 +79,12 @@ export function App() {
   const clearFilters = useCallback(() => {
     setSearch('');
     setDebouncedSearch('');
-    setFilterAgentId('');
     setSignalFilters(EMPTY_WALL_SIGNALS);
+  }, []);
+
+  const handleChangeWallView = useCallback((view: CardWallView) => {
+    setWallView(view);
+    if (view === 'open') setIncludeArchived(false);
   }, []);
 
   const toggleSignalFilter = useCallback((key: keyof CardWallSignalFilters) => {
@@ -133,10 +136,7 @@ export function App() {
     async (created: { id: string; defaultAgentId: string | null }) => {
       await loadAll();
       const activeSearch = debouncedSearch || search.trim();
-      const hiddenLikely =
-        Boolean(activeSearch) ||
-        Boolean(filterAgentId && created.defaultAgentId !== filterAgentId) ||
-        hasActiveWallSignals(signalFilters);
+      const hiddenLikely = Boolean(activeSearch) || hasActiveWallSignals(signalFilters);
       if (hiddenLikely) {
         showToast({
           message: t('app.cardsCreatedHidden', { count: 1 }),
@@ -145,7 +145,7 @@ export function App() {
         });
       }
     },
-    [loadAll, debouncedSearch, search, filterAgentId, signalFilters, showToast, t, openCard],
+    [loadAll, debouncedSearch, search, signalFilters, showToast, t, openCard],
   );
 
   const handleProjectSaved = useCallback(
@@ -295,10 +295,7 @@ export function App() {
     [cards, wallView, signalFilters, unreadAgentCommentCounts],
   );
 
-  const hasActiveFilter = Boolean(debouncedSearch || filterAgentId);
-  const filteredAgentName = filterAgentId
-    ? (agents.find(a => a.id === filterAgentId)?.name ?? t('app.collaborator'))
-    : null;
+  const hasActiveFilter = Boolean(debouncedSearch);
   const defaultAgent = currentProject?.defaultAgentId
     ? (agents.find(a => a.id === currentProject.defaultAgentId) ?? null)
     : null;
@@ -312,20 +309,12 @@ export function App() {
           agents={agents}
           search={search}
           debouncedSearch={debouncedSearch}
-          filterAgentId={filterAgentId}
-          includeArchived={includeArchived}
           assistantOpen={assistantOpen}
           onSelectProject={selectProject}
           onCreateProject={() => setProjectModal('create')}
           onEditProject={() => setProjectModal('edit')}
           onSearchChange={setSearch}
           onClearSearch={clearSearch}
-          onChangeFilterAgentId={setFilterAgentId}
-          onToggleArchived={() => setIncludeArchived(v => !v)}
-          onResetFilters={() => {
-            setFilterAgentId('');
-            setIncludeArchived(false);
-          }}
           onOpenAgents={() => setAgentDrawerOpen(true)}
           onToggleAssistant={() => setAssistantOpen(v => !v)}
         />
@@ -369,12 +358,13 @@ export function App() {
             initialLoading={initialLoading}
             hasActiveFilter={hasActiveFilter}
             debouncedSearch={debouncedSearch}
-            filteredAgentName={filteredAgentName}
+            includeArchived={includeArchived}
             selectedCardId={selectedCardId}
             currentProject={currentProject}
             agents={agents}
             defaultAgent={defaultAgent}
-            onChangeWallView={setWallView}
+            onChangeWallView={handleChangeWallView}
+            onToggleArchived={() => setIncludeArchived(v => !v)}
             onToggleSignalFilter={toggleSignalFilter}
             onClearWallSignals={clearWallSignals}
             onClearAllFilters={clearFilters}

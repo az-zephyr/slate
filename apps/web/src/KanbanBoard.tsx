@@ -1,5 +1,6 @@
 import type { AgentInfo, CardColor, CardSummary, Project } from '@slate/contracts';
 import {
+  Archive,
   Bookmark,
   CheckSquare,
   CircleCheckBig,
@@ -39,12 +40,13 @@ export interface KanbanBoardProps {
   initialLoading: boolean;
   hasActiveFilter: boolean;
   debouncedSearch: string;
-  filteredAgentName: string | null;
+  includeArchived: boolean;
   selectedCardId: string | null;
   currentProject: Project | null;
   agents: AgentInfo[];
   defaultAgent: AgentInfo | null;
   onChangeWallView: (view: CardWallView) => void;
+  onToggleArchived: () => void;
   onToggleSignalFilter: (key: keyof CardWallSignalFilters) => void;
   onClearWallSignals: () => void;
   onClearAllFilters: () => void;
@@ -267,12 +269,13 @@ export const KanbanBoard = memo(function KanbanBoard({
   initialLoading,
   hasActiveFilter,
   debouncedSearch,
-  filteredAgentName,
+  includeArchived,
   selectedCardId,
   currentProject,
   agents,
   defaultAgent,
   onChangeWallView,
+  onToggleArchived,
   onToggleSignalFilter,
   onClearWallSignals,
   onClearAllFilters,
@@ -377,6 +380,21 @@ export const KanbanBoard = memo(function KanbanBoard({
                 <span>{t('board.signalUnread')}</span>
                 <span className="wall-signal-count">{signalCounts.unread}</span>
               </button>
+              {wallView === 'done' && (
+                <>
+                  <span className="wall-toolbar-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={includeArchived}
+                    className={`wall-signal-chip archive ${includeArchived ? 'active' : ''}`}
+                    onClick={onToggleArchived}
+                  >
+                    <Archive size={12} aria-hidden="true" />
+                    <span>{t('board.includeArchived')}</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -401,14 +419,11 @@ export const KanbanBoard = memo(function KanbanBoard({
                     ? t('board.emptyOpenWall')
                     : t('board.emptyDoneWall')}
               </p>
-              {showEmptyFiltered && (debouncedSearch || filteredAgentName) && (
+              {showEmptyFiltered && debouncedSearch && (
                 <div className="board-filter-empty-chips">
-                  {debouncedSearch && (
-                    <span className="board-filter-empty-chip" title={debouncedSearch}>
-                      “{debouncedSearch}”
-                    </span>
-                  )}
-                  {filteredAgentName && <span className="board-filter-empty-chip is-agent">@{filteredAgentName}</span>}
+                  <span className="board-filter-empty-chip" title={debouncedSearch}>
+                    “{debouncedSearch}”
+                  </span>
                 </div>
               )}
               {wallSignalsActive && !hasActiveFilter ? (

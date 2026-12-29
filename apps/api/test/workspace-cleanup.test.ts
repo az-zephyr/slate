@@ -69,14 +69,14 @@ describe('Card archive workspace cleanup', () => {
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: 'Clean Per-Card Archive' },
+        payload: { projectId: project.id, title: 'Clean Per-Card Archive', status: 'done' },
       })
     ).json();
     const dirtyCard = (
       await app.inject({
         method: 'POST',
         url: '/v1/cards',
-        payload: { projectId: project.id, title: 'Dirty Per-Card Archive' },
+        payload: { projectId: project.id, title: 'Dirty Per-Card Archive', status: 'done' },
       })
     ).json();
     const otherCard = (
