@@ -50,6 +50,7 @@ import {
   normalizeQuoteSelection,
   REPLY_PREVIEW_SIZE,
 } from './comment-display-utils';
+import { appendCommentSnippet } from './git-diff-utils';
 import { OutputPreviewModal, type PreviewDocument } from './OutputPreviewModal';
 import { formatEventTime, isAgentEligibleForProject } from './utils';
 
@@ -179,6 +180,7 @@ function resolveSelectionQuote(listEl: HTMLElement | null): QuotePopoverState | 
 
 export interface CardCommentsHandle {
   jumpToComposer: () => void;
+  insertSnippet: (snippet: string) => void;
   dismissMentionPopover: () => boolean;
   dismissLightbox: () => boolean;
 }
@@ -422,6 +424,24 @@ export function CardCommentsSection({
   useImperativeHandle(ref, () => ({
     jumpToComposer: () => {
       composerRef.current?.jumpToComposer();
+    },
+    insertSnippet: (snippet: string) => {
+      const targetDraftId = replyingToId ?? 'new';
+      setDrafts(prev => {
+        const current = prev[targetDraftId] ?? emptyCommentDraft;
+        return {
+          ...prev,
+          [targetDraftId]: {
+            ...current,
+            text: appendCommentSnippet(current.text, snippet),
+          },
+        };
+      });
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          composerRef.current?.focusEnd();
+        });
+      });
     },
     dismissMentionPopover: () => composerRef.current?.dismissMentionPopover() ?? false,
     dismissLightbox: () => {

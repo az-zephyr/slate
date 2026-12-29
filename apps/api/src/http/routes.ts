@@ -19,6 +19,7 @@ import {
   cardCreateSchema,
   cardDecisionCreateSchema,
   cardDecisionResolveSchema,
+  cardGitDiffQuerySchema,
   cardOutputInputSchema,
   cardParticipantAddSchema,
   cardPlacementUpdateSchema,
@@ -97,6 +98,8 @@ import {
   deleteCardOutput,
   dismissCardDecision,
   getCardDetail,
+  getCardGitFileDiff,
+  getCardGitSummary,
   getOutputLocalPath,
   listCardRuns,
   listCards,
@@ -673,6 +676,17 @@ export function registerRoutes(
     );
     await revealFile(localPath);
     return { ok: true as const, localPath };
+  });
+
+  app.get('/v1/cards/:id/git', async request => {
+    requireHuman(request, 'inspect card Git changes');
+    return getCardGitSummary(pool, idParam(request));
+  });
+
+  app.get('/v1/cards/:id/git/diff', async request => {
+    requireHuman(request, 'inspect card Git diffs');
+    const query = cardGitDiffQuerySchema.parse(request.query);
+    return getCardGitFileDiff(pool, idParam(request), query);
   });
 
   app.post('/v1/cards/:id/archive', async request => {

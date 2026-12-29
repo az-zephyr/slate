@@ -1,6 +1,7 @@
 export * from './assistant.ts';
 export * from './attachments.ts';
 export * from './cards.ts';
+export * from './git.ts';
 export * from './projects.ts';
 export * from './runs.ts';
 export {

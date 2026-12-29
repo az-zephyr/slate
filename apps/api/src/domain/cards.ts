@@ -53,6 +53,7 @@ export {
   stopCardAgent,
 } from './cards/collaboration.js';
 export { createCardDecision, dismissCardDecision, resolveCardDecision } from './cards/decisions.js';
+export { getCardGitFileDiff, getCardGitSummary } from './cards/git.js';
 export { addCardOutput, deleteCardOutput, getOutputLocalPath, previewOutputFile } from './cards/outputs.js';
 export { getCardDetail, listCards } from './cards/queries.js';
 export { appendCardRunSteps, listCardRuns, reconcileStaleRuns } from './cards/runs.js';

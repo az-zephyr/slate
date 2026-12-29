@@ -8,11 +8,16 @@ const execFileAsync = promisify(execFile);
 const GIT_CANDIDATES = ['git', '/opt/homebrew/bin/git', '/usr/local/bin/git', '/usr/bin/git'] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const GIT_EXEC_OPTIONS = { encoding: 'utf8', timeout: 15_000, windowsHide: true } as const;
+const GIT_EXEC_OPTIONS = {
+  encoding: 'utf8',
+  timeout: 15_000,
+  maxBuffer: 4 * 1024 * 1024,
+  windowsHide: true,
+} as const;
 
 let resolvedGitBin: string | undefined;
 
-async function execGit(args: string[]): Promise<string> {
+export async function execGit(args: string[]): Promise<string> {
   if (resolvedGitBin) {
     const { stdout } = await execFileAsync(resolvedGitBin, args, GIT_EXEC_OPTIONS);
     return stdout;

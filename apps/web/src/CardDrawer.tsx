@@ -34,6 +34,7 @@ import { CardChecklistSection } from './card-drawer/CardChecklistSection';
 import { CardCollaboratorsSection } from './card-drawer/CardCollaboratorsSection';
 import { type CardCommentsHandle, CardCommentsSection } from './card-drawer/CardCommentsSection';
 import { CardDecisionsSection, CardResolvedDecisionsSection } from './card-drawer/CardDecisionsSection';
+import { type CardGitHandle, CardGitSection } from './card-drawer/CardGitSection';
 import { type CardOutputsHandle, CardOutputsSection } from './card-drawer/CardOutputsSection';
 import { type CardSubcardsHandle, CardSubcardsSection } from './card-drawer/CardSubcardsSection';
 import { CardTagsSection } from './card-drawer/CardTagsSection';
@@ -92,6 +93,7 @@ export function CardDrawer({
   const attachmentsRef = useRef<CardAttachmentsHandle>(null);
   const bodyRef = useRef<CardBodyHandle>(null);
   const subcardsRef = useRef<CardSubcardsHandle>(null);
+  const gitRef = useRef<CardGitHandle>(null);
   const outputsRef = useRef<CardOutputsHandle>(null);
   const commentsRef = useRef<CardCommentsHandle>(null);
   const mountedRef = useRef(true);
@@ -177,6 +179,9 @@ export function CardDrawer({
       }
       if (auditOpen) {
         setAuditOpen(false);
+        return;
+      }
+      if (gitRef.current?.dismissDiff()) {
         return;
       }
       if (outputsRef.current?.dismissPreview()) {
@@ -875,6 +880,15 @@ export function CardDrawer({
                   pending={pending}
                   onSelectCard={onSelectCard}
                   onCreateChild={createChildCard}
+                />
+
+                {/* Read-only Git Diff & Branch Changes (auto-hidden when card has no branch/worktree) */}
+                <CardGitSection
+                  key={`git-${card.id}`}
+                  ref={gitRef}
+                  cardId={card.id}
+                  refreshTick={refreshTick}
+                  onQuoteFile={snippet => commentsRef.current?.insertSnippet(snippet)}
                 />
 
                 {/* Outputs List + Preview Modal + Image Lightbox */}

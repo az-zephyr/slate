@@ -3,6 +3,8 @@ import type {
   AttachmentPreview,
   CardAgentRun,
   CardAttachment,
+  CardGitFileDiff,
+  CardGitSummary,
   CardRunStepStreamEvent,
   LocalDirectoryPickResult,
 } from '@slate/contracts';
@@ -188,6 +190,15 @@ export function stopRemoteTunnel(): Promise<RemoteTunnelStatus> {
 
 export function listCardRuns(cardId: string, limit = 15, signal?: AbortSignal): Promise<{ runs: CardAgentRun[] }> {
   return api<{ runs: CardAgentRun[] }>(`/cards/${cardId}/runs?limit=${limit}`, { signal });
+}
+
+export function getCardGitSummary(cardId: string, signal?: AbortSignal): Promise<CardGitSummary> {
+  return api<CardGitSummary>(`/cards/${cardId}/git`, { signal });
+}
+
+export function getCardGitFileDiff(cardId: string, filePath: string, signal?: AbortSignal): Promise<CardGitFileDiff> {
+  const qs = new URLSearchParams({ path: filePath });
+  return api<CardGitFileDiff>(`/cards/${cardId}/git/diff?${qs.toString()}`, { signal });
 }
 
 export function subscribeBoardStream(
