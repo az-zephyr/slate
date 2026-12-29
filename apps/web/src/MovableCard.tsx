@@ -1,5 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
-import { isMobilePortraitViewport, type Point, placeCard } from './card-placement';
+import { getFlowOrigin, isMobilePortraitViewport, type Point, placeCard } from './card-placement';
 
 function isFlowOnlyViewport(): boolean {
   return typeof window !== 'undefined' && isMobilePortraitViewport(window.innerWidth);
@@ -15,23 +15,34 @@ export interface MovableCardProps {
 
 function applyPosition(el: HTMLDivElement, next: Point | null, floating: boolean) {
   if (isFlowOnlyViewport()) {
-    el.style.left = '';
-    el.style.top = '';
-    if (!floating) el.style.zIndex = '';
+    if (el.style.left !== '') el.style.left = '';
+    if (el.style.top !== '') el.style.top = '';
+    if (!floating && el.style.zIndex !== '') el.style.zIndex = '';
     return;
   }
   const wall = el.parentElement!;
   const pos = next && placeCard(next, wall.clientWidth - el.offsetWidth);
-  el.style.left = pos ? `${pos.x - Number(el.dataset.originX)}px` : '';
-  el.style.top = pos ? `${pos.y - Number(el.dataset.originY)}px` : '';
-  if (!floating) el.style.zIndex = pos ? '1' : '';
+  const nextLeft = pos ? `${pos.x - Number(el.dataset.originX)}px` : '';
+  const nextTop = pos ? `${pos.y - Number(el.dataset.originY)}px` : '';
+  if (el.style.left !== nextLeft) el.style.left = nextLeft;
+  if (el.style.top !== nextTop) el.style.top = nextTop;
+  if (!floating) {
+    const nextZ = pos ? '1' : '';
+    if (el.style.zIndex !== nextZ) el.style.zIndex = nextZ;
+  }
 }
 
 function syncLayout(el: HTMLDivElement, point: Point | null, floating: boolean) {
-  el.style.left = '';
-  el.style.top = '';
-  el.dataset.originX = floating ? '0' : String(el.offsetLeft);
-  el.dataset.originY = floating ? '0' : String(el.offsetTop);
+  if (floating) {
+    el.dataset.originX = '0';
+    el.dataset.originY = '0';
+  } else {
+    const wall = el.parentElement!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    const origin = getFlowOrigin({ x: box.left - wall.left, y: box.top - wall.top }, el.style.left, el.style.top);
+    el.dataset.originX = String(origin.x);
+    el.dataset.originY = String(origin.y);
+  }
   applyPosition(el, point, floating);
 }
 

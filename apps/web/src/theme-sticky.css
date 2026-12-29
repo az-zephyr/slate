@@ -1862,6 +1862,7 @@ body {
 
 .doc-section,
 .agent-card,
+.agent-form-card,
 .draft-card:not(.kanban-card),
 .proposal-box,
 .diff-col,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  getFlowOrigin,
   getGrabOffset,
   isMobilePortraitViewport,
   MOBILE_PORTRAIT_MAX_WIDTH,
@@ -33,4 +34,11 @@ test('getGrabOffset maps pointer position proportionally onto preview card and c
     x: 114,
     y: 61,
   });
+});
+
+test('getFlowOrigin derives natural grid origin from current offset and inline left/top without resetting layout', () => {
+  assert.deepEqual(getFlowOrigin({ x: 300, y: 180 }, '', ''), { x: 300, y: 180 });
+  assert.deepEqual(getFlowOrigin({ x: 342.5, y: 420 }, '42.5px', '240px'), { x: 300, y: 180 });
+  assert.deepEqual(getFlowOrigin({ x: 180, y: 129.75 }, '-120px', '-50.25px'), { x: 300, y: 180 });
+  assert.deepEqual(getFlowOrigin({ x: 300, y: 180 }, 'auto', ''), { x: 300, y: 180 });
 });
