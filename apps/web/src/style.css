@@ -10411,6 +10411,18 @@ body.is-grabbing-card * {
   font-size: 12px;
   color: var(--ink-muted);
 }
+.git-merged-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .git-stat {
   display: inline-flex;
   align-items: center;

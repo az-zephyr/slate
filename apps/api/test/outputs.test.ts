@@ -334,7 +334,7 @@ describe('Card Outputs API', () => {
     expect(existsSync(imgOut.attachment.localPath)).toBe(true);
     expect(existsSync(uploadedImg.localPath)).toBe(false);
 
-    // 3. Reject output with neither label nor file/path/branch/url
+    // 3. Reject output without an actual deliverable (empty or branch-only)
     const emptyRes = await app.inject({
       method: 'POST',
       url: `/v1/cards/${card.id}/outputs`,
@@ -342,6 +342,14 @@ describe('Card Outputs API', () => {
       payload: { summary: '只有摘要' },
     });
     expect(emptyRes.statusCode).toBe(400);
+
+    const branchOnlyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/cards/${card.id}/outputs`,
+      headers: agentHeader,
+      payload: { label: '分支变更', branch: 'slate/demo', summary: '纯分支不再作为产出' },
+    });
+    expect(branchOnlyRes.statusCode).toBe(400);
 
     // 4. Both human and agent can delete outputs; managed files are removed and audit events are recorded
     expect(existsSync(mdOut.attachment.localPath)).toBe(true);

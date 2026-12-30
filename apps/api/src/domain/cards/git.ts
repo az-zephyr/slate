@@ -220,6 +220,22 @@ async function resolveCardGitContext(pool: Pool, cardId: string) {
   };
 }
 
+async function isBranchMergedIntoBase(
+  repoDir: string,
+  baseRef: string,
+  branchRefName: string,
+  mergeBase: string | null,
+): Promise<boolean> {
+  if (!mergeBase) return false;
+  const tip = (await tryGit(['-C', repoDir, 'rev-parse', '--verify', branchRefName]))?.trim();
+  if (!tip || tip !== mergeBase) return false;
+  const parentsOut = await tryGit(['-C', repoDir, 'rev-list', '--parents', '-n', '1', tip]);
+  if (!parentsOut || parentsOut.trim().split(/\s+/).length < 2) return false;
+  const firstParentSlice = await tryGit(['-C', repoDir, 'rev-list', '--first-parent', baseRef, '--not', `${tip}^@`]);
+  if (firstParentSlice === null) return false;
+  return !firstParentSlice.split(/\r?\n/).includes(tip);
+}
+
 export async function getCardGitSummary(pool: Pool, cardId: string): Promise<CardGitSummary> {
   const ctx = await resolveCardGitContext(pool, cardId);
   if (!ctx) {
@@ -227,6 +243,7 @@ export async function getCardGitSummary(pool: Pool, cardId: string): Promise<Car
       available: false,
       branch: null,
       baseBranch: null,
+      merged: false,
       commitsAhead: 0,
       commitsBehind: 0,
       files: [],
@@ -278,10 +295,16 @@ export async function getCardGitSummary(pool: Pool, cardId: string): Promise<Car
     files = parseGitDiffFilesZ(nameOut ?? '', numstatOut ?? '');
   }
 
+  const merged =
+    ctx.branchExists && ctx.baseBranch !== ctx.cardBranch && commitsAhead === 0
+      ? await isBranchMergedIntoBase(ctx.repoDir, ctx.baseRef, ctx.branchRefName, ctx.mergeBase)
+      : false;
+
   return {
     available: true,
     branch: ctx.cardBranch,
     baseBranch: ctx.baseBranch,
+    merged,
     commitsAhead,
     commitsBehind,
     files,

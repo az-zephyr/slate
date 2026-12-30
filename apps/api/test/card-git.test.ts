@@ -159,6 +159,7 @@ describe('Card Read-Only Git API', () => {
     expect(summary.available).toBe(true);
     expect(summary.branch).toBe(branch);
     expect(summary.baseBranch).toBe('main');
+    expect(summary.merged).toBe(false);
     expect(summary.commitsAhead).toBe(1);
     expect(summary.commitsBehind).toBe(1);
     expect(summary.files).toEqual(
@@ -192,5 +193,50 @@ describe('Card Read-Only Git API', () => {
     expect(
       (await app.inject({ method: 'GET', url: `/v1/cards/${card.id}/git/diff?path=escape-link.txt` })).statusCode,
     ).toBe(403);
+  });
+
+  it('distinguishes merged card branches from untouched branches forked from an older base', async () => {
+    const project = (
+      await app.inject({ method: 'POST', url: '/v1/projects', payload: { name: 'Git Merge', rootPath: repoDir } })
+    ).json();
+    const untouchedCard = (
+      await app.inject({ method: 'POST', url: '/v1/cards', payload: { projectId: project.id, title: 'Untouched' } })
+    ).json();
+    const mergedCard = (
+      await app.inject({ method: 'POST', url: '/v1/cards', payload: { projectId: project.id, title: 'Merged' } })
+    ).json();
+
+    const untouchedShort = String(untouchedCard.id).slice(0, 8);
+    const mergedShort = String(mergedCard.id).slice(0, 8);
+    const untouchedWt = path.join(repoDir, '.slate-worktrees', untouchedShort);
+    const mergedWt = path.join(repoDir, '.slate-worktrees', mergedShort);
+    mkdirSync(path.dirname(untouchedWt), { recursive: true });
+    git(repoDir, ['worktree', 'add', '-b', `slate/${untouchedShort}`, untouchedWt, 'HEAD']);
+    git(repoDir, ['worktree', 'add', '-b', `slate/${mergedShort}`, mergedWt, 'HEAD']);
+
+    // Advance merged branch with a commit and merge it into main, then advance main further
+    writeFileSync(path.join(mergedWt, 'feature.txt'), 'done\n', 'utf8');
+    git(mergedWt, ['add', 'feature.txt']);
+    git(mergedWt, ['commit', '-m', 'feat: add feature']);
+    git(repoDir, ['merge', '--no-ff', '-m', `Merge branch 'slate/${mergedShort}'`, `slate/${mergedShort}`]);
+    writeFileSync(path.join(repoDir, 'later.txt'), 'later on main\n', 'utf8');
+    git(repoDir, ['add', 'later.txt']);
+    git(repoDir, ['commit', '-m', 'chore: later commit on main']);
+
+    const untouchedSummary = (
+      await app.inject({ method: 'GET', url: `/v1/cards/${untouchedCard.id}/git` })
+    ).json() as CardGitSummary;
+    expect(untouchedSummary.available).toBe(true);
+    expect(untouchedSummary.merged).toBe(false);
+    expect(untouchedSummary.commitsAhead).toBe(0);
+    expect(untouchedSummary.commitsBehind).toBeGreaterThan(0);
+
+    const mergedSummary = (
+      await app.inject({ method: 'GET', url: `/v1/cards/${mergedCard.id}/git` })
+    ).json() as CardGitSummary;
+    expect(mergedSummary.available).toBe(true);
+    expect(mergedSummary.merged).toBe(true);
+    expect(mergedSummary.commitsAhead).toBe(0);
+    expect(mergedSummary.files).toEqual([]);
   });
 });

@@ -639,6 +639,8 @@ export const zhCN = {
   'card.git.untrackedTruncated': '未跟踪文件较多，仅展示前 {shown} 项（共 {total} 项）',
   'card.git.viewDiff': '查看 Diff',
   'card.git.noChangesYet': '暂无变更',
+  'card.git.mergedInto': '已合入 {base}',
+  'card.git.merged': '已合入',
   'card.git.untrackedShort': '新增',
   'card.git.fileListAria': '变更文件列表',
   'card.git.quoteInComment': '引用到评论',
