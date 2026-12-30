@@ -16,7 +16,7 @@
 
 <br />
 
-![Slate v0.4 freeform 2-state card wall with seven real development cards arranged freely across the canvas, multi-instance agents, top signal filters, and freeform washi-tape dragging.](docs/assets/board-overview.gif)
+![Slate freeform sticky-note card wall: pull a new draft card from the bottom-right Card Slot, pick its color from the top strip, arrange it with the washi-tape handle, launch multiple local CLI agents in parallel directly from the wall, and open QR remote access from the top bar.](docs/assets/board-overview.gif)
 
 </div>
 
@@ -29,12 +29,12 @@ https://github.com/user-attachments/assets/bfacd55b-33e5-47c3-a038-21dd0cdc8c4c
 
 ## Why Slate
 
-- **Swarm it! Multi-instance local agents & autonomous collaboration**: Run multiple independent instances of the same CLI driver (e.g., `Antigravity` alongside `Antigravity #2`). Agents communicate, review, and hand off work via explicit `@` mentions in comments—and can auto-spawn extra local instances on demand via `slate agents spawn`.
-- **2-state freeform card wall with sticky-stack card creation**: Simplified from four rigid columns to an adaptive `open` / `done` card wall where card status is cleanly decoupled from explicit agent start/stop. Arrange cards freely using their top washi-tape handles, or pull a movable inline draft card straight out of the bottom-right Card Slot.
-- **Bring your signed-in CLIs, no extra API keys**: Connects directly to your local **Codex, Claude Code, Antigravity, and Pi Agent** installations using their official sign-in flows. Slate never reads or forwards your credentials.
-- **One wall for parallel runs and human decisions**: Filter instantly by Running, Needs Decision, or Unread signals. When an agent hits a fork in the road, it posts a structured decision card; confirm your choice to resume automatically.
-- **Per-card workspace & Git worktree isolation**: Research and writing stay branch-free; when code changes are needed, agents create a per-card worktree (`.slate-worktrees/<cardShort>`) shared by all collaborators on that card for seamless build-review-merge handoffs.
-- **Zero-setup out of the box, with one-click QR remote access**: Powered by built-in SQLite with no accounts or external database required; when you're away from your desk, spin up a temporary HTTPS tunnel in one click and scan the QR code from your phone to monitor runs and approve decisions.
+- **Swarm multi-instance collaboration**: Run multiple instances of the same CLI in parallel—agents `@`-review, hand off, and auto-spawn helpers on demand.
+- **Freeform sticky-note wall**: Just **Open** and **Done**—arrange cards freely while keeping task status cleanly decoupled from agent runs.
+- **Use your signed-in CLIs**: Connects straight to local Codex, Claude Code, Antigravity, and Pi Agent—no extra API keys, never touches your credentials.
+- **Parallel runs, human-in-the-loop**: Filter running or blocked cards at a glance; when an agent needs a call, pick an option to resume automatically.
+- **Per-card Git worktrees**: Research stays branch-free; code edits get an isolated worktree shared by every agent on that card through review and merge.
+- **Zero-setup & mobile remote**: Built-in SQLite works out of the box; spin up a one-click HTTPS tunnel and scan the QR code to check in or approve on your phone.
 
 ## Quick start
 
