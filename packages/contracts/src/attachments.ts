@@ -59,14 +59,13 @@ export const cardOutputInputSchema = z
   })
   .strict()
   .superRefine((val, ctx) => {
-    const hasIdentity = Boolean(
-      val.label || val.filename || val.attachmentId || val.path?.trim() || val.branch?.trim() || val.url,
-    );
-    if (!hasIdentity) {
+    const hasDeliverable = Boolean(val.content !== undefined || val.attachmentId || val.path?.trim() || val.url);
+    if (!hasDeliverable) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['filename'],
-        message: 'Provide at least one of filename, label, attachmentId, path, branch, or url',
+        path: ['content'],
+        message:
+          'Provide at least one deliverable: content, attachmentId, path, or url (branch-only outputs are not supported; Git changes are shown automatically)',
       });
     }
     if (val.content !== undefined && val.attachmentId !== undefined) {

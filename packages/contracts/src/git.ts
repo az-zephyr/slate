@@ -16,6 +16,7 @@ export interface CardGitSummary {
   available: boolean;
   branch: string | null;
   baseBranch: string | null;
+  merged: boolean;
   commitsAhead: number;
   commitsBehind: number;
   files: CardGitFile[];

@@ -456,16 +456,16 @@ export function createSlateCommand(request, defaults) {
         return compactOutputMutation(await request(`/cards/${parsed.cardId}/outputs`, { method: 'POST', body }));
       }
 
-      const hasOutputIdentity =
+      const hasDeliverable =
         inputObj &&
         typeof inputObj === 'object' &&
         !Array.isArray(inputObj) &&
-        ['filename', 'label', 'attachmentId', 'path', 'branch', 'url'].some(
+        ['content', 'attachmentId', 'path', 'url'].some(
           key => typeof inputObj[key] === 'string' && inputObj[key].trim().length > 0,
         );
-      if (!hasOutputIdentity) {
+      if (!hasDeliverable) {
         throw new Error(
-          'output 需要从 stdin 传入含 filename/label/attachmentId/path/branch/url 之一的 JSON，或使用 --file <本地文件>',
+          'output 需要从 stdin 传入实际交付物（content / attachmentId / path / url 之一），或使用 --file <本地文件>；Git 代码变更由卡片「代码变更」区自动展示，不支持纯分支产出',
         );
       }
       return compactOutputMutation(

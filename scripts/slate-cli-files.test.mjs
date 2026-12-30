@@ -158,7 +158,7 @@ test('slate upload sends binary file attachments and comment supports attachment
     summary: '统一命名',
   });
 
-  // 8. output rejects payload lacking filename/label/attachmentId/path/branch/url
+  // 8. output rejects payload lacking an actual deliverable (including branch-only)
   const stderrOutEmpty = createBufferWriter();
   assert.equal(
     await main(
@@ -171,7 +171,21 @@ test('slate upload sends binary file attachments and comment supports attachment
     ),
     1,
   );
-  assert.match(stderrOutEmpty.output(), /filename\/label/);
+  assert.match(stderrOutEmpty.output(), /实际交付物/);
+
+  const stderrOutBranchOnly = createBufferWriter();
+  assert.equal(
+    await main(
+      fixture.configFile,
+      ['output'],
+      Readable.from([JSON.stringify({ label: '分支记录', branch: 'slate/card-1' })]),
+      createBufferWriter(),
+      stderrOutBranchOnly,
+      fetcher,
+    ),
+    1,
+  );
+  assert.match(stderrOutBranchOnly.output(), /不支持纯分支产出/);
 
   // 9. output --delete sends DELETE /cards/:id/outputs/:outputId and returns compact result
   const deleteFetcher = async (url, init = {}) => {

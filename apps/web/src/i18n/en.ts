@@ -646,6 +646,8 @@ export const en: Record<MessageKey, string> = {
   'card.git.untrackedTruncated': 'Showing first {shown} of {total} untracked files',
   'card.git.viewDiff': 'View Diff',
   'card.git.noChangesYet': 'No changes',
+  'card.git.mergedInto': 'Merged into {base}',
+  'card.git.merged': 'Merged',
   'card.git.untrackedShort': 'New',
   'card.git.fileListAria': 'Changed files',
   'card.git.quoteInComment': 'Quote in comment',

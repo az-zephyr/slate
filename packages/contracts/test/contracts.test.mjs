@@ -217,6 +217,21 @@ test('httpUrlSchema enforces http/https links for device login and card outputs'
     }).success,
     false,
   );
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      label: '仅分支产出',
+      branch: 'slate/3190a8f4',
+      summary: '不应允许纯分支产出',
+    }).success,
+    false,
+  );
+  assert.equal(
+    cardOutputInputSchema.safeParse({
+      path: 'docs/report.md',
+      branch: 'slate/3190a8f4',
+    }).success,
+    true,
+  );
 });
 
 test('agentPresenceReportSchema and assistant schemas enforce strict boundaries', () => {
